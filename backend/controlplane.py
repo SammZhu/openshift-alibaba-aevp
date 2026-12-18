@@ -54,6 +54,12 @@ def wait(check, processes):
     raise TimeoutError("API server did not become ready") from last
 
 
+def established(crd):
+    # The API can return null conditions before the establishing controller runs.
+    conditions = (crd.get("status") or {}).get("conditions") or []
+    return any(c.get("type") == "Established" and c.get("status") == "True" for c in conditions)
+
+
 def install(admin, processes, namespaces, crd_dir=ROOT / 'config/crd'):
     wait(lambda: request(admin, "/readyz").strip() == b"ok", processes)
     for namespace in namespaces:
@@ -67,8 +73,7 @@ def install(admin, processes, namespaces, crd_dir=ROOT / 'config/crd'):
         plurals[obj["spec"]["names"]["kind"]] = obj["spec"]["names"]["plural"]
         request(admin, base, "POST", obj, 201)
         path = base + "/" + obj["metadata"]["name"]
-        wait(lambda: any(c["type"] == "Established" and c["status"] == "True"
-                         for c in request(admin, path)["status"]["conditions"]), processes)
+        wait(lambda: established(request(admin, path)), processes)
     return plurals
 
 

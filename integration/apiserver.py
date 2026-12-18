@@ -10,10 +10,15 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
-from controlplane import GROUP, PREFIX, install, local_api, request, wait
+from controlplane import GROUP, PREFIX, established, install, local_api, request, wait
 
 
 def verify(admin, viewer, processes):
+    for conditions in [None, [], [{"type":"NamesAccepted","status":"True"}],
+                       [{"type":"Established","status":"False"}]]:
+        assert not established({"status":{"conditions":conditions}})
+    assert not established({}) and not established({"status":None})
+    assert established({"status":{"conditions":[{"type":"Established","status":"True"}]}})
     plurals = install(admin, processes, ["retail-demo"])
     docs = list(yaml.safe_load_all((ROOT / "config/samples/public-lab.yaml").read_text()))
     docs.extend(json.loads((ROOT / "gitops/storefront.json").read_text()).values())
