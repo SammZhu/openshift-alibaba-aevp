@@ -64,7 +64,7 @@ spec:
               verbs: [update]
             - apiGroups: ['']
               resources: [configmaps]
-              resourceNames: [aevp-approvals]
+              resourceNames: [aevp-approvals, aevp-reviewers]
               verbs: [get]
             - apiGroups: [coordination.k8s.io]
               resources: [leases]

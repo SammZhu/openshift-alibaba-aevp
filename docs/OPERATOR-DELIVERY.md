@@ -14,6 +14,8 @@
 | [verify-apiserver.yml](../verify-apiserver.yml) 加 test_manager | 通过临时 API Server 验证 CSV 权限和协调结果 |
 | [review-operator.yml](../review-operator.yml) | 离线生成审批数据，不访问集群 |
 | [verify-supply-chain.yml](../verify-supply-chain.yml) | 生成并复核本地 OCI 归档签名和 SBOM |
+| [verify-audit.yml](../verify-audit.yml) | 独立复验脱敏审计快照 |
+| [verify-release.yml](../verify-release.yml) | 离线演练 Cosign 清单签名和 SPDX 证明 |
 | [verify-certification.yml](../verify-certification.yml) | 根据两个镜像摘要渲染并复验候选清单，生成认证准备记录 |
 
 ## 从源码准备
@@ -58,7 +60,7 @@ ansible-playbook -i localhost, verify-operator.yml -e "operator_image=$AEVP_OPER
 
 ## 权限与运行行为
 
-仅支持 OwnNamespace。控制器每次请求重读本命名空间投射的 ServiceAccount 令牌和 CA。Role 允许对 11 类 CR 执行 list、对 status 执行 update，读取指定审批 ConfigMap，对两类内部记录仅允许 get/create，创建 Lease 并读取和更新指定的选主锁。没有 Secret、节点、SCC、CRD 管理或跨命名空间权限。Kubernetes [RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) 无法按名称限制顶层 create，Lease 创建权限覆盖本命名空间。请使用专用命名空间。标签过滤是应用约束，无法限制 list 权限。
+仅支持 OwnNamespace。控制器每次请求重读本命名空间投射的 ServiceAccount 令牌和 CA。Role 允许对 11 类 CR 执行 list、对 status 执行 update，读取 aevp-approvals 与 aevp-reviewers 两个 ConfigMap，对两类内部记录仅允许 get/create，创建 Lease 并读取和更新指定的选主锁。没有 Secret、节点、SCC、CRD 管理或跨命名空间权限。Kubernetes [RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) 无法按名称限制顶层 create，Lease 创建权限覆盖本命名空间。请使用专用命名空间。标签过滤是应用约束，无法限制 list 权限。
 
 [协调器](../operator/manager.cjs) 按 `aevp.sammzhu.github.io/managed=true` 分页读取，仅接受 Simulation。整条引用链都需标记。跳过删除中的资源，状态写回携带 UID 和 resourceVersion，冲突后重新读取。合成 ACM 快照使用演练时间，审批有效期用实际 UTC 时间。
 
@@ -69,16 +71,47 @@ ansible-playbook -i localhost, verify-operator.yml -e "operator_image=$AEVP_OPER
 | PlatformHealthCheck、PlatformInitialization | 核对完整的集成引用、健康对象与 activePlan。CSV 的全零初始化摘要特意演示阻断。以平台 status.activePlan 创建新的初始化对象，独立批准后记录完成的步骤 |
 | ApplicationDelivery、ApplicationRelease | 只接受 [storefront](../gitops/storefront.json) 合成输入，发布绑定验证任务 UID。交付与发布对象的 UID 和 spec 参与运行审批摘要。只有已成功且摘要一致的同一任务可模拟 Healthy，不访问 Git、ACM 或 Argo CD |
 
+## 实名审批与独立归档
+
+**升级前先停止发起新作业，完成或取消旧的 Running 任务。** #9 的未签名条目将被判为 Invalid，旧 ExecutionRequest 没有 runName，不能交给本轮适配器。保留历史记录，为需要重试的任务创建新对象并重新核对摘要。不要在新旧控制器混跑期间恢复审批。
+
+1. 管理员在安装命名空间建立独立 ConfigMap `aevp-reviewers`。每个 data 键是审核账号（1–127 位字母、数字、点、下划线、短横线，首字符为字母或数字），值为该账号专属的 RSA 3072 位或更强的 SPKI 公钥 PEM。管理员须通过受信渠道核验人和公钥的对应关系。禁止共享密钥，不给审核人和控制器维护公钥的权限。移除账号或轮换公钥后，旧签名无法继续通过复核。
+2. `tests/review.yml` 的 review_demo 为 true，会临时生成密钥并销毁。示例输出未受信。在授权的离线实验中，复制示例到仓库外，改为 review_demo 为 false，设置 reviewer、review_source_uid（当前 aevp-approvals 的 metadata.uid）、review_key（仓库外 0400 或 0600 的无口令实验 RSA 私钥绝对路径）、当前 target、review_digest 和 review_action。不要把密钥正文放进变量。使用以下命令，输入配置文件的绝对路径。
+
+```sh
+read -r REVIEW_FILE
+ansible-playbook -i localhost, review-operator.yml -e "@$REVIEW_FILE"
+```
+
+3. 控制器验签后才使用决定。签名绑定账号、审批源 UID、命名空间、目标类型与 UID、摘要、行动与时间。ApprovalRecord 记录验签账号和公钥指纹，未通过的条目不记为已认证审核人。账号以管理员登记为准，尚未联邦对接企业 IdP。注意审批有效期内相同条目可能被重放，授权人员仍须限制 ConfigMap 更新权限。
+4. 运行带 test_manager 的 API 回归会启用仅限 operator-lab 的[合成审计策略](../packaging/audit-policy.yaml)。[Kubernetes 审计](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/)的 RequestResponse 原始日志仅留在临时目录，禁止照搬到客户集群。离线归档从空配置开始，按更新顺序保留审计 ID、调用身份、有效身份、时间和摘要，对每个目标追踪最近一次改变该条目的提交者。sameIdentity 为 false 时复核签名人、代理提交、冒用或无效条目。其他人的无关更新不改变原提交人。缺少关联版本或条目摘要不符时归档失败。
+5. 查找 Ansible 输出的 Verified independent offline audit at，复制后面的绝对目录。临时控制面退出后，独立一次性密钥签署脱敏 audit.json，输出 audit.sig 和 archive.pem。用以下命令自检。独立交接时将 trusted_public_key 改为通过可信渠道保存的公钥路径。
+
+```sh
+read -r AUDIT_DIR
+ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$AUDIT_DIR" -e "trusted_public_key=$AUDIT_DIR/archive.pem"
+```
+
+每次回归生成单独目录。CI 仅保留合成审计快照、签名和公钥 7 天。快照可以独立验签，未提供持续归档、跨主机防删除、企业时间戳或 WORM 存储。原始日志未归档。实际部署需要独立采集端、外部签名密钥、留存与恢复策略。
+
+## AAP 离线对账
+
+[适配器](../executor/aap.py) 通过 [回环模拟器](../integration/aap_mock.py) 验证 `/api/controller/v2/` 下的模板启动、作业分页检索、详情和取消。执行入口为上面的 verify-apiserver.yml 加 test_manager。固定模板 7 只传作业、请求、计划、命名空间和运行标识，不收真实凭据，禁用代理和重定向。接入真实环境前须按 [AAP 模板变量规则](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.5/html-single/using_automation_execution/index) 核对调查问卷或启动变量、权限和实际响应字段。
+
+- 启动前按 runName 回读 ValidationRun，验证目标 UID、托管标签、审批引用、作业键、计划、请求 UID、运行状态及有效期。过期、取消、替换、缺少回写绑定时不启动。模拟执行器角色可按名称读取同命名空间任意 ValidationRun，不可列举或修改它们。
+- 单机 SQLite 账本按 jobID 占位后才启动。重建适配器仍复用同一文件。响应丢失后只查询，匹配同一模板和完整变量，多个结果或字段漂移阻断。首次查不到时等待下一轮，超过 20 页停止。持续无结果时须人工核对远端作业，禁止通过删除账本强制重发。撤销后请求取消，迟到成功不覆盖撤销。
+- 回归覆盖并发、丢响应、暂不可见、歧义、取消、替换和回执写回。测试结束删除实验账本。现场仍需 HTTPS、独立令牌、共享持久化、受控重试、定时轮询和 AAP 实机验收。跨系统操作无法由本机账本保证恰好一次。
+
 ## 审批与接管
 
-1. 管理员在隔离命名空间预置名为 `aevp-approvals` 的空 ConfigMap。按 [reviewer Role](../packaging/reviewer.yaml) 单独授权指定审核身份。Bundle 不自动授予审核权。避免让资源提交人兼任审批人，限制其他主体对该 ConfigMap 的写权限。审计与审批分开存储，详见[审批审计与执行回执](#审批审计与执行回执)。
-2. 审核人核对 ValidationRun.status.planDigest 或 PlatformInitialization.spec.planDigest。用 [示例输入](../tests/review.yml) 练习，再以受信 API 返回的当前目标快照替换 target，填写独立核对的 review_digest 和 review_action。支持 Approve、Reject、Revoke。生成命令只打印一项 data 映射，不更新集群。
+1. 管理员在隔离命名空间预置名为 `aevp-approvals` 的空 ConfigMap，并按[实名审批与独立归档](#实名审批与独立归档)配置公钥。按 [reviewer Role](../packaging/reviewer.yaml) 单独授权指定审核身份。Bundle 不自动授予审核权。避免让资源提交人兼任审批人，限制其他主体对该 ConfigMap 的写权限。审计与审批分开存储，详见[审批审计与执行回执](#审批审计与执行回执)。
+2. 审核人核对 ValidationRun.status.planDigest 或 PlatformInitialization.spec.planDigest。用 [示例输入](../tests/review.yml) 练习，实际实验使用上文的个人配置。支持 Approve、Reject、Revoke。生成命令只打印一项 data 映射，不更新集群。
 
 ```sh
 ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
 ```
 
-3. 在授权环境由审核人按 resourceVersion 更新 ConfigMap 的单个 data 项，保留其他 UID 的记录。键为目标 UID，值是包含命名空间、kind、UID、计划摘要、决定和 UTC 时间的 JSON 字符串。批准默认有效 10 分钟，控制器最多接受 15 分钟。无记录或审批过期时不会启动。驳回或撤销会关闭对应请求。Running 期间审批丢失、过期、撤销或计划变化会取消模拟任务。终态不因迟来的审批重开。重试需新建对象并重新审核。模拟撤销无法撤回已完成的外部操作。
+3. 在授权环境由审核人按 resourceVersion 更新 ConfigMap 的单个 data 项，保留其他 UID 的记录。键为目标 UID，值是包含命名空间、kind、UID、计划摘要、决定、审核人、审批源 UID、签名和 UTC 时间的 JSON 字符串。批准默认有效 10 分钟，控制器最多接受 15 分钟。无记录或审批过期时不会启动。驳回或撤销会关闭对应请求。Running 期间审批丢失、过期、撤销或计划变化会取消模拟任务。终态不因迟来的审批重开。重试需新建对象并重新审核。模拟撤销无法撤回已完成的外部操作。
 4. 两副本 RollingUpdate，使用 [Lease](../operator/election.cjs) aevp-operator 选主，完成一轮后等待 5 秒。竞争者须连续观察同一版本至少 30 秒才可接管，更新采用乐观并发控制。主副本在本地 18 秒写入窗口内每次写入前检查持有者和 Lease UID。遇到同名外来锁时停止协调，不删除或覆盖。测试以真实 API、两个进程和加速单调时钟验证竞争与接管。选主与 CR 状态更新不构成跨资源事务，不能保证外部副作用只发生一次。
 5. Pod 不固定 UID，不要求 anyuid 或 privileged。使用 RuntimeDefault、只读根目录、禁止提权并丢弃全部 capabilities。8081 上 /livez 表示进程存活，/readyz 要求 45 秒内成功完成协调或备用轮询，不能用来判断谁是主副本。排障先查 Lease、ServiceAccount、Role、13 份 CRD、ConfigMap 和 API 连通性。
 
@@ -89,8 +122,8 @@ ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
 - 控制器在使用审批前创建 [ApprovalRecord](../packaging/records/approvalrecords.yaml)。按命名空间、目标 UID 和类型、计划摘要、ConfigMap UID 与版本、条目散列和判定结果生成确定性名称。同一观察重试不加行。记录时间取 API 的 creationTimestamp。无审批时只有运行中丢失审批才记录 Pending。审批过期、无效、拒绝与撤销有独立结果。只保留摘要，不复制原文。写入失败或同名内容冲突时阻断推进。
 - 查证时按目标 UID、planDigest 和 sourceVersion 关联审批源及 Kubernetes 审计日志。记录反映控制器在可评估阶段观察到的状态，轮询之间被覆盖的修改可能遗漏。同一 ConfigMap 中其他条目修改也会产生新版本。不能由 ConfigMap 推断真实审核人。请单独保留 API 审计和外部归档，限制内部资源的创建、删除及 status 写权限。集群管理员仍可删除对象。两类记录均不跟随任务删除，没有自动回收，删除命名空间或 CRD 前须另行归档。Portal 备份不包含它们。
 - 默认 ValidationRun 在批准后继续内置模拟。独立控制器支持在创建时设置 `spec.executor: ExternalSimulation`，不可中途切换，执行方式参与审批摘要。等待 Running 后，控制器重新检查目标版本、审批和 Lease，再按命名空间与运行 UID 创建唯一 [ExecutionRequest](../packaging/records/executionrequests.yaml)。作业键 jobID 还绑定计划摘要。重启、响应丢失或创建冲突后只接受匹配内容，记录请求 UID 后不自动补建丢失的请求。
-- [模拟执行器 Role](../packaging/executor.yaml) 未自动绑定。独立测试身份只能读请求和写回 status。以 jobID 去重，一次写入 requestUID、jobID 与 outcome（Succeeded 或 Failed），附最新 resourceVersion。回执一旦写入就不能删除或改判。无回执时保持 WaitingForReceipt，过期或撤销后取消，错误身份按失败处理，迟到结果不重开终态。结果仍为 NOT_TESTED。
-- 仅提供模拟协议和测试应答端，未部署常驻外部执行器。请求并非执行真实变更的授权。接入 AAP 等系统前还要实现接收端持久去重、撤销传播、超时和实际状态对账，不能从请求唯一性推导外部操作恰好执行一次。
+- [模拟执行器 Role](../packaging/executor.yaml) 未自动绑定。独立测试身份可读请求、按名称读取 ValidationRun 和写回 ExecutionRequest.status。以 jobID 去重，一次写入 requestUID、jobID 与 outcome（Succeeded 或 Failed），附最新 resourceVersion。回执一旦写入就不能删除或改判。无回执时保持 WaitingForReceipt，过期或撤销后取消，错误身份按失败处理，迟到结果不重开终态。结果仍为 NOT_TESTED。
+- [AAP 离线对账](#aap-离线对账)使用真实 HTTP 回环测试与本机持久化，未部署常驻外部执行器。请求并非执行真实变更的授权。
 
 ## 镜像签名与 SBOM
 
@@ -105,6 +138,18 @@ ansible-playbook -i localhost, verify-supply-chain.yml -e verify_only=true -e "t
 2. 独立复算清单、配置、各层和归档摘要。每个镜像的 JSON 声明绑定角色、配置、manifest、归档和两个 SBOM 的 SHA-256。使用 [OpenSSL](https://docs.openssl.org/3.0/man1/openssl-dgst/) 对声明作分离签名，默认临时 RSA 3072 测试密钥，结束清理私钥。自动拒绝签名互换、错误公钥、归档或 SBOM 被修改。重复生成会覆盖上次输出，先保存要复核的整套文件。
 3. 第二条在原目录只复验，无需 Podman 或 Syft。随包公钥仅用于自检。独立验收时从可信渠道取得公钥，将 trusted_public_key 换成它的绝对路径。需要稳定的离线测试密钥时，生成命令可追加 `-e signing_key=/绝对路径/测试私钥`，只允许仓库外权限 0400 或 0600 的普通文件，使用无口令测试 RSA PEM，不能传入密钥内容。不要在 PR 中使用发行密钥。
 4. CI 仅上传签名声明、签名、SBOM、公钥及原有检查材料，不含归档或私钥。完整复验还需原始 tar 和 readiness.json。此流程只验证本地导出物，推送后的摘要可能变化。正式发布须单独在受控仓库按实际摘要签名、验证和归档。
+
+## 发行签名演练
+
+先执行带 build_images 的 verify-operator.yml 和 verify-supply-chain.yml。第一次联网下载并核对 [Cosign 3.1.7](https://github.com/sigstore/cosign/releases/tag/v3.1.7)，离线时预置相应平台的可执行文件 `.ansible/cosign-3.1.7` 并省略 download_assets。支持 Linux amd64 和 macOS arm64。
+
+```sh
+ansible-playbook -i localhost, verify-release.yml -e download_assets=true
+```
+
+- [演练入口](../verify-release.yml) 先复核原始签名、归档和 SBOM，提取两个 OCI manifest 的原始字节。使用独立临时 Cosign 密钥执行 sign-blob、attest-blob 和对应验签，检查证明内的 subject、摘要和完整 SPDX 内容，拒绝交叉签名。CI 无发布权限，不请求 OIDC。演练关闭公共透明日志和时间戳服务，降低的验证阈值仅限离线临时密钥。
+- 在 `artifacts/operator/release/` 检查两份 manifest、四份 Sigstore 文件、cosign.pub 和 gate.json。需要按已有摘要验收时，通过额外变量文件传入 expected_digests 映射，必须同时提供 manager 和 bundle 两个 `sha256:…` 值并完全匹配。只接受本次命令成功且 offlineVerification 为 PASS 的结果。releaseAuthorized 和 published 始终为 false，registryContent 为 NOT_VERIFIED。
+- 正式发布前，受保护的标签流水线需独立审批、重建发行 CSV、逐架构核对远端摘要和 SBOM、由 KMS 或可信 OIDC 身份执行[注册表镜像签名](https://docs.sigstore.dev/cosign/signing/signing_with_containers/)，并按发行信任策略[验签](https://docs.sigstore.dev/cosign/verifying/verify/)和复核证明。离线 blob 证明不等同于注册表签名。演练拒绝 publish、signing_key 和远端目标，仅为后续正式流水线准备证据。
 
 ## 认证证据
 

@@ -1,0 +1,93 @@
+---
+- name: Rehearse digest signing and SPDX attestation without publishing
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    cosign: "{{ playbook_dir }}/.ansible/cosign-3.1.7"
+    output: "{{ playbook_dir }}/artifacts/operator"
+    release: "{{ output }}/release"
+    evidence: "{{ output }}/supply-chain"
+    build_record: "{{ lookup('file', output ~ '/readiness.json') | from_json }}"
+    signing_flags: [--key, "{{ work.path }}/cosign.key", --signing-config, "{{ work.path }}/signing.json",
+                    --trusted-root, "{{ work.path }}/root.json", --yes]
+    verification_flags: [--key, cosign.pub, --trusted-root, "{{ work.path }}/root.json",
+                         --rekor-threshold=0, --timestamp-threshold=0]
+  tasks:
+    - name: Block release credentials and publishing in the rehearsal
+      ansible.builtin.assert:
+        that:
+          - not publish | default(false) | bool
+          - signing_key is not defined
+          - operator_image is not defined and operator_bundle is not defined
+        fail_msg: Offline rehearsal accepts no release targets or keys
+    - name: Validate release tooling
+      ansible.builtin.import_tasks: packaging/cosign.yml
+    - name: Allocate an ephemeral test identity
+      ansible.builtin.tempfile:
+        state: directory
+      register: work
+    - name: Rehearse the approval boundary in a clean environment
+      environment:
+        HOME: "{{ work.path }}"
+        COSIGN_PASSWORD: ''
+      block:
+        - name: Prepare local public evidence
+          ansible.builtin.file:
+            path: "{{ release }}"
+            state: directory
+            mode: '0700'
+        - name: Invalidate the previous result before replacing evidence
+          ansible.builtin.copy:
+            dest: "{{ release }}/gate.json"
+            mode: '0600'
+            content: '{"offlineVerification":"INCOMPLETE","published":false,"releaseAuthorized":false}'
+        - name: Create offline configuration with no public services
+          ansible.builtin.command:
+            argv: ["{{ cosign }}", "{{ item.command }}", create, --out, "{{ work.path }}/{{ item.file }}"]
+          loop:
+            - {command: signing-config, file: signing.json}
+            - {command: trusted-root, file: root.json}
+        - name: Generate an ephemeral Cosign key
+          ansible.builtin.command:
+            argv: ["{{ cosign }}", generate-key-pair]
+            chdir: "{{ work.path }}"
+          no_log: true
+        - name: Retain the rehearsal public key only
+          ansible.builtin.copy:
+            src: "{{ work.path }}/cosign.pub"
+            dest: "{{ release }}/cosign.pub"
+            mode: '0600'
+        - name: Verify local evidence and rehearse both release subjects
+          ansible.builtin.include_tasks: packaging/release-image.yml
+          loop: [manager, bundle]
+          loop_control:
+            loop_var: image
+        - name: Refuse swapped manifest signatures
+          ansible.builtin.command:
+            argv: "{{ [cosign, 'verify-blob'] + verification_flags + ['--bundle','manager.sigstore.json','bundle.manifest.json'] }}"
+            chdir: "{{ release }}"
+          register: swap
+          failed_when: swap.rc == 0
+          changed_when: false
+        - name: Require distinct subjects and both matching expected digests if provided
+          ansible.builtin.assert:
+            that:
+              - subjects.manager != subjects.bundle
+              - expected_digests is not defined or expected_digests == subjects
+            fail_msg: Release subject mismatch
+        - name: Save the rehearsal result with publication disabled
+          ansible.builtin.copy:
+            dest: "{{ release }}/gate.json"
+            mode: '0600'
+            content: >-
+              {{ {'cosign':'3.1.7', 'subjects':subjects, 'offlineVerification':'PASS',
+                  'published':false, 'releaseAuthorized':false, 'registryContent':'NOT_VERIFIED',
+                  'pending':['protected release tag', 'registry digest comparison',
+                             'independent release approval', 'KMS or trusted OIDC signer',
+                             'registry signature and attestation verification']} | to_nice_json }}
+      always:
+        - name: Remove temporary signing material
+          ansible.builtin.file:
+            path: "{{ work.path }}"
+            state: absent

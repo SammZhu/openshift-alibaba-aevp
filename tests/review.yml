@@ -1,5 +1,8 @@
 ---
 review_action: Approve
+reviewer: reader
+review_source_uid: 89b9e173-0392-4411-9533-c02c05da6e12
+review_demo: true
 review_digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 target:
   apiVersion: aevp.sammzhu.github.io/v1alpha1

@@ -76,6 +76,11 @@ jobs:
         run: ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e build_images=true
       - name: Sign and verify local OCI images and SBOMs with disposable keys
         run: ansible-playbook -i localhost, verify-supply-chain.yml -e download_assets=true
+      - name: Rehearse Cosign signing and refuse publication
+        run: |
+          ansible-playbook -i localhost, verify-release.yml -e download_assets=true
+          if ansible-playbook -i localhost, verify-release.yml -e publish=true > rejected-release.log 2>&1; then exit 1; fi
+          grep 'Offline rehearsal accepts no release targets' rejected-release.log
       - name: Validate review inputs and reject an unreviewed digest
         run: |
           ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
@@ -92,6 +97,8 @@ jobs:
           name: operator-offline-checks
           path: |
             artifacts/operator/readiness.json
+            artifacts/operator/release/*.json
+            artifacts/operator/release/cosign.pub
             artifacts/operator/supply-chain/*.json
             artifacts/operator/supply-chain/*.sig
             artifacts/operator/supply-chain/public.pem
@@ -118,6 +125,16 @@ jobs:
         run: ansible-playbook -i localhost, verify-platform.yml
       - run: ansible-playbook -i localhost, verify-operator.yml -e download_assets=true
       - run: ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e test_manager=true
+      - name: Retain only signed synthetic audit projections
+        uses: actions/upload-artifact@v7
+        with:
+          name: operator-audit
+          path: |
+            artifacts/audit/*/audit.json
+            artifacts/audit/*/audit.sig
+            artifacts/audit/*/archive.pem
+          if-no-files-found: error
+          retention-days: 7
       - name: Exercise Operator mode with an isolated API server and tenant databases
         run: |
           export AEVP_PG_BIN="$(pg_config --bindir)"

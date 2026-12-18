@@ -4,7 +4,7 @@
 
 ## 当前边界
 
-[独立 Operator 交付](OPERATOR-DELIVERY.md) 使用 Lease 选主，持续协调全部 11 类模拟资源，另有两类[内部记录](OPERATOR-DELIVERY.md#审批审计与执行回执)保存审批观察结果和可选的外部模拟执行回执。运行时按安装命名空间隔离，仅处理显式标记的资源。下文的模拟审批、执行器和 PostgreSQL 恢复只用于对应的源码演练。
+[独立 Operator 交付](OPERATOR-DELIVERY.md) 使用 Lease 选主，持续协调全部 11 类模拟资源，另有两类[内部记录](OPERATOR-DELIVERY.md#审批审计与执行回执)保存审批观察结果和可选的外部模拟执行回执。独立控制器要求[具名签名审批](OPERATOR-DELIVERY.md#实名审批与独立归档)，并在临时 API 中验证 [AAP 模拟对账](OPERATOR-DELIVERY.md#aap-离线对账)。运行时按安装命名空间隔离，仅处理显式标记的资源。下文的模拟审批、执行器和 PostgreSQL 恢复只用于对应的源码演练。
 
 单会话模式使用 [Ansible](../simulate.yml) 编排单次回放，依次校验资源、触发事件、启动新控制器进程、保存状态并验证报告。每次演练只有一条资源链和一个模拟作业。两个样例共用 [ACM 读取层](../src/acm.js) 和双 Hub 合成快照。单文件 Portal 仍在浏览器内独立推演任务。[项目控制台](BACKEND.md) 通过本机 API 调用模拟协调，默认 Standalone 不启动 Kubernetes。选择 [Operator 离线形态](OPERATIONS.md#运行形态切换) 后，控制台将平台对象写入临时 API Server 并核对归属和状态。该模式是按请求协调的离线实现，未部署到客户集群。
 

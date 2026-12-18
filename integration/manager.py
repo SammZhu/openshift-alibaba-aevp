@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 import controlplane as cp
 from controlplane import request, wait
+from aap_mock import exercise
 
 ns = "operator-lab"
 base = f"/apis/{cp.GROUP}/v1alpha1/namespaces/{ns}/"
@@ -66,7 +67,15 @@ def verify(admin, viewer, processes, bundle):
             "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"aevp-reviewer"}}, 201)
     wait(lambda: request(viewer, approvals)["metadata"]["uid"], processes)
     request(viewer, maps+"/other", expected=403)
-    def decide(target, action, expires=300):
+    private_key = tmp/"review.key"
+    subprocess.run(["openssl","genpkey","-algorithm","RSA","-pkeyopt","rsa_keygen_bits:3072",
+                    "-out",private_key], check=True, stderr=subprocess.DEVNULL)
+    public = subprocess.check_output(["openssl","pkey","-in",private_key,"-pubout"], text=True)
+    trust = request(admin, maps, "POST", {"metadata":{"name":"aevp-reviewers"},"data":{"reader":public}}, 201)
+    request(viewer, maps+"/aevp-reviewers", "PUT", trust, 403)
+    request(client, maps+"/aevp-reviewers", "PUT", trust, 403)
+
+    def decide(target, action, expires=300, forge=False):
         obj = request(admin, target)
         uid = obj["metadata"]["uid"]
         now = datetime.now(timezone.utc)
@@ -75,7 +84,10 @@ def verify(admin, viewer, processes, bundle):
                         issuedAt=(now-timedelta(seconds=5)).isoformat(),
                         expiresAt=(now+timedelta(seconds=expires)).isoformat())
         cm = request(viewer, approvals)
-        cm.setdefault("data", {})[uid] = json.dumps(decision)
+        decision.update(reviewer="reader", sourceUID=cm["metadata"]["uid"])
+        signed = subprocess.check_output(["node",ROOT/"operator/reviewer.cjs",private_key],
+            input=json.dumps(decision),text=True).strip()
+        cm.setdefault("data", {})[uid] = signed.replace('"reader"', '"untrusted"') if forge else signed
         request(viewer, approvals, "PUT", cm)
     def resource(kind):
         return base + kind + "/public-lab"
@@ -139,6 +151,7 @@ def verify(admin, viewer, processes, bundle):
     records = request(admin, audit)["items"]
     assert {(r["spec"]["targetKind"], r["spec"]["result"]) for r in records} == {
         ("PlatformInitialization", "Approve"), ("ValidationRun", "Expired")}
+    assert all(r["spec"]["reviewer"] == "reader" and len(r["spec"]["keyHash"]) == 64 for r in records)
     assert cycle() == 0 and len(request(admin, audit)["items"]) == 2
     entry = next(r for r in records if r["spec"]["result"] == "Expired")
     saved = audit + "/" + entry["metadata"]["name"]
@@ -151,6 +164,16 @@ def verify(admin, viewer, processes, bundle):
     request(admin, saved, "PUT", changed, 422)
     assert request(admin, init+"current")["status"]["phase"] == "Complete"
     assert request(admin, run)["status"]["conditions"][0]["reason"] == "ApprovalExpired"
+    decide(run, "Approve", forge=True)
+    cycle()
+    assert request(admin, run)["status"]["conditions"][0]["reason"] == "ApprovalInvalid"
+    invalid = next(r for r in request(admin,audit)["items"] if r["spec"]["result"] == "Invalid")
+    assert "reviewer" not in invalid["spec"]
+    # An unrelated update must not change the actor of an earlier signed entry.
+    extra = request(admin, approvals)
+    extra["data"]["unrelated"] = "REDACT-ME"
+    request(admin, approvals, "PUT", extra)
+    cycle()
     obj = request(admin, run)
     obj["spec"]["cancel"] = True
     request(admin, run, "PUT", obj)
@@ -240,6 +263,7 @@ def verify(admin, viewer, processes, bundle):
     wait(lambda: "items" in request(executor, queue), processes)
     request(executor, approvals, expected=403)
     request(executor, audit, expected=403)
+    request(executor, base+"validationruns", expected=403)
     request(executor, run+"/status", "PUT", initial, 403)
     request(client, queue, expected=403)
     for index, expected in enumerate(["Succeeded", "Failed", "Cancelled", "InvalidReceipt"], 1):
@@ -277,14 +301,17 @@ def verify(admin, viewer, processes, bundle):
         request(viewer, path+"/status", "PUT", item, 403)
         request(executor, queue, "POST", item, 403)
         request(executor, path, "DELETE", expected=403)
-        if expected == "Cancelled":
+        def revoke():
             decide(target, "Revoke")
             cycle(standby)
-        item["status"] = {"jobID":status["jobID"], "outcome":"Failed" if expected == "Failed" else "Succeeded",
-                          "requestUID":"foreign" if expected == "InvalidReceipt" else status["requestUID"]}
+        def read_run():
+            return request(executor, base+"validationruns/"+item["spec"]["runName"])
+        item["status"] = exercise(tmp / sample["metadata"]["name"], item, expected, revoke, read_run)
+        if expected == "InvalidReceipt":
+            item["status"]["requestUID"] = "foreign"
         acknowledged = request(executor, path+"/status", "PUT", item)
         request(executor, path+"/status", "PUT", item, 409)
-        acknowledged["status"]["outcome"] = "Succeeded" if expected == "Failed" else "Failed"
+        acknowledged["status"]["outcome"] = "Succeeded" if item["status"]["outcome"] == "Failed" else "Failed"
         request(executor, path+"/status", "PUT", acknowledged, 422)
         del acknowledged["status"]
         request(executor, path+"/status", "PUT", acknowledged, 422)
@@ -292,9 +319,17 @@ def verify(admin, viewer, processes, bundle):
         result = request(admin, target)["status"]
         assert result["phase"] == ("Failed" if expected == "InvalidReceipt" else expected), result
         assert result["requestUID"] == status["requestUID"] and cycle(standby) == 0
+    if len(sys.argv) > 3:
+        from audit import snapshot
+        evidence = snapshot(tmp/"events.jsonl", request(admin, audit)["items"], ns)
+        assert any(e["actor"] == e["reviewer"] == "reader" for e in evidence["observations"])
+        assert all(e["actor"] == "reader" for e in evidence["observations"])
+        assert any(e["actor"] == "test" for e in evidence["updates"])
+        assert "signature" not in json.dumps(evidence) and "REDACT-ME" not in json.dumps(evidence)
+        Path(sys.argv[3]).write_text(json.dumps(evidence, sort_keys=True))
     print("PASS: 11 business CRDs + 2 immutable ledgers, reviewer and executor isolation, "
-          "403/409/422, expiry, rejection, revocation, takeover, durable receipts and late results")
+          "signed reviews, AAP lost acknowledgement and cancellation, 403/409/422, expiry, rejection, revocation, takeover, durable receipts and late results")
 
 
-with cp.local_api(Path(sys.argv[1])) as (admin, viewer, processes):
+with cp.local_api(Path(sys.argv[1]), audit=True) as (admin, viewer, processes):
     verify(admin, viewer, processes, Path(sys.argv[2]))

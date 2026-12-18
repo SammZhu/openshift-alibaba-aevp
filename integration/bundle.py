@@ -27,7 +27,7 @@ def check(csv, image):
     require(install["permissions"] == [{"serviceAccountName": "aevp-operator", "rules": [
         dict(apiGroups=[GROUP], resources=KINDS, verbs=["list"]),
         dict(apiGroups=[GROUP], resources=[p+"/status" for p in KINDS], verbs=["update"]),
-        dict(apiGroups=[""], resources=["configmaps"], resourceNames=["aevp-approvals"], verbs=["get"]),
+        dict(apiGroups=[""], resources=["configmaps"], resourceNames=["aevp-approvals","aevp-reviewers"], verbs=["get"]),
         dict(apiGroups=["coordination.k8s.io"], resources=["leases"], verbs=["create"]),
         dict(apiGroups=["coordination.k8s.io"], resources=["leases"], resourceNames=["aevp-operator"], verbs=["get","update"]),
         dict(apiGroups=[GROUP], resources=INTERNAL, verbs=["get","create"])

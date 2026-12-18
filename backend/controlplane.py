@@ -87,7 +87,7 @@ def stop(process):
 
 
 @contextlib.contextmanager
-def local_api(binary_dir):
+def local_api(binary_dir, audit=False):
     global url
     with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         log = stack.enter_context(open(Path(tmp)/"server.log", "w+"))
@@ -121,7 +121,9 @@ def local_api(binary_dir):
 
         launch("etcd", "--data-dir=data", "--listen-client-urls="+db, "--advertise-client-urls="+db,
                "--listen-peer-urls="+peer, "--initial-advertise-peer-urls="+peer, "--initial-cluster=default="+peer)
-        launch("kube-apiserver", "--etcd-servers="+db, "--secure-port="+str(port),
+        audit_args = ["--audit-policy-file="+str(ROOT/"packaging/audit-policy.yaml"),
+                      "--audit-log-mode=blocking-strict", "--audit-log-path="+str(Path(tmp, "events.jsonl"))] if audit else []
+        launch("kube-apiserver", *audit_args, "--etcd-servers="+db, "--secure-port="+str(port),
                "--bind-address=127.0.0.1", "--advertise-address=127.0.0.1", "--endpoint-reconciler-type=none", "--authorization-mode=RBAC",
                "--tls-cert-file=server.pem", "--tls-private-key-file=server.key", "--client-ca-file=ca.pem",
                "--service-account-issuer=https://localhost", "--service-account-key-file=server.pem",

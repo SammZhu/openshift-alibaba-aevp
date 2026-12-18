@@ -135,15 +135,23 @@ ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
 ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e operator_bundle=example.invalid/aevp/bundle@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 ```
 
-确认输出只包含模拟目标的审批条目，检查 `artifacts/operator-candidate/certification-plan.json` 中 15 份文件摘要及 NOT_SUBMITTED。审批人通过独立 Role 更新配置，控制器不能代签。见[审批与接管](OPERATOR-DELIVERY.md#审批与接管)及[认证证据](OPERATOR-DELIVERY.md#认证证据)。
+示例使用一次性私钥，不能直接授权。切换到本版前按[实名审批与独立归档](OPERATOR-DELIVERY.md#实名审批与独立归档)登记独立公钥，清理在途任务并重新审批。确认输出只包含模拟目标的审批条目，检查 `artifacts/operator-candidate/certification-plan.json` 中 15 份文件摘要及 NOT_SUBMITTED。审批人通过独立 Role 更新配置，控制器不能代签。见[审批与接管](OPERATOR-DELIVERY.md#审批与接管)及[认证证据](OPERATOR-DELIVERY.md#认证证据)。
 
-临时控制面先检查 11 类用户 CRD，再单独安装含 2 类内部记录的 Bundle 清单。核对审批持久化、执行器权限、重复与迟到回执。按[审批审计与执行回执](OPERATOR-DELIVERY.md#审批审计与执行回执)区分默认模拟和可选 ExternalSimulation。
+临时控制面先检查 11 类用户 CRD，再单独安装含 2 类内部记录的 Bundle 清单。核对签名、脱敏归档、[AAP 模拟启动和对账](OPERATOR-DELIVERY.md#aap-离线对账)、并发去重、撤销与迟到回执。按[审批审计与执行回执](OPERATOR-DELIVERY.md#审批审计与执行回执)区分默认模拟和可选 ExternalSimulation。
 
-完成带 build_images 的构建后，用 OpenSSL 3 和 tar 验证两份 OCI 归档。首次联网下载 Syft，预置后省略 download_assets。下方公钥只用于自检，独立复核须换用另行保管的可信公钥。详见[镜像签名与 SBOM](OPERATOR-DELIVERY.md#镜像签名与-sbom)。
+从 Verified independent offline audit at 复制输出目录的绝对路径，输入下方第一条命令的提示中。第二条用随包公钥自检。独立验收须将 trusted_public_key 改为另行取得的公钥路径。
+
+```sh
+read -r AUDIT_DIR
+ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$AUDIT_DIR" -e "trusted_public_key=$AUDIT_DIR/archive.pem"
+```
+
+完成带 build_images 的构建后，用 OpenSSL 3 和 tar 验证两份 OCI 归档。首次联网下载 Syft 与 Cosign，预置后省略 download_assets。下方公钥只用于自检，独立复核须换用另行保管的可信公钥。第三条演练 Cosign 验签和 SPDX 证明，检查 release/gate.json 的 releaseAuthorized 为 false。详见[发行签名演练](OPERATOR-DELIVERY.md#发行签名演练)及[镜像签名与 SBOM](OPERATOR-DELIVERY.md#镜像签名与-sbom)。
 
 ```sh
 ansible-playbook -i localhost, verify-supply-chain.yml -e download_assets=true
 ansible-playbook -i localhost, verify-supply-chain.yml -e verify_only=true -e "trusted_public_key=$PWD/artifacts/operator/supply-chain/public.pem"
+ansible-playbook -i localhost, verify-release.yml -e download_assets=true
 ```
 
 ## Operator 离线演练

@@ -7,6 +7,8 @@
     - name: Validate a snapshot of the exact managed target
       ansible.builtin.assert:
         that:
+          - reviewer is match('^[a-zA-Z0-9][a-zA-Z0-9._-]{0,126}$')
+          - review_source_uid is match('^[a-z0-9-]{1,128}$')
           - review_action in ['Approve','Reject','Revoke']
           - target.apiVersion == 'aevp.sammzhu.github.io/v1alpha1'
           - target.kind in ['ValidationRun','PlatformInitialization']
@@ -22,9 +24,33 @@
     - name: Capture the review time
       ansible.builtin.set_fact:
         issued: "{{ lookup('pipe','date +%s') | int }}"
-    - name: Return only the ConfigMap data entry for independent reviewer update
+    - name: Validate optional rehearsal mode
+      ansible.builtin.assert:
+        that: (review_demo | default(false) | bool) != (review_key is defined)
+    - name: Check a reviewer-owned private key outside the checkout
+      when: review_key is defined
+      block:
+        - name: Inspect key permissions
+          ansible.builtin.stat:
+            path: "{{ review_key }}"
+            get_checksum: false
+            get_mime: false
+          register: key
+        - name: Require a protected regular file
+          ansible.builtin.assert:
+            that:
+              - review_key is match('^/')
+              - not (review_key | realpath).startswith((playbook_dir | realpath) ~ '/')
+              - key.stat.isreg and key.stat.mode in ['0400','0600']
+    - name: Allocate private demo workspace
+      ansible.builtin.tempfile:
+        state: directory
+      register: scratch
+    - name: Sign the scoped review
       vars:
         decision:
+          reviewer: "{{ reviewer }}"
+          sourceUID: "{{ review_source_uid }}"
           namespace: "{{ target.metadata.namespace }}"
           kind: "{{ target.kind }}"
           uid: "{{ target.metadata.uid }}"
@@ -32,5 +58,23 @@
           decision: "{{ review_action }}"
           issuedAt: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(issued | int, utc=true) }}"
           expiresAt: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(issued | int + 600, utc=true) }}"
-      ansible.builtin.debug:
-        msg: "{{ {target.metadata.uid: decision | to_json} }}"
+      block:
+        - name: Generate an untrusted one-use demonstration key
+          ansible.builtin.command:
+            argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:3072', -out, "{{ scratch.path }}/demo.key"]
+          when: review_demo | default(false) | bool
+          no_log: true
+        - name: Bind the exact fields to the named reviewer
+          ansible.builtin.command:
+            argv: [node, "{{ playbook_dir }}/operator/reviewer.cjs", "{{ review_key | default(scratch.path ~ '/demo.key') }}"]
+            stdin: "{{ decision | to_json }}"
+          no_log: true
+          register: signed
+        - name: Print a single entry for independent update
+          ansible.builtin.debug:
+            msg: "{{ {target.metadata.uid: signed.stdout | string} }}"
+      always:
+        - name: Remove demo material
+          ansible.builtin.file:
+            path: "{{ scratch.path }}"
+            state: absent

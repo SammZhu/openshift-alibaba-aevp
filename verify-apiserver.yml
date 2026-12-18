@@ -16,12 +16,28 @@
     - name: Show the integration result
       ansible.builtin.debug:
         var: control_plane.stdout_lines
+    - name: Allocate an independent archive for this run
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/artifacts/audit"
+        state: directory
+        mode: '0700'
+      when: test_manager | default(false) | bool
+    - name: Reserve a unique snapshot directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: "{{ playbook_dir }}/artifacts/audit"
+        prefix: review-
+      register: audit_dir
+      when: test_manager | default(false) | bool
     - name: Verify manager against the CSV Role and real projected token API
       ansible.builtin.command:
-        argv: ["{{ ansible_playbook_python }}", integration/manager.py, "{{ assets }}", "{{ playbook_dir }}/artifacts/operator/bundle"]
+        argv: ["{{ ansible_playbook_python }}", integration/manager.py, "{{ assets }}", "{{ playbook_dir }}/artifacts/operator/bundle", "{{ audit_dir.path }}/audit.json"]
         chdir: "{{ playbook_dir }}"
       register: manager_check
       changed_when: false
+      when: test_manager | default(false) | bool
+    - name: Seal sanitized records after the disposable API has terminated
+      ansible.builtin.include_tasks: packaging/archive.yml
       when: test_manager | default(false) | bool
     - name: Show manager integration results
       ansible.builtin.debug:

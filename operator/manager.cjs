@@ -5,6 +5,7 @@ const http = require('node:http')
 const fs = require('node:fs')
 const {isDeepStrictEqual} = require('node:util')
 const {ensure, observation, external} = require('./ledger.cjs')
+const {authenticate} = require('./reviewer.cjs')
 const {platform, intent, delivery} = require('./platform.cjs')
 const {election} = require('./election.cjs')
 const {reconcile, update, digest} = require('./controller.cjs')
@@ -48,7 +49,13 @@ async function approvals(api, namespace) {
   try {
     const map = await api('/api/v1/namespaces/' + namespace + '/configmaps/aevp-approvals')
     if (map.metadata.deletionTimestamp) return {}
-    return map
+    let trust
+    try {
+      trust = await api('/api/v1/namespaces/' + namespace + '/configmaps/aevp-reviewers')
+    } catch (err) {
+      if (err.code !== 404) throw err
+    }
+    return authenticate(map, trust?.metadata?.deletionTimestamp ? {} : trust?.data || {})
   } catch (err) {
     if (err.code !== 404) throw err
     return {}
@@ -83,7 +90,7 @@ async function sync(api, namespace, guard = async () => {}) {
   const [assessments, plans, runs, reports] = collections
   const [deliveries, releases] = collections.slice(9)
   const map = await approvals(api, namespace)
-  const records = map.data || {}
+  const records = map.authenticated || {}
   const observed = new Map()
   async function audit(obj, planDigest) {
     const record = observation(map, obj, planDigest, Date.parse(now))
