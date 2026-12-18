@@ -1,0 +1,124 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: validationruns.aevp.sammzhu.github.io
+spec:
+  group: aevp.sammzhu.github.io
+  scope: Namespaced
+  names:
+    kind: ValidationRun
+    plural: validationruns
+    singular: validationrun
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Phase
+      type: string
+      jsonPath: .status.phase
+    - name: Reason
+      type: string
+      jsonPath: .status.conditions[0].reason
+    schema:
+      openAPIV3Schema:
+        type: object
+        required:
+        - spec
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            required:
+            - mode
+            - planRef
+            - cancel
+            properties:
+              mode:
+                type: string
+                enum:
+                - Simulation
+              planRef:
+                type: string
+                maxLength: 63
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+              cancel:
+                type: boolean
+            x-kubernetes-validations:
+            - rule: self.planRef == oldSelf.planRef && (!oldSelf.cancel || self.cancel)
+              message: Create a new resource for revisions. Cancellation is irreversible.
+          status:
+            type: object
+            required:
+            - phase
+            - observedGeneration
+            - conditions
+            properties:
+              phase:
+                type: string
+                enum:
+                - Pending
+                - AwaitingApproval
+                - Blocked
+                - Running
+                - Succeeded
+                - Failed
+                - Cancelled
+              observedGeneration:
+                type: integer
+                minimum: 0
+                format: int64
+              conditions:
+                type: array
+                x-kubernetes-list-type: map
+                x-kubernetes-list-map-keys:
+                - type
+                minItems: 1
+                items:
+                  type: object
+                  required:
+                  - type
+                  - status
+                  - observedGeneration
+                  - reason
+                  - lastTransitionTime
+                  - message
+                  properties:
+                    type:
+                      type: string
+                      enum:
+                      - Ready
+                    status:
+                      type: string
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                    observedGeneration:
+                      type: integer
+                      minimum: 0
+                      format: int64
+                    reason:
+                      type: string
+                      pattern: ^[A-Z][a-zA-Z0-9]+$
+                    lastTransitionTime:
+                      type: string
+                      format: date-time
+                    message:
+                      type: string
+                      maxLength: 256
+              planDigest:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              jobID:
+                type: string
+                minLength: 1
+                maxLength: 128
+                pattern: ^[a-zA-Z0-9-]+$

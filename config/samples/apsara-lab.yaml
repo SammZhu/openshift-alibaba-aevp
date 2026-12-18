@@ -1,0 +1,44 @@
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: Assessment
+metadata:
+  namespace: retail-demo
+  name: apsara-lab
+spec:
+  mode: Simulation
+  tenant: retail
+  target:
+    hub: hub-private
+    name: apsara-lab
+    uid: demo-hub-private-apsara-lab
+    clusterID: sample-apsara-lab
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: InstallationPlan
+metadata:
+  namespace: retail-demo
+  name: apsara-lab
+spec:
+  mode: Simulation
+  assessmentRef: apsara-lab
+  catalogRevision: a88301c806e1f3fc21fd3d132b3f039624a9ec9a
+  installationMethod: Agent-based
+  workers: 2
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: ValidationRun
+metadata:
+  namespace: retail-demo
+  name: apsara-lab
+spec:
+  mode: Simulation
+  planRef: apsara-lab
+  cancel: false
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: EvidenceReport
+metadata:
+  namespace: retail-demo
+  name: apsara-lab
+spec:
+  mode: Simulation
+  runRef: apsara-lab

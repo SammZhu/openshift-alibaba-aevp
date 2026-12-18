@@ -32,10 +32,10 @@ flowchart LR
   O --> P
 ```
 
-这是目标架构。现阶段浏览器从随包 JSON 构建只读视图，在内存中推演任务。
+这是目标架构。现阶段浏览器从随包 JSON 构建只读视图，在内存中推演任务。[Operator 模拟器](OPERATOR.md) 独立运行，复用相同的 ACM 投影。
 
 - **ACM** 管理成员、分组、应用放置、治理和观测。Search 补充资源摘要。Observability 后续提供时序数据。注册前的安装草稿只能来自经授权的项目清单，不能假设待装集群已注册。
-- **AEVP Operator** 计划在租户命名空间中协调 Assessment、InstallationPlan、ValidationRun、EvidenceReport。用 spec 固化目标引用、目录版本与计划摘要，用 status.conditions 记录进度、原因和外部作业 ID。相同计划与审批只提交一次，重启后按作业 ID 对账。删除报告不得触发资源删除。
+- **AEVP Operator** 已在离线样例中协调 Assessment、InstallationPlan、ValidationRun、EvidenceReport。用 spec 固化目标引用和目录版本。计划摘要与模拟作业 ID 存于 status，status.conditions 记录状态原因。相同计划与审批只提交一次，重启后按作业 ID 对账。删除报告不得触发资源删除。
 - **Ansible / AAP** 复用 alibaba-openshift。按公有云与专有云分开执行。CAPI 控制 Worker，CSI Operator 管理驱动。只允许经复核的变量进入模板，同一资源字段只交给一个控制器修改。
 - **GitOps** 在每个域内根据 ACM 放置结果和批准的目标集合分发应用。校验 ApplicationSet 生成目标与决策一致，回读每个应用的版本、同步和健康状态。空决策暂停发布，禁止默认扩展至全量集群。撤销选择前需核实应用删除策略和数据保留。
 - **Agent 与 Skill** 只生成建议和可复核的草稿。项目资料与日志按不可信输入处理。模型不能获取密钥、发起任意命令、代替审批或自行签发验收结果。Lightwell 作为后续待评估集成点，接口、许可与离线可用性需先验证。

@@ -98,3 +98,6 @@ function readTopology(data, isolated){
   if(hubs.length!==expected.length) throw new Error('ACM hub count')
   return expected.map(id=>readHub(hubs.find(h=>h.id===id),id))
 }
+
+// Node-based offline controllers share this projection with the standalone page.
+if (typeof module !== 'undefined') module.exports = {readHub, demoScope}

@@ -34,20 +34,50 @@
 
 若安装范围在验证平台前结束，计划不含交付任务。演练中的「仅核对纳管」会移除 GitOps 任务，报告中该项应为未安排。演练确认不会创建审批记录或授予任何权限。遇到空白页请确认已解压、脚本允许执行、使用的是仓库页面文件而非 GitHub 源码预览。
 
-## 离线维护
+## Operator 离线演练
 
-所有命令均从本仓库根目录执行。基础检查要求 Python 3.11–3.13、ansible-core 2.18.x、Node.js 22 或 24。已具备依赖时直接执行。
-
-```sh
-ansible-playbook -i localhost, verify.yml
-```
-
-要复现浏览器 CI，请先安装 Node.js 22 和 Google Chrome 稳定版。以下步骤适用于 macOS 或 Linux 的 bash / zsh。首次准备工具需要访问 Python 包源，浏览器测试使用隔离的离线会话。
+以下操作从仓库根目录执行。使用 Python 3.11–3.13、Node.js 22 或 24，首次准备依赖时需可访问包源。macOS / Linux 的 bash 或 zsh 可用以下命令。已有虚拟环境也请同步更新依赖，以安装离线校验库。
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-ci.txt
+```
+
+任选一条命令演练。每次调用创建独立的模拟会话，内置固定时钟、合成输入和模拟审批。Ansible 负责按顺序调用各次协调，每一步使用新进程，状态通过标准输入传递。页面中的编辑不会改变这些样例。
+
+```sh
+ansible-playbook -i localhost, simulate.yml
+ansible-playbook -i localhost, simulate.yml -e operator_scenario=failure
+ansible-playbook -i localhost, simulate.yml -e operator_sample=apsara-lab -e operator_scenario=cancel
+ansible-playbook -i localhost, simulate.yml -e operator_sample=apsara-lab -e operator_scenario=expire
+```
+
+| 参数 | 可选值与预期 |
+| --- | --- |
+| operator_sample | public-lab 默认使用 hub-main 与 Assisted，apsara-lab 使用 hub-private 与 Agent-based。均为 retail-demo 命名空间，两个 Worker |
+| operator_scenario | success 默认模拟成功。failure 模拟执行失败。cancel 提交单向取消请求。expire 将时钟推进至审批到期点 |
+
+观察每次输出的 phase / reason。正常路径从 Pending 到 AwaitingApproval，再进入 Running。重启后状态仍为 Running。末尾 EvidenceReport.status.outcome 依次应为 Succeeded、Failed、Cancelled、Cancelled。后两种的运行原因分别为 CancellationRequested、ApprovalRevoked。报告 Available 表示已生成，实机判定固定为 NOT_TESTED。预期失败场景的 Ansible 摘要应为 failed=0。
+
+- **找不到校验库**　确认已激活上面的虚拟环境并重新安装 requirements-ci.txt。Ansible 使用自身 Python 环境。
+- **Blocked**　按 [控制器说明](OPERATOR.md) 核对 Hub、UID、目录提交、集合绑定、PlacementDecision 与治理状态。模拟器只接受随包两套样例，不能导入生产对象。
+- **AwaitingApproval 或 Cancelled**　审批只适用于同一运行和同一计划摘要。撤销或过期后不要复用旧审批。重新执行演练会创建全新会话。
+- **作业记录不一致**　控制器拒绝重新派单，优先核对作业 ID 和原计划摘要。状态仅在本次 Playbook 进程内传递，没有持久化作业或云资源需要清理。
+
+不要把在线凭据作为额外参数传入。这里无需部署 Operator，也不执行安装、删除或真实 AAP 作业。样例中的自动批准只用于固定的离线回放。
+
+## 离线维护
+
+所有命令均从本仓库根目录执行。完成上面的虚拟环境准备后，使用统一入口执行两套 Operator 演练、状态机故障注入、CRD 及 Portal 测试。
+
+```sh
+ansible-playbook -i localhost, verify.yml
+```
+
+要复现浏览器 CI，请先安装 Node.js 22 和 Google Chrome 稳定版。沿用已安装依赖的终端，浏览器测试使用隔离的离线会话。
+
+```sh
 ansible-playbook -i localhost, verify.yml -e browser_test=true
 git diff --exit-code -- index.html
 ```

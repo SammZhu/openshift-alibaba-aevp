@@ -121,6 +121,9 @@ function readTopology(data, isolated){
   return expected.map(id=>readHub(hubs.find(h=>h.id===id),id))
 }
 
+// Node-based offline controllers share this projection with the standalone page.
+if (typeof module !== 'undefined') module.exports = {readHub, demoScope}
+
 // Only names, types and specimen choices. Protected inputs never accept arbitrary values.
 const schema={}, presets={}, labels={}
 function define(code,title,fields){

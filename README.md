@@ -4,7 +4,7 @@
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。ACM 负责多集群管理与应用放置，AEVP 编排工程评估和验收。
 
-**P0 离线原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。全部数据为内置样例，无需登录。请勿提供凭据或客户资料。当前没有运行中的 Operator、真实 Hub、作业执行器或云 API 连接。演练报告始终保留实机结论 `NOT_TESTED`。
+**P0 离线原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。全部数据为内置样例，无需登录。请勿提供凭据或客户资料。另提供独立的 Operator 离线模拟器。页面与模拟器共享 ACM 解析逻辑，均不连接真实 Hub、作业执行器或云 API。演练报告始终保留实机结论 `NOT_TESTED`。
 
 ## 五分钟体验
 
@@ -14,6 +14,22 @@
 4. 进入「安装向导」调整 Worker、存储和回归选项。复核逐集群参数，选择模拟失败重试，分域确认后从「验收报告」导出 JSON。
 
 [操作与排错](docs/OPERATIONS.md) · [设计和 ACM 数据契约](docs/DESIGN.md) · [开发路线与验收标准](docs/ROADMAP.md)
+
+## Operator 离线演练
+
+[四份 v1alpha1 CRD](config/crd) 描述 Assessment → InstallationPlan → ValidationRun → EvidenceReport。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。页面不直接调用模拟器。
+
+在仓库根目录使用 Python 3.11–3.13 和 Node.js 22 或 24。首次安装依赖需要包源，准备好后可离线运行。
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-ci.txt
+ansible-playbook -i localhost, simulate.yml
+ansible-playbook -i localhost, simulate.yml -e operator_sample=apsara-lab -e operator_scenario=expire
+```
+
+前一场演练应产生 Succeeded，后一场因审批过期产生 Cancelled。两份模拟报告的 verdict 都是 NOT_TESTED。详见[模拟操作和排错](docs/OPERATIONS.md#operator-离线演练)与[状态机设计](docs/OPERATOR.md)。本阶段无需安装 CRD，也不需要 kubeconfig。
 
 ## 工程分工
 
@@ -28,10 +44,10 @@
 
 ## 开发与验证
 
-已具备 Python 3.11–3.13、ansible-core 2.18.x 和 Node.js 22 或 24 时，在仓库根目录运行以下命令。无需云账号、相邻仓库或网络。
+完成上述依赖准备并激活虚拟环境后，在仓库根目录运行以下命令。无需云账号、相邻仓库或网络。
 
 ```sh
 ansible-playbook -i localhost, verify.yml
 ```
 
-修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 另用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
+验证会运行两套 Operator 样例及故障注入测试。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 另用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
