@@ -76,6 +76,41 @@
               - subjects.manager != subjects.bundle
               - expected_digests is not defined or expected_digests == subjects
             fail_msg: Release subject mismatch
+        - name: Derive KMS and workflow OIDC plans from the verified subjects
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/packaging/plan.py",
+                   "{{ playbook_dir }}/packaging/release-policy.yml", "{{ subjects | to_json }}"]
+            chdir: "{{ output }}"
+          register: plans
+          changed_when: false
+        - name: Retain only a non-executable plan for the synthetic registry
+          ansible.builtin.copy:
+            content: "{{ plans.stdout }}"
+            dest: "{{ release }}/signing-plan.json"
+            mode: '0600'
+        - name: Sign and verify the inert signing plan with the rehearsal key
+          ansible.builtin.command:
+            argv: "{{ [cosign, item] + (signing_flags if item == 'sign-blob' else verification_flags) + ['--bundle','signing-plan.sigstore.json','signing-plan.json'] }}"
+            chdir: "{{ release }}"
+          loop: [sign-blob, verify-blob]
+        - name: Simulate unauthorized release approval
+          ansible.builtin.copy:
+            content: "{{ (plans.stdout | from_json) | combine({'releaseAuthorized': true}) | to_json }}"
+            dest: "{{ work.path }}/altered.json"
+            mode: '0600'
+        - name: Require signature rejection after plan substitution
+          ansible.builtin.command:
+            argv: "{{ [cosign, 'verify-blob'] + verification_flags + ['--bundle','signing-plan.sigstore.json',work.path ~ '/altered.json'] }}"
+            chdir: "{{ release }}"
+          register: substituted
+          failed_when: substituted.rc == 0
+          changed_when: false
+        - name: Check Cosign CLI compatibility and reject trust policy drift
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", tests/signing_policy.py, packaging/release-policy.yml,
+                   "{{ release }}/signing-plan.json", "{{ cosign }}"]
+            chdir: "{{ playbook_dir }}"
+          changed_when: false
         - name: Save the rehearsal result with publication disabled
           ansible.builtin.copy:
             dest: "{{ release }}/gate.json"

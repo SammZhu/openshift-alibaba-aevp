@@ -1,0 +1,8 @@
+---
+# Rehearsal inputs only. This file cannot authorize a release.
+repository: SammZhu/openshift-alibaba-aevp
+tag: v0.0.0
+registry: registry.example.invalid/aevp
+kms: hashivault://aevp-offline
+issuer: https://token.actions.githubusercontent.com
+workflow: release.yml

@@ -1,0 +1,104 @@
+---
+- name: Verify the offline enterprise controls on disposable services
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [backend/envtest-vars.yml]
+  vars:
+    pg_bin: "{{ lookup('env','AEVP_PG_BIN') }}"
+    ledger: "{{ playbook_dir }}/persistence/ledger.py"
+    operator_sample: public-lab
+    request_key: demo
+    observation: healthy
+  tasks:
+    - name: Require the private source lab and local PostgreSQL tools
+      ansible.builtin.assert:
+        that:
+          - pg_bin.startswith('/')
+          - not lookup('env','PGSERVICE') and not lookup('env','PGHOSTADDR')
+          - not lookup('env','AEVP_CONTAINER')
+    - name: Verify envtest assets
+      ansible.builtin.include_tasks: backend/envtest.yml
+    - name: Prepare independent archive root
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/artifacts/audit"
+        state: directory
+        mode: '0700'
+    - name: Allocate unique archive
+      ansible.builtin.tempfile:
+        state: directory
+        path: "{{ playbook_dir }}/artifacts/audit"
+        prefix: stream-
+      register: audit_dir
+    - name: Allocate private database and socket directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /tmp
+        prefix: aevp-
+      register: lab_dir
+    - name: Exercise the shared controls
+      environment:
+        PGHOST: "{{ lab_dir.path }}"
+        PGPORT: '5432'
+        PGDATABASE: postgres
+        PGUSER: aevp
+        LC_ALL: C
+      block:
+        - name: Initialize the disposable PostgreSQL instance
+          ansible.builtin.command:
+            argv: ["{{ pg_bin }}/initdb", -D, "{{ lab_dir.path }}/data", -U, aevp,
+                   --auth-local=trust, --auth-host=reject, --encoding=UTF8, --locale=C]
+        - name: Start the Unix socket only
+          ansible.builtin.command:
+            argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/data", -l, "{{ lab_dir.path }}/server.log",
+                   -o, "-c listen_addresses='' -k {{ lab_dir.path }} -p 5432", -w, start]
+          register: started
+        - name: Provision append-only archive roles and shared AAP ledger
+          ansible.builtin.command:
+            argv: ["{{ pg_bin }}/psql", -X, -v, ON_ERROR_STOP=1, -f, "{{ playbook_dir }}/enterprise/schema.sql"]
+        - name: Create tenant databases for Portal API verification
+          ansible.builtin.include_tasks: backend/tenant.yml
+          loop: [aevp_a1,aevp_b2]
+          loop_control:
+            loop_var: tenant_database
+        - name: Verify signed OIDC tokens and independent PostgreSQL workers
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/enterprise_check.py, "{{ lab_dir.path }}"]
+            chdir: "{{ playbook_dir }}"
+          register: enterprise
+        - name: Collect API updates while the manager runs
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/manager.py, "{{ assets }}",
+                   "{{ playbook_dir }}/artifacts/operator/bundle", "{{ audit_dir.path }}/audit.json", --stream]
+            chdir: "{{ playbook_dir }}"
+          register: stream
+        - name: Sign the checkpoint outside the database
+          ansible.builtin.include_tasks: packaging/archive.yml
+        - name: Restart the database with the same private socket
+          ansible.builtin.command:
+            argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/data", -l, "{{ lab_dir.path }}/server.log", -m, fast, -w, restart]
+        - name: Recheck the signed checkpoint before comparing the recovered rows
+          ansible.builtin.command:
+            argv: [openssl, dgst, -sha256, -verify, archive.pem, -signature, audit.sig, audit.json]
+            chdir: "{{ audit_dir.path }}"
+          changed_when: false
+        - name: Verify persisted stream and enforce application role restrictions
+          ansible.builtin.command:
+            argv: "{{ [ansible_playbook_python] + item }}"
+            chdir: "{{ playbook_dir }}"
+          loop:
+            - [-m, enterprise.stream, "{{ audit_dir.path }}/audit.json"]
+            - [integration/enterprise_check.py, permissions]
+          register: recovery
+        - name: Report validation outcomes
+          ansible.builtin.debug:
+            msg: "{{ enterprise.stdout_lines + stream.stdout_lines + (recovery.results | map(attribute='stdout') | list) }}"
+      always:
+        - name: Stop the instance started by this play
+          ansible.builtin.command:
+            argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/data", -m, fast, -w, stop]
+          when: started is defined and started is succeeded
+        - name: Remove only the temporary lab and retain signed evidence
+          ansible.builtin.file:
+            path: "{{ lab_dir.path }}"
+            state: absent

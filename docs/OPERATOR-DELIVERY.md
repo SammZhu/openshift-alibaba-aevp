@@ -14,6 +14,7 @@
 | [verify-apiserver.yml](../verify-apiserver.yml) 加 test_manager | 通过临时 API Server 验证 CSV 权限和协调结果 |
 | [review-operator.yml](../review-operator.yml) | 离线生成审批数据，不访问集群 |
 | [verify-supply-chain.yml](../verify-supply-chain.yml) | 生成并复核本地 OCI 归档签名和 SBOM |
+| [verify-enterprise.yml](../verify-enterprise.yml) | [连续采集与应用角色防删除、共享账本、OIDC](ENTERPRISE.md) |
 | [verify-audit.yml](../verify-audit.yml) | 独立复验脱敏审计快照 |
 | [verify-release.yml](../verify-release.yml) | 离线演练 Cosign 清单签名和 SPDX 证明 |
 | [verify-certification.yml](../verify-certification.yml) | 根据两个镜像摘要渲染并复验候选清单，生成认证准备记录 |
@@ -92,15 +93,15 @@ read -r AUDIT_DIR
 ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$AUDIT_DIR" -e "trusted_public_key=$AUDIT_DIR/archive.pem"
 ```
 
-每次回归生成单独目录。CI 仅保留合成审计快照、签名和公钥 7 天。快照可以独立验签，未提供持续归档、跨主机防删除、企业时间戳或 WORM 存储。原始日志未归档。实际部署需要独立采集端、外部签名密钥、留存与恢复策略。
+每次回归生成单独目录。CI 仅保留合成审计快照、签名和公钥 7 天。快照可以独立验签。另见[持续归档回归](ENTERPRISE.md#复核持续归档)，覆盖应用角色防删除和重启校验。未提供外部留存锁、企业时间戳或 WORM 存储。原始日志未归档。实际部署需要独立采集端、外部签名密钥、留存与恢复策略。
 
 ## AAP 离线对账
 
 [适配器](../executor/aap.py) 通过 [回环模拟器](../integration/aap_mock.py) 验证 `/api/controller/v2/` 下的模板启动、作业分页检索、详情和取消。执行入口为上面的 verify-apiserver.yml 加 test_manager。固定模板 7 只传作业、请求、计划、命名空间和运行标识，不收真实凭据，禁用代理和重定向。接入真实环境前须按 [AAP 模板变量规则](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.5/html-single/using_automation_execution/index) 核对调查问卷或启动变量、权限和实际响应字段。
 
 - 启动前按 runName 回读 ValidationRun，验证目标 UID、托管标签、审批引用、作业键、计划、请求 UID、运行状态及有效期。过期、取消、替换、缺少回写绑定时不启动。模拟执行器角色可按名称读取同命名空间任意 ValidationRun，不可列举或修改它们。
-- 单机 SQLite 账本按 jobID 占位后才启动。重建适配器仍复用同一文件。响应丢失后只查询，匹配同一模板和完整变量，多个结果或字段漂移阻断。首次查不到时等待下一轮，超过 20 页停止。持续无结果时须人工核对远端作业，禁止通过删除账本强制重发。撤销后请求取消，迟到成功不覆盖撤销。
-- 回归覆盖并发、丢响应、暂不可见、歧义、取消、替换和回执写回。测试结束删除实验账本。现场仍需 HTTPS、独立令牌、共享持久化、受控重试、定时轮询和 AAP 实机验收。跨系统操作无法由本机账本保证恰好一次。
+- 默认单机 SQLite 账本按 jobID 占位后才启动。重建适配器仍复用同一文件。响应丢失后只查询，匹配同一模板和完整变量，多个结果或字段漂移阻断。首次查不到时等待下一轮，超过 20 页停止。持续无结果时须人工核对远端作业，禁止通过删除账本强制重发。撤销后请求取消，迟到成功不覆盖撤销。
+- 回归覆盖并发、丢响应、暂不可见、歧义、取消、替换和回执写回。测试结束删除实验账本。[PostgreSQL 共享账本](ENTERPRISE.md#aap-共享账本)另测同机多进程竞争与丢响应接管。现场仍需 HTTPS、独立令牌、多主机容灾验收、受控重试、定时轮询和 AAP 实机验收。跨系统操作无法由本机账本保证恰好一次。
 
 ## 审批与接管
 
@@ -149,6 +150,7 @@ ansible-playbook -i localhost, verify-release.yml -e download_assets=true
 
 - [演练入口](../verify-release.yml) 先复核原始签名、归档和 SBOM，提取两个 OCI manifest 的原始字节。使用独立临时 Cosign 密钥执行 sign-blob、attest-blob 和对应验签，检查证明内的 subject、摘要和完整 SPDX 内容，拒绝交叉签名。CI 无发布权限，不请求 OIDC。演练关闭公共透明日志和时间戳服务，降低的验证阈值仅限离线临时密钥。
 - 在 `artifacts/operator/release/` 检查两份 manifest、四份 Sigstore 文件、cosign.pub 和 gate.json。需要按已有摘要验收时，通过额外变量文件传入 expected_digests 映射，必须同时提供 manager 和 bundle 两个 `sha256:…` 值并完全匹配。只接受本次命令成功且 offlineVerification 为 PASS 的结果。releaseAuthorized 和 published 始终为 false，registryContent 为 NOT_VERIFIED。
+- [KMS 与工作流 OIDC 签名预演](ENTERPRISE.md#发行签名准备)产生经一次性密钥签名的 signing-plan.json，测试拒绝授权标志被替换及信任策略漂移。
 - 正式发布前，受保护的标签流水线需独立审批、重建发行 CSV、逐架构核对远端摘要和 SBOM、由 KMS 或可信 OIDC 身份执行[注册表镜像签名](https://docs.sigstore.dev/cosign/signing/signing_with_containers/)，并按发行信任策略[验签](https://docs.sigstore.dev/cosign/verifying/verify/)和复核证明。离线 blob 证明不等同于注册表签名。演练拒绝 publish、signing_key 和远端目标，仅为后续正式流水线准备证据。
 
 ## 认证证据

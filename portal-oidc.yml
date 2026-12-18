@@ -1,0 +1,36 @@
+---
+- name: Prepare disposable OIDC access tokens for the local Portal
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Refuse persistent credentials or a shared endpoint
+      ansible.builtin.assert:
+        that:
+          - oidc_config is not defined and not lookup('env','AEVP_CONTAINER')
+          - portal_action | default('serve') == 'serve'
+    - name: Allocate private token directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: aevp-oidc-
+      register: identity_lab
+    - name: Serve until stopped or timed out
+      block:
+        - name: Generate a public trust policy and six short-lived access tokens
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", enterprise/issuer.py, "{{ identity_lab.path }}"]
+            chdir: "{{ playbook_dir }}"
+          no_log: true
+        - name: Show token location without logging credentials
+          ansible.builtin.debug:
+            msg: "15-minute synthetic tokens in {{ identity_lab.path }}. Open north-viewer.token locally. Stop with portal.yml -e portal_action=stop."
+        - name: Start the standard source Portal with local sessions disabled
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python | dirname }}/ansible-playbook", -i, "localhost,", portal.yml,
+                   -e, "oidc_config={{ identity_lab.path }}/policy.json", -e, "portal_port={{ portal_port | default(8765) }}"]
+            chdir: "{{ playbook_dir }}"
+      always:
+        - name: Remove only the disposable identity fixture
+          ansible.builtin.file:
+            path: "{{ identity_lab.path }}"
+            state: absent

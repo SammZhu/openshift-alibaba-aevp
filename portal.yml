@@ -9,6 +9,13 @@
         that:
           - portal_action | default('serve') in ['serve','test','stop']
           - portal_runtime | default('Standalone') in ['Standalone','Operator']
+    - name: Limit optional OIDC configuration to the source lab
+      ansible.builtin.assert:
+        that:
+          - oidc_config is match('^/')
+          - lookup('env','AEVP_CONTAINER') != '1'
+          - portal_action | default('serve') == 'serve'
+      when: oidc_config is defined
     - name: Verify the disposable Operator control plane before starting PostgreSQL
       when: portal_runtime | default('Standalone') == 'Operator' and portal_action | default('serve') != 'stop'
       block:

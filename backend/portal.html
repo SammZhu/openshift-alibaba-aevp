@@ -9,8 +9,8 @@
 <section id="signin"><div class="panel">
 <div class="brandmark">AEVP　/　ENGINEERING</div>
 <h1>进入项目控制台</h1>
-<p>使用本机演练服务签发的临时访问令牌。请勿输入云账号或集群凭据。</p>
-<label>访问令牌<input id="key" type="password" autocomplete="off" maxlength="80"></label>
+<p>使用本机临时令牌或 OIDC 演练模式下的合成访问令牌。请勿输入生产凭据。</p>
+<label>访问令牌<input id="key" type="password" autocomplete="off" maxlength="8192"></label>
 <button class="primary" id="login">进入工作区 →</button>
 <small>本地 PostgreSQL · 离线 GitOps · 仅模拟验收</small></div></section>
 <div id="console" hidden></div><div id="notice" role="status"></div>
