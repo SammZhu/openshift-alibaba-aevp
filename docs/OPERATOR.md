@@ -6,7 +6,7 @@
 
 单会话模式使用 [Ansible](../simulate.yml) 编排单次回放，依次校验资源、触发事件、启动新控制器进程、保存状态并验证报告。每次演练只有一条资源链和一个模拟作业。两个样例共用 [ACM 读取层](../src/acm.js) 和双 Hub 合成快照。单文件 Portal 仍在浏览器内独立推演任务。[项目控制台](BACKEND.md) 通过本机 API 调用模拟协调，临时 Kubernetes 集成测试单独启动。
 
-[六份 CRD](../config/crd) 使用实验 API 组 `aevp.sammzhu.github.io/v1alpha1`。命名空间样例为 retail-demo，模式仅允许 Simulation。每份定义均有 status 子资源、Ready 条件、observedGeneration 及阶段和原因列。下表的 Ref 均为同命名空间名称。
+[11 类 CRD](../config/crd) 使用实验 API 组 `aevp.sammzhu.github.io/v1alpha1`。下表列出 6 类业务资源，命名空间样例为 retail-demo。另有 [5 类平台资源](PLATFORM.md) 使用 north-demo 或 south-demo，模式仅允许 Simulation。每份定义均有 status 子资源、Ready 条件、observedGeneration 及阶段和原因列。下表的 Ref 均为同命名空间名称。
 
 | 资源 | spec 输入 | status 与作用 |
 | --- | --- | --- |
@@ -46,4 +46,4 @@ Ready=True 在 Assessment 和 InstallationPlan 表示校验完成，在 Validati
 
 [资源校验](../operator/contract.py) 使用随依赖安装的 Kubernetes 1.33 严格 JSON Schema 检查 CRD 外层定义，再从每份 CRD 提取 schema 检查输入和全部回放状态。[回归测试](../tests/operator.test.cjs) 在两套样例上分别检查审批、漂移、撤权、幂等与报告边界。
 
-基础校验不编译 CEL。[临时 API Server 测试](../verify-apiserver.yml) 另行启动 Kubernetes 1.33.0 与 etcd，创建六份 CRD，校验真实准入、并发冲突及只读访问。Apsara 样例以 API Server 返回的资源身份进入模拟协调器，通过 /status 写回并回读报告。仍需验证持续监听、多副本选主、重启对账与真实身份集成。参见 [Kubernetes 自定义资源规则](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/) 与 [Kubebuilder envtest](https://book.kubebuilder.io/reference/envtest.html)。
+基础校验不编译 CEL。[临时 API Server 测试](../verify-apiserver.yml) 另行启动 Kubernetes 1.33.0 与 etcd，创建 11 份 CRD，校验真实准入、并发冲突及只读访问。Apsara 样例以 API Server 返回的资源身份进入模拟协调器，通过 /status 写回并回读报告。仍需验证持续监听、多副本选主、重启对账与真实身份集成。参见 [Kubernetes 自定义资源规则](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/) 与 [Kubebuilder envtest](https://book.kubebuilder.io/reference/envtest.html)。

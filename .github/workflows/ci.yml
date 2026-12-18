@@ -23,6 +23,8 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install -r requirements-ci.txt
+      - name: Verify enterprise, community and mixed profiles on a loopback Mock Server
+        run: ansible-playbook -i localhost, verify-platform.yml
       - run: ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
   offline:
     name: Operator, ACM, installation plans and Chrome

@@ -4,7 +4,7 @@
 
 ## 项目控制台
 
-本机服务和单文件向导使用不同的入口。项目控制台提供后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者不会交换浏览器草稿。
+本机服务和单文件向导使用不同的入口。项目控制台提供平台初始化、后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者不会交换浏览器草稿。
 
 从仓库根目录以普通用户运行。准备 Python 3.11–3.13、Node.js 22 或 24、Git、PostgreSQL 16 完整工具。首次安装依赖需包源。若 pg_config 不在 PATH 中，将 AEVP_PG_BIN 设置为 PostgreSQL bin 的绝对路径。
 
@@ -18,10 +18,11 @@ ansible-playbook -i localhost, portal.yml
 
 1. 等待终端显示连接说明并出现 artifacts/web/sessions.json。打开 `http://127.0.0.1:8765/`。如端口占用，可在启动命令末尾追加 `-e portal_port=8877` 并同步更改浏览器地址。
 2. 仅在本机查看 sessions.json。选择 north 或 south 下的一个令牌。每个令牌固定绑定一个角色和租户，最长一小时有效。不要粘贴到聊天、命令行或地址栏。
-3. 以 engineer 进入「GitOps 仓库」，将副本调至与当前配置不同的值并生成提案。切换同租户 reviewer，核对两侧差异后批准或驳回。刷新时若版本已变，重新查看差异。可通过「提议回退一版」生成反向变更，仍需复核。
-4. 工程师进入「作业与发布」选择公有云或专有云演练。重复选择同一提交和目标时检查作业 ID 不变。切换 viewer 查看结果，确认没有变更按钮。切换另一租户后检查记录隔离。
-5. 工程师在「备份管理」创建备份并申请恢复验证。复核员批准后，在独立数据库中还原并比对指纹。Verified 只代表副本通过检查。原库继续使用。此操作不备份 Git、应用 PVC 或云数据。后端串行处理，备份期间请等待完成。
-6. 退出登录清除当前页面身份。服务端令牌到期或服务停止后失效。另开终端，从仓库根目录执行以下命令正常关闭，等待原终端出现回顾摘要。
+3. 首次体验建议先按[平台初始化指南](PLATFORM.md)选择「社区版」和「已有客户实例」。由 engineer 发现、同租户 reviewer 批准、engineer 执行。没有创建计划时可直接体验原有 Git 演练。一旦生成计划，「作业与发布」就要求完成初始化并启用多集群管理和应用交付，两者不能仅预览。
+4. 以 engineer 进入「GitOps 仓库」，将副本调至与当前配置不同的值并生成提案。切换同租户 reviewer，核对两侧差异后批准或驳回。刷新时若版本已变，重新查看差异。可通过「提议回退一版」生成反向变更，仍需复核。
+5. 工程师进入「作业与发布」选择公有云或专有云演练。重复选择同一提交和目标时检查作业 ID 不变。切换 viewer 查看结果，确认没有变更按钮。切换另一租户后检查记录隔离。
+6. 工程师在「备份管理」创建备份并申请恢复验证。复核员批准后，在独立数据库中还原并比对指纹。Verified 只代表副本通过检查。原库继续使用。此操作不备份 Git、应用 PVC 或云数据。后端串行处理，备份期间请等待完成。
+7. 退出登录清除当前页面身份。服务端令牌到期或服务停止后失效。另开终端，从仓库根目录执行以下命令正常关闭，等待原终端出现回顾摘要。
 
 ```sh
 source .venv/bin/activate
@@ -29,6 +30,14 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
 数据库、Git 和备份保存在 artifacts/web，服务正常停止时移除临时令牌文件。若意外中断，先检查 postgres.log 和进程归属。请勿将端口转发给其他用户。详细权限和错误码见[接口说明](BACKEND.md)。
+
+### 平台集成测试
+
+激活上面的虚拟环境后运行以下命令，仅需已安装的 Python 依赖和本机回环端口。预期八种组合通过，归属冲突、缺失能力和未验证版本均按预期阻断。详见[模拟版本范围与失败处理](PLATFORM.md)。
+
+```sh
+ansible-playbook -i localhost, verify-platform.yml
+```
 
 ### 项目控制台测试
 
@@ -47,7 +56,7 @@ ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
 ansible-playbook -i localhost, verify-apiserver.yml
 ```
 
-断网环境可提前将对应的 envtest-v1.33.0-darwin-arm64.tar.gz 或 envtest-v1.33.0-linux-amd64.tar.gz 放到 .ansible/envtest/，只执行第二条。每次先核对 SHA-512。临时 etcd 和 API Server 仅监听本机随机回环端口，使用独立证书和临时目录，不读取现有 kubeconfig。验证六类 CRD、状态子资源、CEL、取消方向、资源版本冲突、跨命名空间 RBAC 以及 Apsara 模拟协调。成功时 Ansible 报告 failed=0。测试结束后关闭临时进程。
+断网环境可提前将对应的 envtest-v1.33.0-darwin-arm64.tar.gz 或 envtest-v1.33.0-linux-amd64.tar.gz 放到 .ansible/envtest/，只执行第二条。每次先核对 SHA-512。临时 etcd 和 API Server 仅监听本机随机回环端口，使用独立证书和临时目录，不读取现有 kubeconfig。验证 11 类 CRD、状态子资源、CEL、取消方向、资源版本冲突、跨命名空间 RBAC 以及 Apsara 模拟协调。成功时 Ansible 报告 failed=0。测试结束后关闭临时进程。
 
 ## 建议演示路径
 

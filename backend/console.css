@@ -22,3 +22,8 @@ small{color:var(--muted)}
 .history small{display:block}
 .feedback{margin:16px 0;padding:13px;background:#ecf6ff;color:#375b80;border-radius:8px}
 @media(max-width:840px){.splitview{grid-template-columns:1fr}aside nav{display:flex;flex-wrap:wrap}aside .brandmark{margin-bottom:6px}header{flex-wrap:wrap;height:auto}}
+.issue,.limitation{width:100%;padding:8px 12px;border-radius:6px;font-size:13px}
+.issue{background:#fff0ee;color:#962e28}
+.limitation{background:#fff7e6;color:#915611}
+#console .numbers .chip{justify-content:center;padding:8px}
+#console .entry label select{min-width:150px}

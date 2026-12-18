@@ -10,6 +10,8 @@ from kubernetes_validate import validate
 
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = ("Assessment", "InstallationPlan", "ValidationRun", "EvidenceReport")
+PLATFORM_KINDS = {"AEVPPlatform", "PlatformIntegration", "PlatformInitialization",
+                  "PlatformHealthCheck", "CredentialBinding"}
 API = "aevp.sammzhu.github.io/v1alpha1"
 
 
@@ -48,7 +50,7 @@ def contracts():
         Draft7Validator.check_schema(schema)
         require(kind not in validators, "duplicate kind")
         validators[kind] = Draft7Validator(schema, format_checker=FormatChecker())
-    require(set(validators) == set(KINDS) | {"ApplicationDelivery", "ApplicationRelease"}, "incomplete CRD set")
+    require(set(validators) == set(KINDS) | PLATFORM_KINDS | {"ApplicationDelivery", "ApplicationRelease"}, "incomplete CRD set")
     return validators
 
 
@@ -105,6 +107,6 @@ if __name__ == "__main__":
             bad = deepcopy(final)
             bad["status"].update(fields)
             require(not validators["EvidenceReport"].is_valid(bad), "invalid evidence accepted")
-        print("Validated six CRDs, resource samples and all recorded states")
+        print("Validated eleven CRDs, resource samples and all recorded states")
     else:
         raise ValueError("unsupported operation")

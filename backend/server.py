@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from repository import Conflict, Repository
+import bootstrap
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "persistence"))
@@ -18,8 +19,8 @@ from ledger import advance, connect, contracts, prepare, projection  # noqa: E40
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": ["propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": ["approve", "reject", "verify-restore", "reject-restore"],
+    "engineer": ["discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "reviewer": ["accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -59,6 +60,7 @@ class Workspace:
 
     def snapshot(self, role):
         with connect(self.database) as db:
+            platform = bootstrap.load(db, self.account)
             jobs = projection(db)["jobs"]
             releases = db.execute("""
                 SELECT job_id,release->'spec'->>'revision' FROM releases
@@ -73,12 +75,16 @@ class Workspace:
             job["revision"] = revisions.get(job["job"])
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
 
     def handle(self, action, data, validators):
+        if action in bootstrap.ACTIONS:
+            with connect(self.database) as db:
+                bootstrap.execute(db, self.account, action, data, validators)
+            return
         repo = self.repository
         fields = {"propose": {"head", "replicas"}, "rollback": {"head"},
                   "approve": {"head", "proposal"}, "reject": {"head", "proposal"},
@@ -99,6 +105,7 @@ class Workspace:
                 raise Conflict()
             key = "git-" + revision[:24]
             with connect(self.database) as db:
+                bootstrap.check_delivery(db, self.account, validators)
                 prepare(db, validators, sample, key, revision=revision)
             for event in ("dispatch", "observe"):
                 with connect(self.database) as db:
@@ -163,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != server.host or self.headers.get("Origin", server.origin) != server.origin:
             return self.reply(403, {"error": "origin"})
         assets = {"/": ("backend/portal.html", "text/html; charset=utf-8"),
+                  "/wizard.js": ("backend/wizard.js", "text/javascript; charset=utf-8"),
                   "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
                   "/theme.css": ("src/theme.css", "text/css; charset=utf-8"),
                   "/console.css": ("backend/console.css", "text/css; charset=utf-8")}

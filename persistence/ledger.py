@@ -140,7 +140,11 @@ def advance(db, validators, sample, key, action, observation="healthy"):
 
 def fingerprint(db):
     rows = {}
-    for table in TABLES:
+    # Keep pre-002 archive fingerprints verifiable before applying migrations.
+    tables = TABLES
+    if db.execute("SELECT to_regclass('public.bootstrap')").fetchone()[0]:
+        tables += ("bootstrap",)
+    for table in tables:
         rows[table] = sorted(r[0] for r in db.execute(
             f"SELECT to_jsonb(t)::text FROM {table} t"))
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
