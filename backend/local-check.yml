@@ -1,0 +1,13 @@
+---
+- name: Validate one synthetic release locally without applying resources
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Check the allowed target and reviewed overlay
+      ansible.builtin.assert:
+        that:
+          - target in ['public-lab', 'apsara-lab']
+          - revision is match('^[0-9a-f]{40}$')
+          - replicas is integer and 1 <= replicas <= 10
+        success_msg: Local simulation only. No cloud operation performed.

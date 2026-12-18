@@ -39,16 +39,28 @@ function settle(store, jobID, result) {
   return true
 }
 
+function directTarget(target) {
+  const item = require('../fixtures/direct.json')[target.name]
+  if (!item || item.ready !== true || target.hub !== 'direct' ||
+      target.uid !== item.uid || target.clusterID !== item.clusterID) throw new Error('Direct identity mismatch')
+  return {hub:'direct', tenant:demoScope.tenant, namespace:demoScope.namespace,
+    name:target.name, uid:item.uid, clusterId:item.clusterID, cloud:item.cloud, reasons:[]}
+}
+
 function admission(store) {
   const {assessment, plan, run, snapshots, now} = store
   if (assessment.metadata.deletionTimestamp || plan.metadata.deletionTimestamp) return 'SourceDeleting'
   const target = assessment.spec.target
   let row
   try {
-    const hubs = snapshots.filter(s => s.id === target.hub)
-    if (hubs.length !== 1) return 'HubMismatch'
-    const hub = readHub(hubs[0], target.hub, {...demoScope, asOf: now})
-    row = hub.rows.find(r => r.name === target.name)
+    if (store.route?.fleet === 'Direct') {
+      row = directTarget(target)
+    } else {
+      const hubs = snapshots.filter(s => s.id === target.hub)
+      if (hubs.length !== 1) return 'HubMismatch'
+      const hub = readHub(hubs[0], target.hub, {...demoScope, asOf: now})
+      row = hub.rows.find(r => r.name === target.name)
+    }
   } catch {
     return 'InvalidSnapshot'
   }
@@ -61,7 +73,7 @@ function admission(store) {
       plan.spec.installationMethod !== ['Assisted', 'Agent-based'][row.cloud]) return 'InvalidPlan'
   const planDigest = digest({
     namespace: plan.metadata.namespace, assessmentUID: assessment.metadata.uid,
-    planUID: plan.metadata.uid, assessment: assessment.spec, plan: plan.spec, evidence: row, gitops: store.intent ?? null
+    planUID: plan.metadata.uid, assessment: assessment.spec, plan: plan.spec, evidence: row, gitops: store.intent ?? null, ...(store.route ? {route: store.route} : {})
   })
   update(plan, now, 'Ready', 'PlanBound', {planDigest})
   if (run.spec.planRef !== plan.metadata.name) return 'PlanMismatch'
@@ -151,4 +163,4 @@ function reconcile(store, afterSubmit) {
   })
 }
 
-module.exports = {reconcile, settle, digest}
+module.exports = {reconcile, settle, digest, directTarget}

@@ -1,5 +1,6 @@
 """Offline bootstrap state machine. All connections terminate in adapters.mock_server."""
 import copy
+import native
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -23,7 +24,8 @@ def validate_choices(selection, scenario):
         raise ValueError("invalid component set")
     for component, choice in selection.items():
         if (not isinstance(choice, dict) or set(choice) != {"provider", "strategy"} or
-                choice["provider"] not in PROVIDERS[component] or choice["strategy"] not in STRATEGIES):
+                choice["provider"] not in PROVIDERS[component] or choice["strategy"] not in STRATEGIES or
+                (choice["strategy"] == "Native") != (choice["provider"] == native.NATIVE[component].name)):
             raise ValueError("invalid provider or strategy")
 
 
@@ -45,6 +47,11 @@ def probe(component, choice, client, account, uid):
     strategy, provider = choice["strategy"], choice["provider"]
     row = dict(component=component, provider=provider, strategy=strategy, blockers=[], warnings=[],
                version="", capabilities=[], path="", operation="Skip", resource=None)
+    if strategy == "Native":
+        row.update(native.discover(component), operation="Local")
+        if not row["healthy"]:
+            row["blockers"].append("unhealthy")
+        return row
     if strategy == "Disabled":
         row["warnings"].append("disabled")
         return row
@@ -93,13 +100,16 @@ def documents(account, plan):
     add("AEVPPlatform", platform, dict(tenant=account, integrationRefs=refs), phase, activePlan=plan["digest"])
     for step, ref in zip(plan["steps"], refs):
         c = step["component"]
+        local = step["strategy"] == "Native"
         binding = "access-" + ref
         skipped = step["strategy"] == "Disabled"
         stage = "Skipped" if skipped else "Blocked" if step["blockers"] else "Ready"
         uid = step.get("resultUID") or (step["resource"] or {}).get("uid")
         add("PlatformIntegration", ref, dict(platformRef=platform, component=c, provider=step["provider"],
-            strategy=step["strategy"], credentialRef=binding), stage,
+            strategy=step["strategy"], **({} if local else {"credentialRef": binding})), stage,
             version=step["version"], capabilities=step["capabilities"], **({"resourceUID": uid} if uid else {}))
+        if local:
+            continue
         add("CredentialBinding", binding, dict(platformRef=platform, integrationRef=ref,
             secretRef="fixture-"+c, access="Initialize" if step["strategy"] == "Install" else "Observe"),
             stage, bindingUID="mock-"+ref)
@@ -122,6 +132,10 @@ def run(record, account, action, data, validators):
     plan = record.get("plan")
     previous = plan["phase"] if plan else None
     if action == "discover":
+        if data == {"profile": "Lite"}:
+            if plan and plan["phase"] == "Complete" and plan["selection"] == native.defaults():
+                return run(record, account, "initialize", {"digest": plan["digest"]}, validators)
+            data = {"selection": native.defaults(), "scenario": "ready"}
         if set(data) != {"selection", "scenario"}:
             raise ValueError("unexpected inputs")
         selection, scenario = data["selection"], data["scenario"]
@@ -157,6 +171,9 @@ def run(record, account, action, data, validators):
             plan = dict(selection=selection, scenario=scenario, steps=steps, completed=[], attempts=0,
                         phase="Blocked" if blockers else "AwaitingApproval", blockers=blockers, warnings=warnings,
                         nonce=secrets.token_hex(12))
+            # Only the first, wholly local setup has no prior policy to replace.
+            if previous is None and selection == native.defaults() and scenario == "ready" and not blockers:
+                plan.update(phase="Complete", completed=list(PROVIDERS), attempts=1)
             plan["digest"] = plan_hash(account, plan)
             record["plan"] = plan
         else:
@@ -200,29 +217,66 @@ def run(record, account, action, data, validators):
 
 
 def delivery_enabled(plan):
-    # Keep the standalone Git demo available until a tenant opts into bootstrap.
+    # A first release provisions Lite inside the tenant transaction.
     return plan is None or (plan["phase"] == "Complete" and all(
-        plan["selection"][c]["strategy"] in ("Existing", "External", "Install")
+        plan["selection"][c]["strategy"] in ("Existing", "External", "Install", "Native")
         for c in ("fleet", "delivery")))
 
 
 def check_delivery(db, account, validators):
     row = db.execute("SELECT record FROM bootstrap WHERE account=%s FOR UPDATE", (account,)).fetchone()
     if not row:
-        return
+        execute(db, account, "discover", {"profile": "Lite"}, validators)
+        return check_delivery(db, account, validators)
     record = row[0]
     plan = record["plan"]
     if not delivery_enabled(plan):
         raise Conflict()
     # Complete plans re-probe all observations without writing or creating anything.
     run(record, account, "initialize", {"digest": plan["digest"]}, validators)
+    return plan
+
+
+def profile(selection):
+    for i, name in enumerate(("Enterprise", "Community")):
+        if all(selection[c]["provider"] == pair[i] and selection[c]["strategy"] in
+               ("External", "Existing", "Install") for c, pair in PROVIDERS.items()):
+            return name
+    return "Lite" if selection == native.defaults() else "Custom"
+
+
+def capabilities(plan):
+    selection = plan["selection"] if plan else native.defaults()
+    rows = []
+    for c in PROVIDERS:
+        choice = selection[c]
+        strategy = choice["strategy"]
+        step = next((s for s in plan["steps"] if s["component"] == c), None) if plan else None
+        available = step["capabilities"] if step else []
+        if strategy == "Native":
+            available = native.discover(c)["capabilities"]
+        if strategy in ("Mock", "Disabled"):
+            state = "Preview" if strategy == "Mock" else "Disabled"
+        elif (step and step["blockers"]) or not available:
+            state = "Blocked"
+        elif plan and plan["phase"] != "Complete":
+            state = "Pending"
+        else:
+            state = "Basic" if strategy == "Native" else "Enhanced"
+        rows.append(dict(component=c, provider=choice["provider"], state=state,
+                         features=available if state in ("Basic", "Enhanced") else [],
+                         missing=sorted(set(REQUIRED[c]+OPTIONAL[c])-set(available))))
+    return rows
 
 
 def load(db, account):
     row = db.execute("SELECT record FROM bootstrap WHERE account=%s", (account,)).fetchone()
     record = row[0] if row else {}
     plan = record.get("plan")
-    return dict(plan=plan, deliveryEnabled=delivery_enabled(plan), inventory=record.get("inventory", {}), creates=record.get("creates", 0),
+    rows = capabilities(plan)
+    enabled = delivery_enabled(plan) and all(row["state"] != "Blocked" for row in rows)
+    return dict(plan=plan, profile=profile(plan["selection"] if plan else native.defaults()),
+                capabilities=rows, native=native.defaults(), deliveryEnabled=enabled, inventory=record.get("inventory", {}), creates=record.get("creates", 0),
                 resources=documents(account, plan) if plan else [], providers=PROVIDERS,
                 strategies=STRATEGIES, scenarios=SCENARIOS)
 
@@ -232,3 +286,4 @@ def execute(db, account, action, data, validators):
     record = db.execute("SELECT record FROM bootstrap WHERE account=%s FOR UPDATE", (account,)).fetchone()[0]
     run(record, account, action, data, validators)
     db.execute("UPDATE bootstrap SET record=%s WHERE account=%s", (Jsonb(record), account))
+    return record["plan"]

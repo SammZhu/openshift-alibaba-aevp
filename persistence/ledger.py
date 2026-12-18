@@ -59,9 +59,11 @@ def event(db, uid, name, phase):
                (*SCOPE, uid, name, phase))
 
 
-def prepare(db, validators, sample, key, revision=None):
+def prepare(db, validators, sample, key, revision=None, route=None):
     docs = load_sample(validators, sample)
-    state = invoke(validators, docs=docs, action="prepare", key=key, revision=revision)["state"]
+    if route and route["fleet"] == "Direct":
+        docs[0]["spec"]["target"].update(hub="direct", uid=route["uid"])
+    state = invoke(validators, docs=docs, action="prepare", key=key, revision=revision, route=route)["state"]
     require(state["run"]["status"]["phase"] == "Running", "unapproved target")
     uid = state["run"]["metadata"]["uid"]
     job = state.pop("job")
@@ -73,11 +75,12 @@ def prepare(db, validators, sample, key, revision=None):
         existing = locked(db, sample, key)
         require(existing[0] == uid and existing[2]["planDigest"] == job["planDigest"],
                 "idempotency key reused with changed intent")
-        return
+        return existing[3] == "Pending" and existing[2]["state"] == "Running"
     db.execute("INSERT INTO jobs VALUES (%s,%s,%s,%s,%s,%s)",
                (*SCOPE, uid, job["id"], job["planDigest"], job["state"]))
     db.execute("INSERT INTO outbox VALUES (%s,'Pending')", (job["id"],))
     event(db, uid, "Queued", job["state"])
+    return True
 
 
 def locked(db, sample, key):

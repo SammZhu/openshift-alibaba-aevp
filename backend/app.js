@@ -2,7 +2,7 @@
 let key='', model=null, tab='overview', busy=false, timer
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const tabs={overview:'项目概览',platform:'平台初始化',repository:'GitOps 仓库',jobs:'作业与发布',backups:'备份管理'}
+const tabs={overview:'项目概览',quick:'快速开始',platform:'集成中心',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
 const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
 const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
 function notify(message){
@@ -20,7 +20,7 @@ function logout(){
   $('signin').hidden=false
 }
 function button(action,label,extra='',primary=false){
-  if(!model.permissions.includes(action))return ''
+  if(!model.permissions.includes(action==='lite'?'discover':action))return ''
   return '<button data-action="'+action+'" data-value="'+esc(extra)+'" class="'+(primary?'primary':'')+'">'+label+'</button>'
 }
 function badge(label,ok){
@@ -29,12 +29,12 @@ function badge(label,ok){
 function overview(){
   const fields=[['Git 主分支',model.repository.head.slice(0,8)],['发布作业',model.jobs.length],
     ['备份数',model.backups.length],['等待恢复复核',model.backups.filter(b=>b.state==='Requested').length]]
-  return '<div class="panel numbers">'+fields.map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+
+  return welcome()+'<div class="panel numbers">'+fields.map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+
     '</div><div class="splitview"><section class="panel"><h2>近期作业事件</h2>'+
     (model.events.map(([e,p,t])=>'<div class="history"><b>'+esc(e)+' · '+esc(p)+'</b><small>'+esc(t)+'</small></div>').join('')||
     '<p>在「作业与发布」中选择目标，演练当前 Git 版本。</p>')+
     '</section><section class="panel"><h2>当前项目</h2><p>storefront · 阿里云公有云 / Apsara 专有云</p>'+
-    '<p>ACM 校验目标和放置决策，Git 记录版本，PostgreSQL 保存作业与元数据。</p>'+
+    '<p>在集成中心查看集群来源和交付能力。配置由本地 Git 复核，作业与元数据保存在 PostgreSQL。</p>'+
     '<div class="feedback">本地演练使用独立租户数据库和 Git 仓库。只读复核不会连接云端。实机结论为 NOT_TESTED。</div></section></div>'
 }
 function repository(){
@@ -54,10 +54,11 @@ function jobs(){
   return '<div class="panel"><div class="space"><h2>发布演练 · '+model.repository.head.slice(0,12)+'</h2><div class="row">'+
     (model.platform.deliveryEnabled?
       button('run','公有云演练','public-lab',true)+button('run','专有云演练','apsara-lab'):
-      '<span class="issue">请完成平台初始化，并接入多集群管理和应用交付组件。</span>')+'</div></div>'+
-    '<p>同一主分支提交与目标复用作业。只生成模拟交付记录。</p>'+
+      '<span class="issue">请完成平台初始化，核对目标来源与交付能力。</span>')+'</div></div>'+
+    '<p>同一计划、主分支提交与目标复用作业。仅生成模拟记录。</p>'+
     model.jobs.map(j=>'<div class="entry"><span><b>'+esc(j.sample)+'</b><small>'+esc(j.hub)+' · Git '+esc(j.revision?.slice(0,12)??'待观测')+
-    '</small></span><span>'+esc(j.gitops?.sync??'等待')+' / '+esc(j.gitops?.health??'未知')+
+    '</small></span><span>'+(j.route.delivery==='Manual'?'手动交付 · '+esc(j.route.replicas)+' 副本':esc(j.gitops?.sync??'等待')+' / '+esc(j.gitops?.health??'未知'))+
+    '<small>'+esc([j.route.fleet,j.route.delivery,j.route.automation].filter(Boolean).join(' · '))+'</small>'+
     '<small>作业 '+esc(j.job.slice(0,16))+'</small></span>'+badge(j.phase,j.phase==='Succeeded')+'</div>').join('')+'</div>'
 }
 function backups(){
@@ -76,10 +77,10 @@ function render(){
     Object.entries(tabs).map(([k,t])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+t+'</button>').join('')+
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
     '<div class="row">'+badge(model.account+' / '+roles[model.role],true)+'<button id="logout">退出</button></div></header>'+
-    '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>'+({overview,platform,repository,jobs,backups})[tab]()+'</article></main></div>'
+    '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
+    '<button data-refresh>刷新数据</button></div>'+({overview,quick,platform,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
-async function request(action='workspace',data){
+async function request(action='workspace',data,nextTab){
   if(busy)return
   busy=true
   $('notice').textContent='正在处理…'
@@ -90,6 +91,7 @@ async function request(action='workspace',data){
     if(response.status===401){logout();return notify('令牌无效或已过期，请重新登录。')}
     if(!response.ok)return notify(response.status===409?'状态已改变、配置相同或校验未通过，请刷新核对。':'请求被拒绝或服务不可用。')
     model=await response.json()
+    if(nextTab)tab=nextTab
     render()
     $('notice').textContent=''
   }catch{notify('连接失败，请确认本机演练服务正在运行。')}
@@ -108,6 +110,9 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action==='lite'){
+    return request('discover',{profile:'Lite'},'platform')
+  }
   if(action==='discover')return request(action,wizardInput())
   if(['initialize','accept-plan','reject-plan'].includes(action))return request(action,{digest:value})
   if(action==='preset')return preset(value)

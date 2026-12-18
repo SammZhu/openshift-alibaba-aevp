@@ -2,11 +2,9 @@
 
 [![Portal CI](https://github.com/SammZhu/openshift-alibaba-aevp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SammZhu/openshift-alibaba-aevp/actions/workflows/ci.yml)
 
-**Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。ACM 负责多集群管理与应用放置，AEVP 编排工程评估和验收。
+**Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。默认使用 Lite，公有云与 Apsara 的本地演练无需 ACM、GitOps、AAP 或它们的社区版本。
 
-**单文件原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。默认使用内置样例，也可导入脱敏的本地演练记录，无需登录。请勿提供凭据或客户资料。另提供独立的 Operator 离线模拟器。页面与模拟器共享 ACM 解析逻辑，均不连接真实 Hub、作业执行器或云 API。演练报告始终保留实机结论 `NOT_TESTED`。
-
-## 新入口 · 本机项目控制台
+## 默认入口 · Lite 项目控制台
 
 需要平台初始化、服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行。只供可信的单机开发环境使用。
 
@@ -27,11 +25,19 @@ source .venv/bin/activate
 ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
-在「平台初始化」选择企业版、社区版或逐项混用 ACM / OCM、OpenShift GitOps / Argo CD、AAP / AWX。工程师发现组件，复核员核对版本、能力及资源归属，工程师执行获批计划。缺少商业组件时可用社区版预设。全部请求只访问本机模拟服务，不安装软件，也不需要真实产品或密钥。详见[初始化向导、兼容性与恢复](docs/PLATFORM.md)。
+首次以 engineer 登录，点击「快速开始 → 启用 Lite」，再到「作业与发布」选择公有云或专有云。Lite 使用固定的直接集群清单、手动交付和本地 Ansible 校验。Git 提案仍需复核。没有实际连接云或集群，验收结论始终为 NOT_TESTED。
+
+「集成中心」可按需选择 ACM / OCM、OpenShift GitOps / Argo CD、AAP / AWX，或逐项保留原生能力。已有计划变更必须重新审批。探测失败将暂停发布，不能自动切回 Lite。详见[接入、能力与限制](docs/PLATFORM.md)。
+
+默认运行形态为 Standalone，无需 Kubernetes。也可在停止前一实例后，按[运行形态切换](docs/OPERATIONS.md#运行形态切换)使用 Operator 离线模式。两者共用项目数据，Operator 额外启动临时 API Server 并协调平台 CR。两种形态都未打包生产部署镜像。
 
 [角色分工、应用提案与恢复操作](docs/OPERATIONS.md#项目控制台) · [API Server 集成测试](docs/OPERATIONS.md#临时-kubernetes-api-server)
 
-## 五分钟体验
+## 单文件安装原型
+
+**单文件原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。默认使用内置样例，也可导入脱敏的本地演练记录，无需登录。请勿提供凭据或客户资料。另提供独立的 Operator 离线模拟器。页面与模拟器共享 ACM 解析逻辑，均不连接真实 Hub、作业执行器或云 API。演练报告始终保留实机结论 `NOT_TESTED`。
+
+### 五分钟体验
 
 1. 在「多云拓扑」切换到双 Hub，按云平台、集群集、环境或业务线查看六个集群。AWS 仅供展示。
 2. 打开「ACM 快照」，展开 public-lab 与 apsara-lab，查看各自的 PlacementDecision、Policy 和 Search 摘要。两个目标可演练应用交付。
@@ -91,7 +97,7 @@ ansible-playbook -i localhost, verify.yml
 ansible-playbook -i localhost, verify-platform.yml
 ```
 
-前者运行两套 Operator 样例及故障注入测试。后者在回环地址启动临时 Mock Server，检查八种平台组合、权限边界和重试保护，无需安装 PostgreSQL 服务。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
+前者运行两套 Operator 样例及故障注入测试。后者验证 27 种组合、权限边界和重试保护，仅外部组件样例使用回环 Mock Server，无需安装 PostgreSQL 服务。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
 
 ## 增量回归
 
@@ -102,6 +108,7 @@ export AEVP_PG_BIN="$(pg_config --bindir)"
 ansible-playbook -i localhost, portal.yml -e portal_action=test
 ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
 ansible-playbook -i localhost, verify-apiserver.yml
+ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator -e portal_action=test
 ```
 
 CI 分别验证临时 Kubernetes API Server，以及租户服务、数据库重启、备份恢复、Operator、单文件页面和 Chrome。所有云端验收仍为 NOT_TESTED。

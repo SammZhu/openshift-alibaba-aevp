@@ -11,11 +11,13 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
-from server import create
+from server import create, runtime
 
 os.umask(0o077)
 lab = Path(sys.argv[1])
-server = create(lab, 0)
+plane = runtime(sys.argv[3])
+mirror = plane.__enter__()
+server = create(lab, 0, mirror)
 keys = json.loads((lab / "sessions.json").read_text())
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
@@ -46,7 +48,74 @@ def tests():
     request("backup", "reviewer", {}, 403)
     request("backup", "engineer", {"account": "south"}, 400)
     request("request-restore", "engineer", {"id": "../path"}, 400)
+    assert request()["platform"]["runtime"] == sys.argv[3]
+    lite = {"profile": "Lite"}
+    request("discover", "viewer", lite, 403, "south")
+    request("discover", "engineer", {**lite, "runtime": "Operator"}, 400, "south")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page()
+        page.set_default_timeout(8000)
+        page.goto(server.origin)
+        page.locator("#key").fill(keys["south"]["engineer"])
+        page.locator("#login").click()
+        page.locator("nav [data-tab=quick]").click()
+        if request(account="south")["platform"]["plan"] is None:
+            page.locator("[data-action=lite]").click()
+            page.get_by_text("演练完成", exact=True).first.wait_for()
+        page.locator("nav [data-tab=platform]").click()
+        assert page.locator("#strategy-fleet").is_disabled()
+        page.locator("#provider-fleet").select_option("ACM")
+        assert page.locator("#strategy-fleet").input_value() == "Existing"
+        page.locator("[data-action=preset][data-value=lite]").click()
+        assert page.locator("#strategy-fleet").input_value() == "Native"
+        browser.close()
+    setup = request(account="south")["platform"]
+    assert setup["profile"] == "Lite" and setup["plan"]["phase"] == "Complete"
+    assert setup["creates"] == 0 and len(setup["resources"]) == 6
+    assert request("discover", "engineer", lite, account="south")["platform"] == setup
+    if mirror:
+        assert len([p for p in mirror.owned if "/south-demo/" in p]) == 6
+        path = next(p for p in mirror.owned if "/south-demo/" in p)
+        uid = mirror.owned[path]
+        mirror.owned[path] = "replaced"
+        request("initialize", "engineer", {"digest":setup["plan"]["digest"]}, 409, "south")
+        mirror.owned[path] = uid
+        assert request(account="south")["platform"] == setup
+    revision = request(account="south")["repository"]["head"]
+    for sample in ("public-lab", "apsara-lab"):
+        payload = dict(head=revision, sample=sample)
+        request("run", "engineer", {**payload, "route":{}}, 400, "south")
+        first = request("run", "engineer", payload, account="south")["jobs"]
+        again = request("run", "engineer", payload, account="south")["jobs"]
+        assert first == again
+        job, = [j for j in first if j["sample"] == sample and j["route"].get("plan") == setup["plan"]["digest"]]
+        assert job["phase"] == "Succeeded" and job["hub"] == "direct" and not job["gitops"]
+        assert job["route"]["automation"] == "Local" and job["route"]["delivery"] == "Manual"
+        assert job["route"]["replicas"] == 2 and job["revision"] == revision
+    print("PASS: Lite, direct inventory, manual delivery, local Ansible and idempotency", sys.argv[3])
     south = request(account="south")
+    # Independently combine native inventory with GitOps and a remote fleet with manual delivery.
+    for component, provider in (("delivery", "ArgoCD"), ("fleet", "OCM")):
+        mixed = dict(setup["native"])
+        mixed[component] = dict(provider=provider, strategy="Existing")
+        config = {"selection": mixed, "scenario": "ready"}
+        plan = request("discover", "engineer", config)["platform"]["plan"]
+        ref = {"digest":plan["digest"]}
+        request("accept-plan", "reviewer", ref)
+        request("initialize", "engineer", ref)
+        args = {"head":request()["repository"]["head"], "sample":"apsara-lab"}
+        results = request("run", "engineer", args)["jobs"]
+        job, = [j for j in results if j["route"].get("plan") == plan["digest"]]
+        assert job["phase"] == "Succeeded" and bool(job["gitops"]) == (component == "delivery")
+        assert (job["hub"] == "direct") == (component == "delivery")
+    blocked = request("discover", "engineer", {**config, "scenario":"unhealthy"})["platform"]
+    assert blocked["plan"]["phase"] == "Blocked" and not blocked["deliveryEnabled"]
+    request("run", "engineer", args, 409)
+    switch = request("discover", "engineer", lite)["platform"]["plan"]
+    assert switch["phase"] == "AwaitingApproval"
+    request("initialize", "engineer", {"digest":switch["digest"]}, 409)
+    request("run", "engineer", args, 409)
     components = {"fleet":"OCM", "delivery":"ArgoCD", "automation":"AWX"}
     spec = {"scenario": "interrupt", "selection": {
             name: {"provider": provider, "strategy": "Install"} for name, provider in components.items()}}
@@ -127,7 +196,7 @@ def tests():
         for role in ("viewer","engineer","reviewer"):
             page.locator("#key").fill(keys["north"][role])
             page.locator("#login").click()
-            page.locator("[data-tab=platform]").click()
+            page.locator("nav [data-tab=platform]").click()
             assert page.locator("[data-action=discover]").count() == int(role=="engineer")
             if role == "engineer":
                 page.locator("[data-value=community]").click()
@@ -151,7 +220,7 @@ def tests():
                                      ("engineer", "initialize", "演练完成")):
             page.locator("#key").fill(keys["north"][role])
             page.locator("#login").click()
-            page.locator("[data-tab=platform]").click()
+            page.locator("nav [data-tab=platform]").click()
             if action == "discover":
                 page.locator("#scenario").select_option("ready")
                 for c in components:
@@ -172,3 +241,4 @@ finally:
     server.shutdown()
     server.server_close()
     (lab / "sessions.json").unlink(missing_ok=True)
+    plane.__exit__(None, None, None)

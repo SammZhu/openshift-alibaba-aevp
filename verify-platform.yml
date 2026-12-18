@@ -4,7 +4,7 @@
   connection: local
   gather_facts: false
   tasks:
-    - name: Exercise eight provider combinations and negative scenarios via loopback Mock Server
+    - name: Exercise 27 provider combinations and deny silent fallback on failures
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", integration/platform_check.py]
         chdir: "{{ playbook_dir }}"

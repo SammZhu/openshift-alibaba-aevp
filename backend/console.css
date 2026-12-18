@@ -14,6 +14,8 @@ article{max-width:1260px}
 .splitview{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
 small{color:var(--muted)}
 .entry{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-top:1px solid var(--line);padding:15px 0}
+.start{margin-bottom:16px;background:linear-gradient(115deg,#f0f8ff,white);flex-wrap:wrap;gap:10px}
+.start h2{margin:5px 0}
 .entry:first-of-type{margin-top:12px}
 .entry small{display:block;margin-top:5px}
 .entry code{color:#17539e}

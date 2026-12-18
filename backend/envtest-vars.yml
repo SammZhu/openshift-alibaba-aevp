@@ -1,0 +1,8 @@
+---
+cache: "{{ playbook_dir }}/.ansible/envtest"
+platform: "{{ lookup('pipe','uname -s') | lower }}-{{ 'arm64' if lookup('pipe','uname -m') in ['aarch64','arm64'] else 'amd64' }}"
+assets: "{{ cache }}/controller-tools/envtest"
+envtest_archive: "envtest-v1.33.0-{{ platform }}.tar.gz"
+checksums:
+  darwin-arm64: 623dc02432905e58738c5611b8b0808437762755003dbaee266ded27dfe9a37d5a75ed6578ac4fbb261c7cd19c0199a7428de77b40b2f881912a4468c4d98d61
+  linux-amd64: 2cb7f5468ed7cea1492f971b715bcc27069e824cf7d5927b7f127f1e8c75cf086eea050543cdb5f79faee0a2bf775f160adf27443aa7ee845d962d04e9d43ac9
