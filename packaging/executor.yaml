@@ -1,0 +1,11 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aevp-simulation-executor
+rules:
+  - apiGroups: [aevp.sammzhu.github.io]
+    resources: [executionrequests]
+    verbs: [get, list]
+  - apiGroups: [aevp.sammzhu.github.io]
+    resources: [executionrequests/status]
+    verbs: [update]

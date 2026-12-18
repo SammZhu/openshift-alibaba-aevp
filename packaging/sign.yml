@@ -1,0 +1,64 @@
+---
+- name: Require two different local build identifiers
+  ansible.builtin.assert:
+    that:
+      - build_record.developerChecks == 'PASS'
+      - build_record.managerId is match('^(sha256:)?[0-9a-f]{64}$')
+      - build_record.bundleId is match('^(sha256:)?[0-9a-f]{64}$')
+      - build_record.bundleId != build_record.managerId
+      - trusted_public_key is not defined
+- name: Prepare private evidence and archive directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    mode: '0700'
+    state: directory
+  loop: ["{{ evidence }}", "{{ archives }}"]
+- name: Download a pinned scanner only when requested
+  ansible.builtin.get_url:
+    url: "https://github.com/anchore/syft/releases/download/v1.58.0/{{ archive | basename }}"
+    dest: "{{ archive }}"
+    checksum: "sha256:{{ sums[syft_host] }}"
+    mode: '0600'
+    timeout: 120
+  when: download_assets | default(false) | bool
+- name: Recheck the cached archive before extracting
+  ansible.builtin.stat:
+    path: "{{ archive }}"
+    checksum_algorithm: sha256
+  register: syft
+- name: Refuse unverified scanners
+  ansible.builtin.assert:
+    that: syft.stat.checksum | default('') == sums[syft_host]
+- name: Extract only the scanner
+  ansible.builtin.command:
+    argv: [tar, -xzf, "{{ archive }}", -C, "{{ scratch.path }}", syft]
+- name: Check the optional offline signing key without reading it into Ansible
+  when: signing_key is defined
+  block:
+    - name: Inspect key permissions
+      ansible.builtin.stat:
+        path: "{{ signing_key }}"
+        get_checksum: false
+        get_mime: false
+      register: key
+    - name: Require a private regular file outside the checkout
+      ansible.builtin.assert:
+        that:
+          - signing_key is match('^/')
+          - not (signing_key | realpath).startswith((playbook_dir | realpath) ~ '/')
+          - key.stat.isreg and not key.stat.islnk and key.stat.mode in ['0400','0600']
+- name: Generate a temporary test key by default
+  ansible.builtin.command:
+    argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:3072', -out, "{{ scratch.path }}/test.key"]
+  when: signing_key is not defined
+  no_log: true
+- name: Export only the public key
+  ansible.builtin.command:
+    argv: [openssl, pkey, -in, "{{ signing_key | default(scratch.path ~ '/test.key') }}",
+           -passin, 'pass:', -pubout, -out, "{{ evidence }}/public.pem"]
+  no_log: true
+- name: Export the exact image ID from the local build and create signed evidence
+  ansible.builtin.include_tasks: package-image.yml
+  loop: "{{ images }}"
+  loop_control:
+    loop_var: image

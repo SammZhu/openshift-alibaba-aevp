@@ -25,7 +25,7 @@ def verify(admin, viewer, processes, bundle):
     manifests = bundle / "manifests"
     csv = yaml.safe_load((manifests / "aevp-operator.clusterserviceversion.yaml").read_text())
     kinds = cp.install(admin, processes, [ns, "outside"], manifests)
-    assert len(kinds) == 11
+    assert len(kinds) == 13
     grant, = csv["spec"]["install"]["spec"]["permissions"]
     name = grant["serviceAccountName"]
     service = f"/api/v1/namespaces/{ns}/serviceaccounts"
@@ -45,7 +45,7 @@ def verify(admin, viewer, processes, bundle):
     request(admin, rbac+"rolebindings", "POST", {"metadata": {"name": name},
             "subjects": [{"kind": "ServiceAccount", "namespace": ns, "name": name}],
             "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name}}, 201)
-    wait(lambda: all("items" in request(client, base+p) for p in kinds.values()), processes)
+    wait(lambda: all("items" in request(client, base+p) for p in kinds.values() if p not in {"approvalrecords", "executionrequests"}), processes)
     for url in [base.replace(ns, "outside")+"assessments", f"/api/v1/namespaces/{ns}/secrets",
                 "/apis/security.openshift.io/v1/securitycontextconstraints", "/api/v1/nodes", rbac+"roles"]:
         request(client, url, expected=403)
@@ -96,6 +96,9 @@ def verify(admin, viewer, processes, bundle):
         if not args:
             cmd.append(leader)
         result = subprocess.run(cmd, text=True, capture_output=True, timeout=25)
+        if args and args[-1] == "drop":
+            assert result.returncode == 1 and result.stderr.strip() == "504", result.stderr
+            return
         assert result.returncode == 0, result.stderr
         return int(result.stdout)
     request(viewer, run+"/status", "PUT", initial, 403)
@@ -132,6 +135,20 @@ def verify(admin, viewer, processes, bundle):
     decide(init+"current", "Approve")
     decide(run, "Approve", -1)
     cycle()
+    audit = base+"approvalrecords"
+    records = request(admin, audit)["items"]
+    assert {(r["spec"]["targetKind"], r["spec"]["result"]) for r in records} == {
+        ("PlatformInitialization", "Approve"), ("ValidationRun", "Expired")}
+    assert cycle() == 0 and len(request(admin, audit)["items"]) == 2
+    entry = next(r for r in records if r["spec"]["result"] == "Expired")
+    saved = audit + "/" + entry["metadata"]["name"]
+    request(client, audit, expected=403)
+    request(client, saved, "DELETE", expected=403)
+    request(client, saved, "PUT", entry, 403)
+    request(viewer, audit, "POST", entry, 403)
+    changed = copy.deepcopy(entry)
+    changed["spec"]["result"] = "Approve"
+    request(admin, saved, "PUT", changed, 422)
     assert request(admin, init+"current")["status"]["phase"] == "Complete"
     assert request(admin, run)["status"]["conditions"][0]["reason"] == "ApprovalExpired"
     obj = request(admin, run)
@@ -171,6 +188,7 @@ def verify(admin, viewer, processes, bundle):
     request(admin, report, "DELETE")
     request(admin, base+"evidencereports", "POST", docs[3], 201)
     cycle()
+    assert request(admin, saved)["spec"] == entry["spec"]
     decide(run, "Approve")
     cycle()
     started = request(admin, run)["status"]
@@ -201,7 +219,81 @@ def verify(admin, viewer, processes, bundle):
     cycle(standby)
     assert request(admin, base+"platformhealthchecks/health")["status"]["phase"] == "Blocked"
     assert request(admin, init+"current")["status"]["phase"] == "Blocked"
-    print("PASS: 11 CRDs, distinct reviewer, 403/409, expiry, rejection, revocation, Lease takeover, UID binding and release")
+    assert {"Reject", "Revoke", "Approve", "Expired"} <= {
+        r["spec"]["result"] for r in request(admin, audit)["items"]}
+
+    # A third identity may write only the receipt. No jobs run on this host.
+    role = yaml.safe_load((ROOT/"packaging/executor.yaml").read_text())
+    actor = role["metadata"]["name"]
+    request(admin, service, "POST", {"metadata":{"name":actor}}, 201)
+    token = request(admin, service+"/"+actor+"/token", "POST",
+                    {"apiVersion":"authentication.k8s.io/v1","kind":"TokenRequest",
+                     "spec":{"audiences":["https://localhost"],"expirationSeconds":600}}, 201)
+    executor = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(tmp/"ca.crt"))))
+    executor.addheaders = [("Authorization", "Bearer "+token["status"]["token"])]
+    request(admin, rbac+"roles", "POST", role, 201)
+    request(admin, rbac+"rolebindings", "POST", {"metadata":{"name":actor},
+            "subjects":[{"kind":"ServiceAccount","namespace":ns,"name":actor}],
+            "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":actor}}, 201)
+    queue = base+"executionrequests"
+    wait(lambda: "items" in request(executor, queue), processes)
+    request(executor, approvals, expected=403)
+    request(executor, audit, expected=403)
+    request(executor, run+"/status", "PUT", initial, 403)
+    request(client, queue, expected=403)
+    for index, expected in enumerate(["Succeeded", "Failed", "Cancelled", "InvalidReceipt"], 1):
+        sample = copy.deepcopy(private[2])
+        sample["metadata"]["name"] = f"external-{index}"
+        sample["spec"]["executor"] = "ExternalSimulation"
+        target = base+"validationruns/"+sample["metadata"]["name"]
+        created = request(admin, base+"validationruns", "POST", sample, 201)
+        del created["spec"]["executor"]
+        request(admin, target, "PUT", created, 422)
+        cycle(standby)
+        cycle(standby)
+        decide(target, "Approve")
+        cycle(standby)
+        assert request(admin, target)["status"]["phase"] == "Running"
+        if index == 1:
+            cycle(standby, "drop")
+            assert "requestUID" not in request(admin, target)["status"]
+            lost, = request(executor, queue)["items"]
+            cycle(leader, "advance")
+            leader, standby = standby, leader
+            assert cycle(leader) == -1
+            assert request(admin, target)["status"]["requestUID"] == lost["metadata"]["uid"]
+        else:
+            cycle(standby)
+        status = request(admin, target)["status"]
+        assert status["conditions"][0]["reason"] == "WaitingForReceipt"
+        assert cycle(standby) == 0
+        requests = request(executor, queue)["items"]
+        assert len(requests) == index
+        item = next(r for r in requests if r["metadata"]["uid"] == status["requestUID"])
+        assert item["spec"]["jobID"] == status["jobID"] and item["spec"]["approval"] == status["approvalRef"]
+        path = queue+"/"+item["metadata"]["name"]
+        request(client, path+"/status", "PUT", item, 403)
+        request(viewer, path+"/status", "PUT", item, 403)
+        request(executor, queue, "POST", item, 403)
+        request(executor, path, "DELETE", expected=403)
+        if expected == "Cancelled":
+            decide(target, "Revoke")
+            cycle(standby)
+        item["status"] = {"jobID":status["jobID"], "outcome":"Failed" if expected == "Failed" else "Succeeded",
+                          "requestUID":"foreign" if expected == "InvalidReceipt" else status["requestUID"]}
+        acknowledged = request(executor, path+"/status", "PUT", item)
+        request(executor, path+"/status", "PUT", item, 409)
+        acknowledged["status"]["outcome"] = "Succeeded" if expected == "Failed" else "Failed"
+        request(executor, path+"/status", "PUT", acknowledged, 422)
+        del acknowledged["status"]
+        request(executor, path+"/status", "PUT", acknowledged, 422)
+        cycle(standby)
+        result = request(admin, target)["status"]
+        assert result["phase"] == ("Failed" if expected == "InvalidReceipt" else expected), result
+        assert result["requestUID"] == status["requestUID"] and cycle(standby) == 0
+    print("PASS: 11 business CRDs + 2 immutable ledgers, reviewer and executor isolation, "
+          "403/409/422, expiry, rejection, revocation, takeover, durable receipts and late results")
 
 
 with cp.local_api(Path(sys.argv[1])) as (admin, viewer, processes):

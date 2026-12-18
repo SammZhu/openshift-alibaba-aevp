@@ -37,9 +37,9 @@
       loop: "{{ files.results }}"
       loop_control:
         label: "{{ item.item | basename }}"
-    - name: Confirm all eleven CRDs plus CSV and annotations were collected
+    - name: Confirm all thirteen CRDs plus CSV and annotations were collected
       ansible.builtin.assert:
-        that: hashes | length == 13
+        that: hashes | length == 15
     - name: Record the development checks and outstanding external gates
       ansible.builtin.copy:
         dest: "{{ root }}/certification-plan.json"
@@ -49,7 +49,7 @@
               'sdk':'1.42.3', 'localBundleValidation':'PASS', 'registryContent':'NOT_VERIFIED',
               'containerPreflight':'NOT_RUN', 'operatorPreflight':'NOT_RUN',
               'certification':'NOT_SUBMITTED', 'pending':['product license', 'partner identity',
-              'signature and SBOM', 'OpenShift installation, upgrade and uninstall'],
+              'registry signature and SBOM', 'OpenShift installation, upgrade and uninstall'],
               'plannedChecks':[['preflight','check','container',operator_image],
                                ['preflight','check','operator',operator_bundle]]} | to_nice_json }}
     - name: Execute the container check only on an explicitly enabled preparation host

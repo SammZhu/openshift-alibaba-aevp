@@ -9,7 +9,7 @@ RUN dnf -y --disablerepo='*' --enablerepo='ubi-10-*-baseos-rpms' --enablerepo='u
       --setopt=install_weak_deps=False install nodejs && dnf clean all \
     && node -v | grep '^v22\.' && mkdir -p /licenses && ln -s /usr/share/licenses /licenses/rpm
 WORKDIR /opt/aevp
-COPY operator/controller.cjs operator/manager.cjs operator/platform.cjs operator/election.cjs operator/
+COPY operator/controller.cjs operator/manager.cjs operator/platform.cjs operator/election.cjs operator/ledger.cjs operator/
 COPY gitops/storefront.json gitops/
 COPY src/acm.js src/catalog.json src/
 COPY fixtures/acm.json fixtures/direct.json fixtures/

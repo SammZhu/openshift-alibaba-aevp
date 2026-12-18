@@ -1,0 +1,51 @@
+---
+- name: Sign or recheck local OCI images and SBOMs without registry access
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    output: "{{ playbook_dir }}/artifacts/operator"
+    evidence: "{{ output }}/supply-chain"
+    archives: "{{ output }}/archives"
+    verify_only: false
+    images: [manager, bundle]
+    build_record: "{{ lookup('file', output ~ '/readiness.json') | from_json }}"
+    system: "{{ lookup('pipe','uname -s') | lower }}"
+    arch: "{{ {'x86_64':'amd64','arm64':'arm64','aarch64':'arm64'}[lookup('pipe','uname -m')] }}"
+    syft_host: "{{ system }}_{{ arch }}"
+    archive: "{{ playbook_dir }}/.ansible/syft_1.58.0_{{ syft_host }}.tar.gz"
+    sums:
+      linux_amd64: 8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
+      linux_arm64: 3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2
+      darwin_arm64: 24818be31c9473ad791e80802412e0942da8a2747facb53432b0c3053a699053
+      darwin_amd64: 2c9a9b71cc4437e3cf32a4f1ff05867cb4afc8a8f7fa93ee1dc4dcd6de632cc4
+  tasks:
+    - name: Require an independent trust anchor on recheck
+      ansible.builtin.assert:
+        that:
+          - trusted_public_key | default('') is match('^/')
+          - signing_key is not defined
+      when: verify_only | bool
+    - name: Prepare isolated workspace
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: aevp-sign-
+      register: scratch
+    - name: Prepare, sign and verify evidence
+      block:
+        - name: Build evidence for the two tested images
+          ansible.builtin.include_tasks: packaging/sign.yml
+          when: not verify_only | bool
+        - name: Verify signatures and rehash archives, manifests and both SBOMs
+          ansible.builtin.include_tasks: packaging/verify-signature.yml
+          loop: "{{ images }}"
+          loop_control:
+            loop_var: image
+        - name: Exercise wrong-key and modified artifact tests on local builds
+          ansible.builtin.include_tasks: packaging/negative-signature.yml
+          when: not verify_only | bool
+      always:
+        - name: Remove temporary keys and tools
+          ansible.builtin.file:
+            path: "{{ scratch.path }}"
+            state: absent

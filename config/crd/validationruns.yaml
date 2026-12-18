@@ -49,10 +49,13 @@ spec:
                 type: string
                 maxLength: 63
                 pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+              executor:
+                type: string
+                enum: [ExternalSimulation]
               cancel:
                 type: boolean
             x-kubernetes-validations:
-            - rule: self.planRef == oldSelf.planRef && (!oldSelf.cancel || self.cancel)
+            - rule: has(self.executor) == has(oldSelf.executor) && self.planRef == oldSelf.planRef && (!oldSelf.cancel || self.cancel)
               message: Create a new resource for revisions. Cancellation is irreversible.
           status:
             type: object
@@ -117,6 +120,12 @@ spec:
               planDigest:
                 type: string
                 pattern: ^[0-9a-f]{64}$
+              approvalRef:
+                type: string
+                pattern: ^review-[0-9a-f]{64}$
+              requestUID:
+                type: string
+                maxLength: 128
               jobID:
                 type: string
                 minLength: 1

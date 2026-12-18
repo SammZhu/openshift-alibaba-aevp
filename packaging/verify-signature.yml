@@ -1,0 +1,21 @@
+---
+- name: Validate signature with the selected public key
+  ansible.builtin.command:
+    argv: [openssl, dgst, -sha256, -verify, "{{ trusted_public_key | default(evidence ~ '/public.pem') }}",
+           -signature, "{{ image }}.sig", "{{ image }}.json"]
+    chdir: "{{ evidence }}"
+  changed_when: false
+- name: Recompute the signed image and SBOM digests independently
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/integration/oci.py", "{{ image }}",
+           "{{ build_record[image ~ 'Id'] }}", --verify]
+    chdir: "{{ output }}"
+  changed_when: false
+- name: Ensure the other image signature cannot authorize this image
+  ansible.builtin.command:
+    argv: [openssl, dgst, -sha256, -verify, "{{ trusted_public_key | default(evidence ~ '/public.pem') }}",
+           -signature, "{{ 'bundle' if image == 'manager' else 'manager' }}.sig", "{{ image }}.json"]
+    chdir: "{{ evidence }}"
+  register: crossed
+  failed_when: crossed.rc != 1
+  changed_when: false

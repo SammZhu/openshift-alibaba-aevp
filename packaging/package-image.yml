@@ -1,0 +1,31 @@
+---
+- name: Export by immutable local ID instead of a tag
+  ansible.builtin.command:
+    argv: [podman, save, --format, oci-archive, -o, "{{ archives }}/{{ image }}.tar",
+           "{{ build_record[image ~ 'Id'] | regex_replace('^sha256:', '') }}"]
+- name: Scan the exported image in both formats without update checks
+  ansible.builtin.command:
+    argv: ["{{ scratch.path }}/syft", scan, "oci-archive:{{ image }}.tar", --quiet,
+           -o, "spdx-json={{ evidence }}/{{ image }}.spdx.json",
+           -o, "cyclonedx-json={{ evidence }}/{{ image }}.cdx.json"]
+    chdir: "{{ archives }}"
+  environment:
+    HOME: "{{ scratch.path }}"
+    SYFT_CHECK_FOR_APP_UPDATE: 'false'
+- name: Bind the manifest and SBOMs to the tested image
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/integration/oci.py", "{{ image }}",
+           "{{ build_record[image ~ 'Id'] }}"]
+    chdir: "{{ output }}"
+  register: statement
+- name: Write the exact statement for offline verification
+  ansible.builtin.copy:
+    dest: "{{ evidence }}/{{ image }}.json"
+    mode: '0600'
+    content: "{{ statement.stdout }}"
+- name: Sign the image and SBOM digest statement
+  ansible.builtin.command:
+    argv: [openssl, dgst, -sha256, -sign, "{{ signing_key | default(scratch.path ~ '/test.key') }}",
+           -passin, 'pass:', -out, "{{ image }}.sig", "{{ image }}.json"]
+    chdir: "{{ evidence }}"
+  no_log: true
