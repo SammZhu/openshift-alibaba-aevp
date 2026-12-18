@@ -1,0 +1,63 @@
+---
+- name: Make a new PostgreSQL custom-format archive
+  when: metadata_action == 'backup'
+  block:
+    - name: Check archive name
+      ansible.builtin.stat:
+        path: "{{ archive }}"
+      register: previous
+    - name: Refuse to replace an existing archive
+      ansible.builtin.assert:
+        that: not previous.stat.exists
+    - name: Dump metadata in a single consistent snapshot
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_dump", --format=custom, --no-owner, --no-acl, -f, "{{ archive }}", aevp]
+    - name: Compute archive checksum
+      ansible.builtin.stat:
+        path: "{{ archive }}"
+        checksum_algorithm: sha256
+      register: dump
+    - name: Capture data fingerprint
+      ansible.builtin.include_tasks: operation.yml
+      vars:
+        operation: fingerprint
+    - name: Record a manifest alongside the private archive
+      ansible.builtin.copy:
+        dest: "{{ archive }}.json"
+        mode: '0600'
+        content: "{{ {'format':'aevp-pg/v1','sha256':dump.stat.checksum,'fingerprint':result.stdout} | to_nice_json }}"
+
+- name: Recover into a new isolated database
+  when: metadata_action == 'restore'
+  block:
+    - name: Verify archive checksum before using pg_restore
+      ansible.builtin.stat:
+        path: "{{ archive }}"
+        checksum_algorithm: sha256
+      register: dump
+    - name: Load the local manifest
+      ansible.builtin.set_fact:
+        manifest: "{{ lookup('ansible.builtin.file', archive + '.json') | from_json }}"
+    - name: Refuse unrecognized or damaged archives
+      ansible.builtin.assert:
+        that:
+          - manifest.format == 'aevp-pg/v1'
+          - manifest.sha256 == dump.stat.checksum
+    - name: Select a fresh restore destination
+      ansible.builtin.set_fact:
+        db_name: "aevp_{{ (socket_dir.path | hash('sha256'))[:16] }}"
+    - name: Create an empty database
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/createdb", "{{ db_name }}"]
+    - name: Restore atomically without granting archive privileges
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_restore", --single-transaction, --exit-on-error, --no-owner, --no-acl,
+               -d, "{{ db_name }}", "{{ archive }}"]
+    - name: Compute recovered data fingerprint
+      ansible.builtin.include_tasks: operation.yml
+      vars:
+        operation: fingerprint
+    - name: Verify restored rows and report recovery destination
+      ansible.builtin.assert:
+        that: result.stdout == manifest.fingerprint
+        success_msg: "Recovered and verified {{ db_name }}. The source remains unchanged."

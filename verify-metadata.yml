@@ -1,0 +1,47 @@
+---
+- name: Exercise the real PostgreSQL restart and recovery boundary
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    directory: "{{ playbook_dir }}/artifacts/regression"
+    cli: "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+  tasks:
+    - name: Use a unique request and archive for each test
+      ansible.builtin.set_fact:
+        token: "ci-{{ 999999999999 | random }}"
+    - name: Run each operation with an independent controller and PostgreSQL process
+      ansible.builtin.command:
+        argv: ["{{ cli }}", -i, "localhost,", metadata.yml, -e, lab_name=regression,
+               -e, "request_key={{ token }}", -e, "metadata_action={{ item }}"]
+        chdir: "{{ playbook_dir }}"
+      loop: [test, prepare, prepare, resume, resume, backup, restore]
+    - name: Compare original and recovered Portal projections
+      ansible.builtin.assert:
+        that:
+          - original == recovered
+          - original.jobs | selectattr('request', 'equalto', token) | list | length == 1
+          - original.jobs | selectattr('request', 'equalto', token) | map(attribute='phase') | list == ['Succeeded']
+          - original.verdict == 'NOT_TESTED'
+      vars:
+        original: "{{ lookup('file', directory + '/ledger.json') | from_json }}"
+        recovered: "{{ lookup('file', directory + '/restored.json') | from_json }}"
+    - name: Make a corrupted test copy and reuse the correct manifest
+      ansible.builtin.copy:
+        content: "damaged archive"
+        dest: "{{ directory }}/bad-{{ token }}.dump"
+        mode: '0600'
+    - name: Copy the original checksum for the tamper test
+      ansible.builtin.copy:
+        src: "{{ directory }}/{{ token }}.dump.json"
+        dest: "{{ directory }}/bad-{{ token }}.dump.json"
+        mode: '0600'
+    - name: Require a checksum rejection before pg_restore
+      ansible.builtin.command:
+        argv: ["{{ cli }}", -i, "localhost,", metadata.yml, -e, lab_name=regression,
+               -e, "request_key=bad-{{ token }}", -e, metadata_action=restore]
+        chdir: "{{ playbook_dir }}"
+      register: invalid
+      changed_when: false
+      failed_when: invalid.rc == 0 or 'manifest.sha256 == dump.stat.checksum' not in invalid.stdout

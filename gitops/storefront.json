@@ -1,0 +1,34 @@
+{
+  "delivery": {
+    "apiVersion": "aevp.sammzhu.github.io/v1alpha1",
+    "kind": "ApplicationDelivery",
+    "metadata": {
+      "name": "storefront",
+      "namespace": "retail-demo"
+    },
+    "spec": {
+      "mode": "Simulation",
+      "tenant": "retail",
+      "application": "storefront",
+      "placement": "storefront",
+      "project": "retail-demo",
+      "repository": "https://example.invalid/retail/storefront.git"
+    }
+  },
+  "release": {
+    "apiVersion": "aevp.sammzhu.github.io/v1alpha1",
+    "kind": "ApplicationRelease",
+    "metadata": {
+      "name": "storefront-v2",
+      "namespace": "retail-demo"
+    },
+    "spec": {
+      "mode": "Simulation",
+      "deliveryRef": "storefront",
+      "runRef": "public-lab",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "previousRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "imageDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  }
+}

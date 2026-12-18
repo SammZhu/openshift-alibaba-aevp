@@ -1,0 +1,14 @@
+---
+- name: "Metadata operation · {{ operation }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ ledger }}"
+      - "{{ operation }}"
+      - "{{ operator_sample }}"
+      - "{{ request_key }}"
+      - "{{ observation }}"
+      - "{{ db_name }}"
+    chdir: "{{ playbook_dir }}"
+  register: result
+  changed_when: operation not in ['export','fingerprint']

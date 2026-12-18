@@ -48,7 +48,7 @@ def contracts():
         Draft7Validator.check_schema(schema)
         require(kind not in validators, "duplicate kind")
         validators[kind] = Draft7Validator(schema, format_checker=FormatChecker())
-    require(set(validators) == set(KINDS), "incomplete CRD set")
+    require(set(validators) == set(KINDS) | {"ApplicationDelivery", "ApplicationRelease"}, "incomplete CRD set")
     return validators
 
 
@@ -105,6 +105,6 @@ if __name__ == "__main__":
             bad = deepcopy(final)
             bad["status"].update(fields)
             require(not validators["EvidenceReport"].is_valid(bad), "invalid evidence accepted")
-        print("Validated four CRDs, resource samples and all recorded states")
+        print("Validated six CRDs, resource samples and all recorded states")
     else:
         raise ValueError("unsupported operation")

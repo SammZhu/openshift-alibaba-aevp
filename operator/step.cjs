@@ -4,11 +4,11 @@ const {readFileSync} = require('node:fs')
 const {demoScope} = require('../src/acm.js')
 const {reconcile, settle, digest} = require('./controller.cjs')
 
-function initialize(docs) {
+function initialize(docs, request = "fixture-1") {
   const [assessment, plan, run, report] = docs
   for (const {metadata, kind} of docs) {
     metadata.generation = 1
-    metadata.uid = digest([kind, metadata.namespace, metadata.name, 'fixture-1'])
+    metadata.uid = digest([kind, metadata.namespace, metadata.name, request])
   }
   return {assessment, plan, run, report, now: demoScope.asOf}
 }
