@@ -6,8 +6,8 @@
   vars:
     sdk: "{{ playbook_dir }}/.ansible/operator-sdk-1.42.3"
     output: "{{ playbook_dir }}/artifacts/{{ 'operator-candidate' if operator_image is defined else 'operator' }}"
-    manager: "{{ operator_image | default('localhost/aevp-operator:0.1.0-dev') }}"
-    bundle_image: localhost/aevp-operator-bundle:0.1.0-dev
+    manager: "{{ operator_image | default('localhost/aevp-operator:0.2.0-dev') }}"
+    bundle_image: localhost/aevp-operator-bundle:0.2.0-dev
   tasks:
     - name: Create private tool cache
       ansible.builtin.file:
@@ -38,7 +38,7 @@
     - name: Select only the resources reconciled by the manager
       ansible.builtin.set_fact:
         crds: "{{ crds | default([]) + [lookup('file', 'config/crd/' ~ item ~ '.yaml') | from_yaml] }}"
-      loop: [assessments, installationplans, validationruns, evidencereports]
+      loop: [assessments, installationplans, validationruns, evidencereports, aevpplatforms, platformintegrations, credentialbindings, platformhealthchecks, platforminitializations, applicationdeliveries, applicationreleases]
     - name: Copy exact canonical CRDs
       ansible.builtin.copy:
         src: "config/crd/{{ item.spec.names.plural }}.yaml"
@@ -50,7 +50,11 @@
     - name: Derive labelled OLM examples without hardcoding a target namespace
       ansible.builtin.set_fact:
         examples: "{{ examples | default([]) + [item | combine({'metadata': {'name': item.metadata.name, 'labels': {'aevp.sammzhu.github.io/managed': 'true'}}})] }}"
-      loop: "{{ lookup('file', 'config/samples/public-lab.yaml') | from_yaml_all | list }}"
+      loop: >-
+        {{ (lookup('file', 'config/samples/public-lab.yaml') | from_yaml_all | list)
+           + (lookup('file', 'packaging/platform.yaml') | from_yaml_all | list)
+           + [(lookup('file', 'gitops/storefront.json') | from_json).delivery,
+              (lookup('file', 'gitops/storefront.json') | from_json).release] }}
       loop_control:
         label: "{{ item.kind }}"
     - name: Render the CSV with a single consistent manager reference

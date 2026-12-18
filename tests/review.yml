@@ -1,0 +1,18 @@
+---
+review_action: Approve
+review_digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+target:
+  apiVersion: aevp.sammzhu.github.io/v1alpha1
+  kind: ValidationRun
+  metadata:
+    namespace: operator-lab
+    uid: 5cfd541b-f4c1-4a60-9000-a12a602bc05e
+    generation: 1
+    labels:
+      aevp.sammzhu.github.io/managed: 'true'
+  spec:
+    mode: Simulation
+  status:
+    observedGeneration: 1
+    phase: AwaitingApproval
+    planDigest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'

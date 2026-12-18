@@ -127,6 +127,10 @@ spec:
                     message:
                       type: string
                       maxLength: 256
+              runUID:
+                type: string
+                pattern: ^[a-zA-Z0-9-]+$
+                maxLength: 128
               observedRevision:
                 type: string
                 pattern: ^[a-f0-9]{40}$

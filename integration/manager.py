@@ -1,5 +1,6 @@
 """Install the generated CRDs and CSV namespaced RBAC into envtest, with a real service account."""
 import copy
+from datetime import datetime, timezone, timedelta
 import json
 import subprocess
 import sys
@@ -19,11 +20,12 @@ ns = "operator-lab"
 base = f"/apis/{cp.GROUP}/v1alpha1/namespaces/{ns}/"
 
 
-def verify(admin, tmp, processes, bundle):
+def verify(admin, viewer, processes, bundle):
+    tmp = viewer.profile_dir
     manifests = bundle / "manifests"
     csv = yaml.safe_load((manifests / "aevp-operator.clusterserviceversion.yaml").read_text())
     kinds = cp.install(admin, processes, [ns, "outside"], manifests)
-    assert len(kinds) == 4
+    assert len(kinds) == 11
     grant, = csv["spec"]["install"]["spec"]["permissions"]
     name = grant["serviceAccountName"]
     service = f"/api/v1/namespaces/{ns}/serviceaccounts"
@@ -50,6 +52,31 @@ def verify(admin, tmp, processes, bundle):
     docs = json.loads(csv["metadata"]["annotations"]["alm-examples"])
     for obj in docs:
         request(admin, base+kinds[obj["kind"]], "POST", obj, 201)
+    maps = f"/api/v1/namespaces/{ns}/configmaps"
+    approvals = maps+"/aevp-approvals"
+    request(admin, maps, "POST", {"metadata":{"name":"aevp-approvals"}}, 201)
+    request(client, approvals, "PUT", request(admin, approvals), 403)
+    request(client, maps+"/another", expected=403)
+    request(client, maps, expected=403)
+    request(client, f"/apis/coordination.k8s.io/v1/namespaces/{ns}/leases/other", expected=403)
+    reviewer = yaml.safe_load((ROOT/"packaging/reviewer.yaml").read_text())
+    request(admin, rbac+"roles", "POST", reviewer, 201)
+    request(admin, rbac+"rolebindings", "POST", {"metadata":{"name":"review"},
+            "subjects":[{"kind":"User","name":"reader","apiGroup":"rbac.authorization.k8s.io"}],
+            "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"aevp-reviewer"}}, 201)
+    wait(lambda: request(viewer, approvals)["metadata"]["uid"], processes)
+    request(viewer, maps+"/other", expected=403)
+    def decide(target, action, expires=300):
+        obj = request(admin, target)
+        uid = obj["metadata"]["uid"]
+        now = datetime.now(timezone.utc)
+        decision = dict(namespace=ns, uid=uid, kind=obj["kind"], decision=action,
+                        planDigest=obj["spec"].get("planDigest") or obj["status"]["planDigest"],
+                        issuedAt=(now-timedelta(seconds=5)).isoformat(),
+                        expiresAt=(now+timedelta(seconds=expires)).isoformat())
+        cm = request(viewer, approvals)
+        cm.setdefault("data", {})[uid] = json.dumps(decision)
+        request(viewer, approvals, "PUT", cm)
     def resource(kind):
         return base + kind + "/public-lab"
 
@@ -64,12 +91,24 @@ def verify(admin, tmp, processes, bundle):
     foreign["metadata"] = {"name": "unmanaged"}
     foreign_path = base + "validationruns/unmanaged"
     request(admin, base+"validationruns", "POST", foreign, 201)
-    def cycle():
-        cmd = ["node", ROOT/"integration/manager.cjs", str(urllib.parse.urlsplit(cp.url).port), tmp, ns]
+    def cycle(*args):
+        cmd = ["node", ROOT/"integration/manager.cjs", str(urllib.parse.urlsplit(cp.url).port), tmp, ns, *args]
+        if not args:
+            cmd.append(leader)
         result = subprocess.run(cmd, text=True, capture_output=True, timeout=25)
         assert result.returncode == 0, result.stderr
         return int(result.stdout)
-    assert cycle() > 0
+    request(viewer, run+"/status", "PUT", initial, 403)
+    # Race two fresh processes against a missing Lease. Exactly one may write.
+    cmd = ["node", ROOT/"integration/manager.cjs", str(urllib.parse.urlsplit(cp.url).port), tmp, ns]
+    contenders = [subprocess.Popen(cmd+[identity], text=True, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE) for identity in ["first", "standby"]]
+    results = [proc.communicate(timeout=25) for proc in contenders]
+    assert all(proc.returncode == 0 for proc in contenders), results
+    counts = [int(out) for out, err in results]
+    assert min(counts) == -1 and max(counts) > 0, counts
+    leader, standby = ("first","standby") if counts[0] > 0 else ("standby","first")
+    assert cycle(standby) == -1
     assert request(admin, run)["status"]["phase"] == "Pending"
     request(client, run+"/status", "PUT", initial, 409)
     assert cycle() > 0
@@ -77,6 +116,24 @@ def verify(admin, tmp, processes, bundle):
     assert request(admin, resource("assessments"))["status"]["phase"] == "Ready"
     assert cycle() == 0
     assert "status" not in request(admin, foreign_path)
+    platform = request(admin, base+"aevpplatforms/lab")["status"]
+    assert platform["phase"] == "Ready"
+    for path in ["platformintegrations/fleet","credentialbindings/fleet-access","platformhealthchecks/health",
+                 "applicationdeliveries/storefront"]:
+        assert request(admin, base+path)["status"]["phase"] == "Ready", path
+    init = base + "platforminitializations/"
+    assert request(admin, init+"initialize")["status"]["phase"] == "Blocked"
+    fresh = copy.deepcopy(docs[8])
+    fresh["metadata"]["name"] = "current"
+    fresh["spec"]["planDigest"] = platform["activePlan"]
+    request(admin, init, "POST", fresh, 201)
+    cycle()
+    assert request(admin, init+"current")["status"]["phase"] == "AwaitingApproval"
+    decide(init+"current", "Approve")
+    decide(run, "Approve", -1)
+    cycle()
+    assert request(admin, init+"current")["status"]["phase"] == "Complete"
+    assert request(admin, run)["status"]["conditions"][0]["reason"] == "ApprovalExpired"
     obj = request(admin, run)
     obj["spec"]["cancel"] = True
     request(admin, run, "PUT", obj)
@@ -106,8 +163,46 @@ def verify(admin, tmp, processes, bundle):
     replaced = request(admin, pending)["status"]
     assert replaced["conditions"][0]["reason"] == "RunReplaced" and replaced["runUID"] == original
     assert cycle() == 0
-    print("PASS: real service account, four bundled CRDs, status only, 403/409, opt-in, restart, cancellation and UID binding")
+    # A fresh chain proves the delivery was part of the approved plan.
+    release = base+"applicationreleases/storefront-v2"
+    assert request(admin, release)["status"]["phase"] == "Blocked"
+    request(admin, release, "DELETE")
+    request(admin, base+"applicationreleases", "POST", next(d for d in docs if d["kind"] == "ApplicationRelease"), 201)
+    request(admin, report, "DELETE")
+    request(admin, base+"evidencereports", "POST", docs[3], 201)
+    cycle()
+    decide(run, "Approve")
+    cycle()
+    started = request(admin, run)["status"]
+    assert started["phase"] == "Running"
+    assert cycle(standby, "advance") > 0
+    assert cycle() == -1
+    assert cycle(standby) == 0
+    assert request(admin, run)["status"]["jobID"] == started["jobID"]
+    assert request(admin, release)["status"]["phase"] == "Healthy"
+    proof = request(admin, report)["status"]
+    assert proof["outcome"] == "Succeeded" and not proof["liveEvidence"] and proof["verdict"] == "NOT_TESTED"
+    other = base+"validationruns/apsara-lab"
+    decide(other, "Approve")
+    cycle(standby)
+    assert request(admin, other)["status"]["phase"] == "Running"
+    decide(other, "Revoke")
+    cycle(standby)
+    assert request(admin, other)["status"]["phase"] == "Cancelled"
+    request(admin, other, "DELETE")
+    request(admin, base+"validationruns", "POST", private[2], 201)
+    cycle(standby)
+    cycle(standby)
+    assert request(admin, other)["status"]["phase"] == "AwaitingApproval"
+    decide(other, "Reject")
+    cycle(standby)
+    assert request(admin, other)["status"]["phase"] == "Cancelled"
+    request(admin, base+"credentialbindings/fleet-access", "DELETE")
+    cycle(standby)
+    assert request(admin, base+"platformhealthchecks/health")["status"]["phase"] == "Blocked"
+    assert request(admin, init+"current")["status"]["phase"] == "Blocked"
+    print("PASS: 11 CRDs, distinct reviewer, 403/409, expiry, rejection, revocation, Lease takeover, UID binding and release")
 
 
 with cp.local_api(Path(sys.argv[1])) as (admin, viewer, processes):
-    verify(admin, viewer.profile_dir, processes, Path(sys.argv[2]))
+    verify(admin, viewer, processes, Path(sys.argv[2]))

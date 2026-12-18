@@ -7,7 +7,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = "aevp.sammzhu.github.io"
-KINDS = ["assessments", "installationplans", "validationruns", "evidencereports"]
+KINDS = ["assessments","installationplans","validationruns","evidencereports","aevpplatforms","platformintegrations","credentialbindings","platformhealthchecks","platforminitializations","applicationdeliveries","applicationreleases"]
 
 
 def require(condition, hint):
@@ -25,10 +25,13 @@ def check(csv, image):
     require(set(install) == {"permissions", "deployments"}, "unexpected privileges")
     require(install["permissions"] == [{"serviceAccountName": "aevp-operator", "rules": [
         dict(apiGroups=[GROUP], resources=KINDS, verbs=["list"]),
-        dict(apiGroups=[GROUP], resources=[p+"/status" for p in KINDS], verbs=["update"])
+        dict(apiGroups=[GROUP], resources=[p+"/status" for p in KINDS], verbs=["update"]),
+        dict(apiGroups=[""], resources=["configmaps"], resourceNames=["aevp-approvals"], verbs=["get"]),
+        dict(apiGroups=["coordination.k8s.io"], resources=["leases"], verbs=["create"]),
+        dict(apiGroups=["coordination.k8s.io"], resources=["leases"], resourceNames=["aevp-operator"], verbs=["get","update"])
     ]}], "RBAC drift")
     deployment, = install["deployments"]
-    require(deployment["spec"]["replicas"] == 1 and deployment["spec"]["strategy"]["type"] == "Recreate", "single writer")
+    require(deployment["spec"]["replicas"] == 2 and deployment["spec"]["strategy"]["type"] == "RollingUpdate", "replica policy")
     pod = deployment["spec"]["template"]["spec"]
     require(set(pod) == {"containers", "serviceAccountName", "automountServiceAccountToken",
                          "terminationGracePeriodSeconds", "securityContext"}, "additional pod access")
@@ -51,17 +54,19 @@ def verify(bundle, image):
     check(csv, image)
     examples = json.loads(csv["metadata"]["annotations"]["alm-examples"])
     owned = csv["spec"]["customresourcedefinitions"]["owned"]
-    require(len(owned) == len(examples) == len(KINDS), "incomplete owned resources")
-    for kind, obj, descriptor in zip(KINDS, examples, owned):
+    require(len(owned) == len(KINDS) and {o["kind"] for o in examples} == {o["kind"] for o in owned},
+            "incomplete owned resources")
+    for kind, descriptor in zip(KINDS, owned):
         name = f"{kind}.{GROUP}"
         raw = (bundle / f"manifests/{name}.crd.yaml").read_bytes()
         require(raw == (ROOT / f"config/crd/{kind}.yaml").read_bytes(), "CRD mismatch")
         spec = yaml.safe_load(raw)["spec"]
         require(spec["scope"] == "Namespaced" and "status" in spec["versions"][0]["subresources"], "unsafe CRD")
-        require(descriptor["name"] == name and spec["names"]["kind"] == descriptor["kind"] == obj["kind"], "kind")
+        require(descriptor["name"] == name and spec["names"]["kind"] == descriptor["kind"], "kind")
+    for obj in examples:
         require(obj["spec"]["mode"] == "Simulation" and obj["metadata"]["labels"][GROUP+"/managed"] == "true"
                 and "namespace" not in obj["metadata"] and "status" not in obj, "unsafe example")
-    for change in ["cluster", "secret", "privileged", "host", "tag"]:
+    for change in ["cluster", "secret", "privileged", "host", "tag", "approval", "lease", "replicas"]:
         bad = copy.deepcopy(csv)
         install = bad["spec"]["install"]["spec"]
         pod = install["deployments"][0]["spec"]["template"]["spec"]
@@ -73,6 +78,12 @@ def verify(bundle, image):
             pod["containers"][0]["securityContext"]["privileged"] = True
         if change == "host":
             pod["hostNetwork"] = True
+        if change == "approval":
+            install["permissions"][0]["rules"][2]["verbs"].append("update")
+        if change == "lease":
+            del install["permissions"][0]["rules"][4]["resourceNames"]
+        if change == "replicas":
+            install["deployments"][0]["spec"]["replicas"] = 1
         if change == "tag":
             pod["containers"][0]["image"] = "example.invalid/operator:latest"
         try:
@@ -80,7 +91,7 @@ def verify(bundle, image):
         except ValueError:
             continue
         raise AssertionError(change)
-    print("PASS: exact namespaced permissions, Pod security, CRD and image consistency, five negative cases")
+    print("PASS: exact namespaced permissions, Pod security, CRD and image consistency, eight negative cases")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 apiVersion: operators.coreos.com/v1alpha1
 kind: ClusterServiceVersion
 metadata:
-  name: aevp-operator.v0.1.0-dev
+  name: aevp-operator.v0.2.0-dev
   annotations:
     capabilities: Basic Install
     categories: Developer Tools
@@ -15,9 +15,9 @@ spec:
   displayName: AEVP Simulation Operator
   description: |
     Reconcile labelled simulation runs against synthetic fleet snapshots in this namespace.
-    Review the generated installation plan. No external job or approval is issued.
+    Review the generated simulation plans. Only a separate reviewer may authorize simulation.
     Set spec.cancel on a ValidationRun to exercise cancellation and evidence recording.
-  version: 0.1.0-dev
+  version: 0.2.0-dev
   icon:
     - mediatype: image/svg+xml
       base64data: "{{ lookup('file', 'packaging/icon.svg') | b64encode }}"
@@ -56,17 +56,29 @@ spec:
         - serviceAccountName: aevp-operator
           rules:
             - apiGroups: [aevp.sammzhu.github.io]
-              resources: [assessments, installationplans, validationruns, evidencereports]
+              resources: [assessments, installationplans, validationruns, evidencereports, aevpplatforms, platformintegrations, credentialbindings, platformhealthchecks, platforminitializations, applicationdeliveries, applicationreleases]
               verbs: [list]
             - apiGroups: [aevp.sammzhu.github.io]
-              resources: [assessments/status, installationplans/status, validationruns/status, evidencereports/status]
+              resources: [assessments/status, installationplans/status, validationruns/status, evidencereports/status, aevpplatforms/status, platformintegrations/status, credentialbindings/status, platformhealthchecks/status, platforminitializations/status, applicationdeliveries/status, applicationreleases/status]
               verbs: [update]
+            - apiGroups: ['']
+              resources: [configmaps]
+              resourceNames: [aevp-approvals]
+              verbs: [get]
+            - apiGroups: [coordination.k8s.io]
+              resources: [leases]
+              verbs: [create]
+            - apiGroups: [coordination.k8s.io]
+              resources: [leases]
+              resourceNames: [aevp-operator]
+              verbs: [get, update]
       deployments:
         - name: aevp-operator
           spec:
-            replicas: 1
+            replicas: 2
             strategy:
-              type: Recreate
+              type: RollingUpdate
+              rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
             selector:
               matchLabels: {app: aevp-operator}
             template:

@@ -33,7 +33,7 @@
       - base == 'registry.access.redhat.com/ubi10/ubi'
       - digest is match('^sha256:[a-f0-9]{64}$')
       - lookup('file','packaging/Containerfile').splitlines()[0] == 'FROM ' ~ base ~ '@' ~ digest
-      - runtime.Labels.version == '0.1.0-dev'
+      - runtime.Labels.version == '0.2.0-dev'
       - runtime.Labels.name == 'aevp/operator'
       - runtime.Labels.vendor | length > 0 and runtime.Labels.maintainer | length > 0 and runtime.Labels.release | length > 0
       - runtime.Labels.summary | length > 0 and runtime.Labels.description | length > 0

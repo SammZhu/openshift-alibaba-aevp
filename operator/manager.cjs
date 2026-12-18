@@ -4,10 +4,14 @@ const https = require('node:https')
 const http = require('node:http')
 const fs = require('node:fs')
 const {isDeepStrictEqual} = require('node:util')
-const {reconcile, update} = require('./controller.cjs')
+const {decision, platform, intent, delivery} = require('./platform.cjs')
+const {election} = require('./election.cjs')
+const {reconcile, update, digest} = require('./controller.cjs')
 const {demoScope} = require('../src/acm.js')
 const snapshots = require('../fixtures/acm.json').isolated
-const types = ['assessments', 'installationplans', 'validationruns', 'evidencereports']
+const types = ['assessments', 'installationplans', 'validationruns', 'evidencereports',
+  'aevpplatforms','platformintegrations','credentialbindings','platformhealthchecks',
+  'platforminitializations','applicationdeliveries','applicationreleases']
 const label = 'aevp.sammzhu.github.io/managed'
 const group = 'aevp.sammzhu.github.io/v1alpha1'
 const account = '/var/run/secrets/kubernetes.io/serviceaccount'
@@ -15,10 +19,10 @@ const dns = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 
 // Read projected credentials on every request. Never consult kubeconfig or follow redirects.
 function client(hostname, port, directory) {
-  return (path, object) => new Promise((resolve, reject) => {
+  return (path, object, method = object ? 'PUT' : 'GET') => new Promise((resolve, reject) => {
     const headers = {Authorization: 'Bearer ' + fs.readFileSync(directory + '/token', 'utf8').trim()}
     if (object) headers['Content-Type'] = 'application/json'
-    const req = https.request({hostname, port, path, method: object ? 'PUT' : 'GET',
+    const req = https.request({hostname, port, path, method,
       ca: fs.readFileSync(directory + '/ca.crt'), headers, agent: false, signal: AbortSignal.timeout(8000)
     }, res => {
       const chunks = []
@@ -30,7 +34,7 @@ function client(hostname, port, directory) {
         chunks.push(chunk)
       })
       res.on('end', () => {
-        if (res.statusCode !== 200) return reject(Object.assign(new Error('API request failed'), {code: res.statusCode}))
+        if (res.statusCode !== 200 && res.statusCode !== 201) return reject(Object.assign(new Error('API request failed'), {code: res.statusCode}))
         try { resolve(JSON.parse(Buffer.concat(chunks))) } catch (err) { reject(err) }
       })
     })
@@ -39,7 +43,18 @@ function client(hostname, port, directory) {
   })
 }
 
-async function sync(api, namespace) {
+async function approvals(api, namespace) {
+  try {
+    const map = await api('/api/v1/namespaces/' + namespace + '/configmaps/aevp-approvals')
+    if (map.metadata.deletionTimestamp) return {}
+    return map.data || {}
+  } catch (err) {
+    if (err.code !== 404) throw err
+    return {}
+  }
+}
+
+async function sync(api, namespace, guard = async () => {}) {
   if (!dns.test(namespace) || namespace.length > 63) throw new Error('invalid namespace')
   const base = '/apis/' + group + '/namespaces/' + namespace + '/'
   const collections = await Promise.all(types.map(async type => {
@@ -60,21 +75,56 @@ async function sync(api, namespace) {
     return items
   }))
   const [assessments, plans, runs, reports] = collections
+  const [deliveries, releases] = collections.slice(9)
+  const records = await approvals(api, namespace)
   // Only status changes go back, with the UID and resourceVersion seen in this cycle.
   const previous = new Map(collections.flatMap(c => Array.from(c.values(), o => [o, o.status])))
   const now = new Date().toISOString()
+  platform(collections.slice(4, 9), records, now)
   for (const run of runs.values()) {
     const plan = plans.get(run.spec.planRef)
     const assessment = assessments.get(plan?.spec.assessmentRef)
-    if (run.status?.jobID || ['Running', 'Succeeded', 'Failed'].includes(run.status?.phase)) continue
-    if (!plan || !assessment) {
-      if (run.spec.cancel) update(run, now, 'Cancelled', 'CancellationRequested')
-      else update(run, now, 'Blocked', 'MissingDependency')
+    const terminal = ['Cancelled','Succeeded','Failed'].includes(run.status?.phase)
+    if (run.spec.cancel && !terminal) {
+      update(run, now, 'Cancelled', 'CancellationRequested')
       continue
     }
-    // Synthetic ACM time is fixed. No approval, executor or customer credentials exist here.
-    reconcile({assessment, plan, run, snapshots, now: demoScope.asOf}, undefined, namespace)
+    if (!plan || !assessment) {
+      if (run.status?.phase === 'Running') update(run, now, 'Cancelled', 'DependencyLost',
+        {jobID:run.status.jobID, planDigest:run.status.planDigest})
+      else if (!terminal) update(run, now, 'Blocked', 'MissingDependency')
+      continue
+    }
+    // Recompute admission from immutable inputs, never from an earlier status.
+    const probe = {...run, status:{phase:'Pending',conditions:[]}, spec:{...run.spec,cancel:false}}
+    reconcile({assessment, plan, run:probe, snapshots, now:demoScope.asOf}, undefined, namespace)
+    if (probe.status.phase === 'AwaitingApproval') {
+      const links = intent(run, deliveries, releases)
+      run.currentDigest = links.length ? digest([probe.status.planDigest, links]) : probe.status.planDigest
+    }
+    if (terminal) continue
+    if (!run.currentDigest) {
+      if (run.status?.phase === 'Running') update(run, now, 'Cancelled', 'AdmissionLost',
+        {jobID:run.status.jobID, planDigest:run.status.planDigest})
+      else update(run, now, 'Blocked', 'AdmissionDenied')
+      continue
+    }
+    const fields = {planDigest:run.currentDigest}
+    const result = decision(records, run, run.currentDigest, Date.parse(now))
+    if (!run.status) update(run, now, 'Pending', 'RunCreated', fields)
+    else if (run.status.phase === 'Running') {
+      const valid = result === 'Approve' && run.status.planDigest === run.currentDigest &&
+        run.status.jobID === digest([namespace,run.metadata.uid,run.currentDigest])
+      update(run, now, valid ? 'Succeeded' : 'Cancelled', valid ? 'SimulationCompleted' : 'ApprovalLost',
+        {planDigest:run.status.planDigest, jobID:run.status.jobID})
+    } else if (result === 'Approve') {
+      update(run, now, 'Running', 'SimulationStarted',
+        {...fields, jobID:digest([namespace,run.metadata.uid,run.currentDigest])})
+    } else if (['Reject','Revoke'].includes(result)) {
+      update(run, now, 'Cancelled', 'Approval' + result, fields)
+    } else update(run, now, 'AwaitingApproval', 'Approval' + result, fields)
   }
+  delivery(deliveries, releases, runs, now)
   for (const report of reports.values()) {
     if (report.status?.phase === 'Available') continue
     const run = runs.get(report.spec.runRef)
@@ -82,8 +132,10 @@ async function sync(api, namespace) {
     const bound = report.status?.runUID
     if (bound && bound !== run?.metadata.uid) {
       update(report, now, 'Pending', 'RunReplaced', {...proof, runUID: bound})
-    } else if (run?.status?.phase === 'Cancelled' && run.spec.cancel && !run.status.jobID) {
-      update(report, now, 'Available', 'SimulationRecorded', {...proof, runUID: run.metadata.uid, outcome: 'Cancelled'})
+    } else if (['Cancelled','Succeeded','Failed'].includes(run?.status?.phase)) {
+      const {phase,jobID,planDigest} = run.status
+      update(report, now, 'Available', 'SimulationRecorded', {...proof, runUID:run.metadata.uid,
+        outcome:phase, ...(jobID && {jobID,planDigest})})
     } else {
       if (run) proof.runUID = run.metadata.uid
       update(report, now, 'Pending', 'WaitingForRun', proof)
@@ -97,6 +149,13 @@ async function sync(api, namespace) {
       const condition = obj.status.conditions[0]
       if (old?.conditions[0].status !== condition.status) condition.lastTransitionTime = now
       const {name, uid, resourceVersion} = obj.metadata
+      await guard()
+      if (['Running','Succeeded','Complete'].includes(obj.status.phase)) {
+        const fresh = await approvals(api, namespace)
+        const planDigest = obj.status.planDigest || obj.spec.planDigest
+        if (decision(fresh, obj, planDigest, Date.now()) !== 'Approve') throw new Error('approval changed')
+        await guard()
+      }
       await api(base + types[i] + '/' + encodeURIComponent(name) + '/status',
         {apiVersion: group, kind: obj.kind, metadata: {name, namespace, uid, resourceVersion}, status: obj.status})
       writes++
@@ -107,6 +166,7 @@ async function sync(api, namespace) {
 
 function serve(api, namespace, port = 8081, address = '0.0.0.0') {
   if (!dns.test(namespace) || namespace.length > 63) throw new Error('invalid namespace')
+  const lease = election(api, namespace)
   let lastOK = 0
   let stopping = false
   const health = http.createServer((req, res) => {
@@ -119,12 +179,18 @@ function serve(api, namespace, port = 8081, address = '0.0.0.0') {
   process.once('SIGINT', stop)
   async function cycle() {
     try {
-      await sync(api, namespace)
+      if (await lease.acquire()) {
+        await sync(api, namespace, async () => {
+          if (stopping) throw new Error('stopping')
+          await lease.guard()
+        })
+      }
       lastOK = Date.now()
     } catch (err) {
+      lastOK = 0
       console.error('Reconciliation deferred', Number.isInteger(err.code) ? err.code : 'unavailable')
     }
-    if (!stopping) timer = setTimeout(cycle, 10000)
+    if (!stopping) timer = setTimeout(cycle, 5000)
   }
   cycle()
   return {health, stop}

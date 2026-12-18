@@ -74,7 +74,16 @@ ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e bu
 ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e test_manager=true
 ```
 
-[独立 UBI 控制器与 OLM Bundle](docs/OPERATOR-DELIVERY.md) 仅协调标记的 Assessment、InstallationPlan、ValidationRun、EvidenceReport。只写当前命名空间的 status。合成演练停在等待审批，支持取消和报告绑定，不执行云端作业。输出在 `artifacts/operator/`。没有 Podman 时省略 build_images 仍可验证 Bundle。正式镜像、OpenShift 现场验收与 Red Hat 认证尚未完成。
+[独立 UBI 控制器与 OLM Bundle](docs/OPERATOR-DELIVERY.md) 覆盖全部 11 类标记的模拟资源。两个副本通过 Lease 选主，控制器只读审批记录，独立审批人可同意、驳回或撤销。结果仅代表合成演练，不触发云端操作。输出在 `artifacts/operator/`。没有 Podman 时省略 build_images 仍可验证 Bundle。正式镜像、OpenShift 现场验收与 Red Hat 认证尚未完成。
+
+首次准备完成后，还可以生成模拟审批条目并检查认证证据。以下使用占位摘要，默认不连接镜像仓库、不提交认证。
+
+```sh
+ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
+ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e operator_bundle=example.invalid/aevp/bundle@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+```
+
+详见[审批与接管](docs/OPERATOR-DELIVERY.md#审批与接管)及[认证证据](docs/OPERATOR-DELIVERY.md#认证证据)。
 
 ## Operator 离线演练
 

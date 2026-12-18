@@ -1,0 +1,38 @@
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: AEVPPlatform
+metadata: {name: lab}
+spec: {mode: Simulation, tenant: retail, integrationRefs: [fleet, delivery, automation]}
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: PlatformIntegration
+metadata: {name: fleet}
+spec: {mode: Simulation, platformRef: lab, component: fleet, provider: ACM, strategy: Mock, credentialRef: fleet-access}
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: CredentialBinding
+metadata: {name: fleet-access}
+spec: {mode: Simulation, platformRef: lab, integrationRef: fleet, secretRef: fixture-fleet, access: Observe}
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: PlatformHealthCheck
+metadata: {name: health}
+spec: {mode: Simulation, platformRef: lab, integrationRefs: [fleet, delivery, automation]}
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: PlatformInitialization
+metadata: {name: initialize}
+spec:
+  mode: Simulation
+  platformRef: lab
+  healthRef: health
+  planDigest: '0000000000000000000000000000000000000000000000000000000000000000'
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: PlatformIntegration
+metadata: {name: delivery}
+spec: {mode: Simulation, platformRef: lab, component: delivery, provider: Manual, strategy: Native}
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: PlatformIntegration
+metadata: {name: automation}
+spec: {mode: Simulation, platformRef: lab, component: automation, provider: Local, strategy: Native}

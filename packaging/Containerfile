@@ -1,7 +1,7 @@
 FROM registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
 LABEL name="aevp/operator" vendor="SammZhu" maintainer="SammZhu" \
-      version="0.1.0-dev" release="1" summary="AEVP simulation operator" \
-      description="Namespace-scoped assessment, planning and cancellation evidence for synthetic fixtures." \
+      version="0.2.0-dev" release="1" summary="AEVP simulation operator" \
+      description="Namespace-scoped assessment, platform, approval and delivery simulations for synthetic fixtures." \
       org.opencontainers.image.source="https://github.com/SammZhu/openshift-alibaba-aevp" \
       org.opencontainers.image.base.name="registry.access.redhat.com/ubi10/ubi" \
       org.opencontainers.image.base.digest="sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184"
@@ -9,7 +9,8 @@ RUN dnf -y --disablerepo='*' --enablerepo='ubi-10-*-baseos-rpms' --enablerepo='u
       --setopt=install_weak_deps=False install nodejs && dnf clean all \
     && node -v | grep '^v22\.' && mkdir -p /licenses && ln -s /usr/share/licenses /licenses/rpm
 WORKDIR /opt/aevp
-COPY operator/controller.cjs operator/manager.cjs operator/
+COPY operator/controller.cjs operator/manager.cjs operator/platform.cjs operator/election.cjs operator/
+COPY gitops/storefront.json gitops/
 COPY src/acm.js src/catalog.json src/
 COPY fixtures/acm.json fixtures/direct.json fixtures/
 USER 1001:0
