@@ -63,9 +63,51 @@ ansible-playbook -i localhost, simulate.yml -e operator_sample=apsara-lab -e ope
 - **找不到校验库**　确认已激活上面的虚拟环境并重新安装 requirements-ci.txt。Ansible 使用自身 Python 环境。
 - **Blocked**　按 [控制器说明](OPERATOR.md) 核对 Hub、UID、目录提交、集合绑定、PlacementDecision 与治理状态。模拟器只接受随包两套样例，不能导入生产对象。
 - **AwaitingApproval 或 Cancelled**　审批只适用于同一运行和同一计划摘要。撤销或过期后不要复用旧审批。重新执行演练会创建全新会话。
-- **作业记录不一致**　控制器拒绝重新派单，优先核对作业 ID 和原计划摘要。状态仅在本次 Playbook 进程内传递，没有持久化作业或云资源需要清理。
+- **作业记录不一致**　控制器拒绝重新派单，优先核对作业 ID 和原计划摘要。simulate.yml 的状态仅在本次 Playbook 进程内传递，没有持久化作业或云资源需要清理。
 
 不要把在线凭据作为额外参数传入。这里无需部署 Operator，也不执行安装、删除或真实 AAP 作业。样例中的自动批准只用于固定的离线回放。
+
+## 持久化与恢复
+
+沿用前面的虚拟环境，更新 requirements-ci.txt。以下命令以 macOS 或 Linux 普通用户运行，使用本机 PostgreSQL 16 的数据库服务端、客户端及备份工具。确认 pg_config 来自同一个安装。不要启用 PGSERVICE 或 PGHOSTADDR。本地演练仅使用受限 Unix 套接字，禁止 TCP 监听，不依赖现有数据库服务。
+
+```sh
+export AEVP_PG_BIN="$(pg_config --bindir)"
+ansible-playbook -i localhost, metadata.yml
+ansible-playbook -i localhost, metadata.yml -e metadata_action=resume
+ansible-playbook -i localhost, metadata.yml -e metadata_action=inspect
+```
+
+若 pg_config 不在 PATH 中，将 AEVP_PG_BIN 设置为含 initdb、pg_ctl、psql、createdb、pg_dump 和 pg_restore 的绝对目录。每次调用只运行一个 Playbook，结束时停库，元数据保存在 artifacts/demo/data。首次 prepare 模拟作业已接收、确认丢失。检查 artifacts/demo/ledger.json 中的 Running 与 Pending。resume 重新启动数据库，复核审批与目标后重试，成功时同一 ID 显示 Succeeded 与 Sent。inspect 读取现状。重复同一请求不会重新创建已完成的作业。新演练请更换 request_key。
+
+### Apsara 版本漂移
+
+```sh
+ansible-playbook -i localhost, metadata.yml -e operator_sample=apsara-lab -e request_key=private-one
+ansible-playbook -i localhost, metadata.yml -e operator_sample=apsara-lab -e request_key=private-one -e metadata_action=resume -e observation=drift
+ansible-playbook -i localhost, metadata.yml -e operator_sample=apsara-lab -e request_key=private-one -e metadata_action=resume
+```
+
+中间一次预期 OutOfSync 并保持 Running，最后一次 healthy 结束运行。可另起新请求，在恢复时使用 observation=degraded 演练 Failed。单个请求的终态不允许覆盖。固定时钟只用于模拟，不代表在线审批会无限有效。
+
+### 备份和恢复副本
+
+```sh
+ansible-playbook -i localhost, metadata.yml -e metadata_action=backup -e request_key=checkpoint-one
+ansible-playbook -i localhost, metadata.yml -e metadata_action=restore -e request_key=checkpoint-one
+```
+
+此处 request_key 是备份名称，覆盖同一实验目录中的全部请求。已存在同名归档时拒绝覆盖。备份输出 artifacts/demo/checkpoint-one.dump 和 .dump.json 清单。只恢复本人在受控目录中生成的可信备份。校验失败时停止，不能通过改写清单绕过检查。恢复将创建并保留新的 aevp_ 前缀数据库，核对表数据指纹，输出 artifacts/demo/restored.json。后续任务仍使用原库。不要将备份、数据目录或敏感输入提交到 Git。
+
+在 Portal「作业与恢复」分别选择 ledger.json、restored.json，对照请求键和作业 ID。仅接收本演练域的 JSON 投影，最多 2 MB 或 1000 个作业，刷新后需重新导入。「应用交付」展示当前页面目标的模拟清单与版本、健康场景。它不修改已导入的历史记录，也不访问真实仓库。
+
+### 数据库自动化测试
+
+```sh
+ansible-playbook -i localhost, verify-metadata.yml
+```
+
+独立使用 artifacts/regression，依次重启服务，验证迁移、事务回滚、并发抢占、接收记录去重、重复恢复、独立库还原及损坏归档拒绝。恢复库和备份默认保留便于检查。可在服务停止后归档整个实验目录。测试目录只使用合成数据，每次运行增加少量演练记录和备份。如数据库未正常停止，先检查对应目录的 postgres.log 与进程归属，避免重复启动。详见[数据设计与恢复边界](PERSISTENCE.md)。
 
 ## 离线维护
 

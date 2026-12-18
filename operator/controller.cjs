@@ -61,7 +61,7 @@ function admission(store) {
       plan.spec.installationMethod !== ['Assisted', 'Agent-based'][row.cloud]) return 'InvalidPlan'
   const planDigest = digest({
     namespace: plan.metadata.namespace, assessmentUID: assessment.metadata.uid,
-    planUID: plan.metadata.uid, assessment: assessment.spec, plan: plan.spec, evidence: row
+    planUID: plan.metadata.uid, assessment: assessment.spec, plan: plan.spec, evidence: row, gitops: store.intent ?? null
   })
   update(plan, now, 'Ready', 'PlanBound', {planDigest})
   if (run.spec.planRef !== plan.metadata.name) return 'PlanMismatch'

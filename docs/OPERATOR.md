@@ -4,9 +4,9 @@
 
 ## 当前边界
 
-P0 使用 [Ansible](../simulate.yml) 编排单次回放，依次校验资源、触发事件、启动新控制器进程、保存状态并验证报告。每次演练只有一条资源链和一个模拟作业。两个样例共用 [ACM 读取层](../src/acm.js) 和双 Hub 合成快照。没有常驻服务、监听器、集群客户端、云端写入或真实审批。Portal 页面仍在浏览器内独立推演任务。
+单会话模式使用 [Ansible](../simulate.yml) 编排单次回放，依次校验资源、触发事件、启动新控制器进程、保存状态并验证报告。每次演练只有一条资源链和一个模拟作业。两个样例共用 [ACM 读取层](../src/acm.js) 和双 Hub 合成快照。没有常驻服务、监听器、集群客户端、云端写入或真实审批。Portal 页面仍在浏览器内独立推演任务。
 
-[四份 CRD](../config/crd) 使用实验 API 组 `aevp.sammzhu.github.io/v1alpha1`。命名空间样例为 retail-demo，模式仅允许 Simulation。每份定义均有 status 子资源、Ready 条件、observedGeneration 及阶段和原因列。下表的 Ref 均为同命名空间名称。
+[六份 CRD](../config/crd) 使用实验 API 组 `aevp.sammzhu.github.io/v1alpha1`。命名空间样例为 retail-demo，模式仅允许 Simulation。每份定义均有 status 子资源、Ready 条件、observedGeneration 及阶段和原因列。下表的 Ref 均为同命名空间名称。
 
 | 资源 | spec 输入 | status 与作用 |
 | --- | --- | --- |
@@ -16,6 +16,8 @@ P0 使用 [Ansible](../simulate.yml) 编排单次回放，依次校验资源、�
 | EvidenceReport | runRef | Pending 或 Available。绑定 runUID，保留 outcome、可用的作业 ID 和摘要，实机结论固定为 NOT_TESTED，liveEvidence 固定为 false |
 
 [公有云样例](../config/samples/public-lab.yaml)和[专有云样例](../config/samples/apsara-lab.yaml)只包含用户输入。模拟 API 为其补充固定的测试 UID 与初始代数。离线校验禁止样例预填 status、审批和未知 spec 字段。CRD 中的 CEL 更新规则锁定 Assessment、InstallationPlan 和 EvidenceReport 的 spec。ValidationRun 允许 cancel 从 false 变为 true。其他字段修改需要新建资源。Kubernetes 上的实际准入行为仍需验证。
+
+在 [metadata.yml](../metadata.yml) 模式下，ApplicationDelivery 记录应用、项目、仓库与 Placement，ApplicationRelease 固定运行、Git 提交与镜像摘要，并记录模拟同步与健康状态。两者的 spec 创建后固定，更新需生成新对象。
 
 ## 状态转换
 
@@ -35,13 +37,13 @@ Ready=True 在 Assessment 和 InstallationPlan 表示校验完成，在 Validati
 
 ## 审批与重启
 
-- [控制器](../operator/controller.cjs) 对排序后的 JSON 计算 SHA-256。摘要包括命名空间、评估和计划 UID、两份 spec 与目标 ACM 投影。投影含数据时间，因此更新样例采集时间也会要求重新批准。
+- [控制器](../operator/controller.cjs) 对排序后的 JSON 计算 SHA-256。摘要包括命名空间、评估和计划 UID、两份 spec 与目标 ACM 投影。持久化模式还包含应用交付与发布配置。投影含数据时间，因此更新样例采集时间也会要求重新批准。
 - [事件适配器](../operator/step.cjs) 为演练生成独立模拟审批，绑定命名空间、运行 UID 及计划摘要。时钟固定，审批有效期 60 秒，到期即失效。用户 spec 不能直接声明已获批。
-- 以命名空间和运行 UID 生成作业标识。模拟执行记录与资源状态分开保存。故障注入测试在提交后、状态写回前中断，再用序列化记录恢复，核对仅提交一次。缺失既有作业记录或身份冲突时停止并报错。该保证限于同一模拟会话，不覆盖并发副本或 Ansible 进程退出。
+- 以命名空间和运行 UID 生成作业标识。模拟执行记录与资源状态分开保存。故障注入测试在提交后、状态写回前中断，再用序列化记录恢复，核对仅提交一次。缺失既有作业记录或身份冲突时停止并报错。单会话入口只在进程内恢复。另一个 [PostgreSQL 入口](PERSISTENCE.md) 通过事务、行锁和接收记录验证跨进程恢复与并发重试。
 - 执行器只接受匹配作业的首次终态回调。作业已结束时优先记录该结果。报告绑定原运行身份，删除报告不会取消执行或回收云资源。报告生成后不随草稿变化。
 
 ## 验证范围
 
 [资源校验](../operator/contract.py) 使用随依赖安装的 Kubernetes 1.33 严格 JSON Schema 检查 CRD 外层定义，再从每份 CRD 提取 schema 检查输入和全部回放状态。[回归测试](../tests/operator.test.cjs) 在两套样例上分别检查审批、漂移、撤权、幂等与报告边界。
 
-离线检查不编译 CEL，也不模拟 Kubernetes 的准入链、并发写冲突、RBAC 或字段裁剪。下一步在临时 API Server 中核对 [Kubernetes 自定义资源规则和状态子资源](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)，再接入真实授权服务、持久执行记录、跨租户隔离和 AAP 适配层。
+离线检查不编译 CEL，也不模拟 Kubernetes 的准入链、并发写冲突、RBAC 或字段裁剪。下一步在临时 API Server 中核对 [Kubernetes 自定义资源规则和状态子资源](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)，再接入真实授权服务、外部执行器对账、跨租户隔离和 AAP 适配层。

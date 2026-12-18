@@ -1,0 +1,52 @@
+# PostgreSQL 元数据与 GitOps 交付演练
+
+[操作指南](OPERATIONS.md#持久化与恢复) · [Operator 状态机](OPERATOR.md) · [总体设计](DESIGN.md)
+
+## 两个独立入口
+
+[simulate.yml](../simulate.yml) 是无数据库的单会话回放。[metadata.yml](../metadata.yml) 使用本机 PostgreSQL，复用同一控制器、CRD 校验和双 Hub 合成快照。每次 Playbook 调用结束都会停止私有实例，数据留在本地。没有常驻 API、真实授权、云资源操作或生产凭据。
+
+## 数据权威与幂等
+
+| 表 | 存放内容 | 一致性规则 |
+| --- | --- | --- |
+| schema_versions | [迁移](../persistence/migrations)名称及 SHA-256 | 事务级咨询锁串行迁移，已应用文件发生变化或出现未知版本时停止 |
+| runs | 模拟评估、计划、运行、报告、审批及目标配置 | 以租户、命名空间、样例、请求键去重。重试重新计算计划摘要，冲突时拒绝复用 |
+| jobs | 作业 ID、原始计划摘要及作业阶段 | 同一运行只有一份记录。协调之前锁定关联行并复核身份 |
+| outbox | 待发送、已确认或已取消 | 与运行和作业在同一事务创建，重试使用同一个 job_id |
+| mock_receipts | 模拟执行器的接收凭据 | 主键为 job_id，重复派单不新增接收记录 |
+| releases | 交付资源、发布资源、模拟 ApplicationSet 和最新 Application | 绑定作业 ID。逐次状态变化写入 events |
+| events | 排队、回执、发布阶段和完成事件 | 终态不再写入。仅记录状态演变，不保留每一版完整清单 |
+
+```mermaid
+sequenceDiagram
+    participant A as Ansible
+    participant C as 模拟控制器
+    participant P as PostgreSQL
+    participant E as 模拟接收端
+    A->>C: prepare
+    C->>P: 同一事务写入运行、作业、待发送记录
+    C->>E: 提交固定作业 ID
+    E->>P: 接收记录落库，模拟丢失确认
+    Note over A,P: 停止实例并退出进程
+    A->>C: resume
+    C->>P: 锁定原作业并复核身份与审批
+    C->>E: 同一 ID 重试
+    E-->>C: 复用接收记录
+    C->>P: 确认派单，更新交付与验收状态
+```
+
+模拟接收端和控制器使用同一数据库的不同表。该实验能验证本地事务约束、接收方去重与回执丢失。接入 AAP 后必须具备按幂等键查询外部作业的能力。无法确认结果时应阻塞并人工对账。模拟时钟沿用固定回放时间，真实经过的时间不会自动消耗审批有效期。仅支持 retail / retail-demo，未实现多租户授权。
+
+## GitOps 契约
+
+- ApplicationDelivery 绑定项目、租户、应用、仓库与 Placement。ApplicationRelease 引用运行和交付，固定 Git 提交与镜像摘要。两者进入审批摘要。样例使用 [storefront](../gitops/storefront.json) 和保留域名，不包含真实 Git 凭据。
+- [共享适配器](../src/gitops.js) 复核 ACM 读取层给出的决策、治理和身份。按每个通过核验的目标生成单成员 List generator，冻结已批准范围。ApplicationSet 采用 create-update 和 preserveResourcesOnDeletion 作为演练配置。不会向集群应用这些清单，也不创建 Git PR。
+- 对照项目、Hub、集群 UID、决策、仓库路径、目的命名空间和期望版本。只有 Synced 且版本相符时才采用健康值。版本漂移保持 Running，允许下一次观测。Degraded 产生失败终态，Healthy 产生模拟成功。现场结论始终是 NOT_TESTED。
+- Portal 的「应用交付」随当前拓扑选择切换。「作业与恢复」只读导入本地导出文件，独立于页面草稿。导入只检查格式和样例范围，不证明来源真实性，不能授权作业。
+
+## 备份与恢复边界
+
+[备份任务](../persistence/backup.yml) 生成 PostgreSQL 自定义格式逻辑备份。旁边的清单记录归档 SHA-256 和七张表全部行内容的指纹。测试库串行启动，备份与指纹读取期间没有其他写入者。恢复先校验归档，再创建新数据库并在单事务中还原。逐表数据指纹相符后才导出恢复视图。原库仍用于后续演练，恢复库仅供验证，不会自动派单或接管。
+
+只恢复本地自行生成且受控的备份。校验和无法替代签名或加密。此流程不包含全局角色、WAL 时间点恢复、云端对象、应用 PVC 或业务数据库。上线前需要独立备份介质、密钥管理、保留策略、恢复后外部作业对账、权限复核与切换演练。

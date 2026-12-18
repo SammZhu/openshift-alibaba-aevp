@@ -21,6 +21,25 @@ function test(){
   for(const f2 of catalog.books[f].imports)assert(catalog.books[f2])
  }
  for(tplCloud of [0,1])for(tplKey in catalog.keys[tplCloud])assert(refPanel().includes(catalog.keys[tplCloud][tplKey]))
+ for (gitopsScene of [0,1,2]) {
+  assert(gitopsView().includes(['Healthy','OutOfSync','Degraded'][gitopsScene]))
+ }
+ gitopsScene=0
+ const row=evidenceFor(fleet[0]), d=storefront.delivery, r=storefront.release
+ for(const bad of [{...row,reasons:['blocked']},{...row,decision:null},{...row,tenant:'foreign'}])
+   assert.throws(()=>deliveryPlan(d,r,bad,'public-lab'))
+ const {application,applicationSet}=deliveryPlan(d,r,row,'public-lab')
+ assert.equal(applicationSet.spec.syncPolicy.applicationsSync,'create-update')
+ const observed=JSON.parse(JSON.stringify(application))
+ observed.status={sync:{revision:r.spec.revision,status:'Synced'},health:{status:'Healthy'}}
+ assert.equal(observeApplication(application,observed).phase,'Healthy')
+ observed.metadata.annotations['aevp/uid']='recreated'
+ assert.equal(observeApplication(application,observed).phase,'Blocked')
+ const doc={format:'aevp-ledger/v1',tenant:'retail',namespace:'retail-demo',liveEvidence:false,
+   verdict:'NOT_TESTED',jobs:[]}
+ assert(validateLedger(doc))
+ for(const fields of [{tenant:'other'},{liveEvidence:true},{verdict:'PASS'},{jobs:[{}]}])
+   assert(!validateLedger({...doc,...fields}))
  assert.equal(candidates().length,2)
  assert.equal(targets().length,2)
  for(axis=0;axis<4;axis++)assert(fleetView().includes('public-lab'))

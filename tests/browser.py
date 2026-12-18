@@ -51,6 +51,21 @@ with sync_playwright() as play:
     assert public["acm"]["hub"] == "hub-main" and private["acm"]["hub"] == "hub-private"
     assert any(t["attempts"] == 2 for t in public["tasks"])
     assert all(c["real"] == "NOT_TESTED" for x in report["targets"] for c in x["checks"])
+    click("nav:delivery")
+    click("gitopsScene:1")
+    assert "OutOfSync" in page.locator("article").inner_text()
+    click("gitopsScene:2")
+    assert "Degraded" in page.locator("article").inner_text()
+    click("nav:ledger")
+    field("ledgerFile").set_input_files({"name": "invalid.json", "mimeType": "application/json",
+                                        "buffer": b'{"liveEvidence":true}'})
+    page.get_by_text("无法读取此快照", exact=False).wait_for()
+    recovered = Path("artifacts/regression/restored.json")
+    if recovered.exists():
+        field("ledgerFile").set_input_files(recovered)
+        page.locator("article").get_by_text("Succeeded", exact=True).first.wait_for()
+        assert "NOT_TESTED" in page.locator("article").inner_text()
+        click("clearLedger")
     assert not errors, errors
     print("PASS: browser navigation, isolated binding, retry and JSON export")
     browser.close()

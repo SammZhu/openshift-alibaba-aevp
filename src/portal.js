@@ -2,7 +2,7 @@ const app=document.getElementById('app'),dlg=document.getElementById('dialog')
 const clouds=['阿里云公有云','Apsara 专有云','AWS'],envs=['生产','预发布','开发'],teams=['零售','支付','平台'],states=['可用','离线','数据过期']
 const views=[readTopology(acmFixture,false),readTopology(acmFixture,true)]
 const groups=[...new Set(views.flat(2).flatMap(h=>h.sets))],axes=['cloud','set','env','team'],axesLabels=['云平台','ACM 集群集','环境','业务线'],tones=['#2262b6','#097c72','#8156ab','#ac571d']
-const menus=[['fleet','多云拓扑','hub'],['groups','分组管理','box'],['snapshot','ACM 快照','guard'],['install','安装向导','server'],['runs','执行中心','clock'],['reports','验收报告','guard'],['library','任务与参数','code']]
+const menus=[['fleet','多云拓扑','hub'],['groups','分组管理','box'],['snapshot','ACM 快照','guard'],['install','安装向导','server'],['runs','执行中心','clock'],['reports','验收报告','guard'],['delivery','应用交付','box'],['ledger','作业与恢复','server'],['library','任务与参数','code']]
 const action=(a,t,cls='',disabled=false)=>button(a,t,false,disabled,'class="'+cls+'"')
 const chip=(t,k='')=>'<span class="chip '+k+'">'+t+'</span>'
 const seg=(key,choices,current)=>'<div class="seg">'+choices.map((n,i)=>button(key+':'+i,n,false,false,'aria-pressed="'+(i===current)+'"')).join('')+'</div>'
@@ -330,8 +330,8 @@ function library(){
  return title('任务与参数','仓库快照 '+catalog.version.slice(0,8)+' · 根据安装入口和操作指南整理，独立沙盘不执行命令',action('nav:install','返回安装向导'))+'<div class="panel">'+seg('libTab',['任务目录','执行参数','环境模板'],libTab)+(libTab===0?preview:libTab===1?paramList():refPanel())+'</div>'
 }
 function render(){
- const page={fleet:fleetView,groups:groupView,snapshot:snapshotView,install,runs:execution,reports,library}[screen]
- app.innerHTML='<div class="shell"><aside><div class="brand"><svg width="32" height="36" viewBox="0 0 34 36" aria-hidden="true"><path d="M3 12 17 4l14 8v14l-14 8-14-8zM3 12l14 8 14-8M17 20v14" fill="none" stroke="currentColor" stroke-width="2.7"/><path fill="#ff7059" d="M17 0 34 9l-6 4-11-6-11 6-6-4z"/></svg><div><b>AEVP</b><small>ENGINEERING</small></div></div><nav>'+menus.map(([id,label,k],n)=>(n===0||n===3||n===6?'<div class="cap">'+({0:'ACM 管理域',3:'工程交付',6:'工程参考'})[n]+'</div>':'')+action('nav:'+id,icon(k)+label+(n===4&&runs.length?'<span class="count">'+runs.length+'</span>':''),screen===id?'on':'')).join('')+'</nav><div class="navend"><b>OpenShift 4.20.50</b><br>CAPA 0.1.26 · CSI 0.1.16<br>源码 '+catalog.version.slice(0,8)+'</div></aside><main><header class="space"><div class="row"><b>OpenShift on Alibaba Cloud</b><span class="small">/　工程验证门户</span></div><div class="row">'+chip('离线演练 · Hub 未连接','hold')+'<select aria-label="管理域模式" data-field="mode"><option value="0">共享 Hub</option><option value="1" '+(mode?'selected':'')+'>双 Hub 隔离快照</option></select></div></header><article>'+page()+'</article></main></div>'
+ const page={fleet:fleetView,groups:groupView,snapshot:snapshotView,install,runs:execution,reports,delivery:gitopsView,ledger:ledgerView,library}[screen]
+ app.innerHTML='<div class="shell"><aside><div class="brand"><svg width="32" height="36" viewBox="0 0 34 36" aria-hidden="true"><path d="M3 12 17 4l14 8v14l-14 8-14-8zM3 12l14 8 14-8M17 20v14" fill="none" stroke="currentColor" stroke-width="2.7"/><path fill="#ff7059" d="M17 0 34 9l-6 4-11-6-11 6-6-4z"/></svg><div><b>AEVP</b><small>ENGINEERING</small></div></div><nav>'+menus.map(([id,label,k],n)=>(n===0||n===3||n===8?'<div class="cap">'+({0:'ACM 管理域',3:'工程交付',8:'工程参考'})[n]+'</div>':'')+action('nav:'+id,icon(k)+label+(n===4&&runs.length?'<span class="count">'+runs.length+'</span>':''),screen===id?'on':'')).join('')+'</nav><div class="navend"><b>OpenShift 4.20.50</b><br>CAPA 0.1.26 · CSI 0.1.16<br>源码 '+catalog.version.slice(0,8)+'</div></aside><main><header class="space"><div class="row"><b>OpenShift on Alibaba Cloud</b><span class="small">/　工程验证门户</span></div><div class="row">'+chip('离线演练 · Hub 未连接','hold')+'<select aria-label="管理域模式" data-field="mode"><option value="0">共享 Hub</option><option value="1" '+(mode?'selected':'')+'>双 Hub 隔离快照</option></select></div></header><article>'+page()+'</article></main></div>'
  drive()
 }
 function nav(id){
@@ -359,6 +359,7 @@ dlg.addEventListener('submit',e=>{
 function change(e){
  const t=e.target,k=t.dataset.field,v=Number(t.value)
  if(!k)return
+ if(k==='ledgerFile')return importLedger(t.files[0])
  const c=fleet[focus]
  tech=!!document.getElementById('technical')?.open
  if(k==='mode'){mode=v;scope=-1;syncSelection()}
@@ -408,6 +409,8 @@ function click(e){
  const [a,v]=b.dataset.action.split(':'),n=Number(v)
  if(a==='close'){dlg.close();return}
  if(a==='nav')nav(v)
+ else if(a==='gitopsScene')gitopsScene=n
+ else if(a==='clearLedger'){importedLedger=null;importWarning=''}
  else if(a==='axis')axis=n
  else if(a==='edit'||a==='new'){editCluster(a==='edit'?n:-1);return}
  else if(a==='newGroup'){modal('新建未绑定的集群集','<form id="newGroup"><label class="field">名称<input required maxlength="24" placeholder="例如 lab-east"></label><div id="editWarn" class="error"></div><div class="topgap">'+note('新集合默认没有 retail-demo 的授权。仅允许预览分组。')+'</div><button class="primary topgap">保存分组</button></form>');return}

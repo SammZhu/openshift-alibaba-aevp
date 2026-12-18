@@ -4,7 +4,7 @@
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。ACM 负责多集群管理与应用放置，AEVP 编排工程评估和验收。
 
-**P0 离线原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。全部数据为内置样例，无需登录。请勿提供凭据或客户资料。另提供独立的 Operator 离线模拟器。页面与模拟器共享 ACM 解析逻辑，均不连接真实 Hub、作业执行器或云 API。演练报告始终保留实机结论 `NOT_TESTED`。
+**P0 离线原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。默认使用内置样例，也可导入脱敏的本地演练记录，无需登录。请勿提供凭据或客户资料。另提供独立的 Operator 离线模拟器。页面与模拟器共享 ACM 解析逻辑，均不连接真实 Hub、作业执行器或云 API。演练报告始终保留实机结论 `NOT_TESTED`。
 
 ## 五分钟体验
 
@@ -17,7 +17,7 @@
 
 ## Operator 离线演练
 
-[四份 v1alpha1 CRD](config/crd) 描述 Assessment → InstallationPlan → ValidationRun → EvidenceReport。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。页面不直接调用模拟器。
+[六份 v1alpha1 CRD](config/crd) 包括 Assessment → InstallationPlan → ValidationRun → EvidenceReport，以及 ApplicationDelivery 和 ApplicationRelease。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。页面不直接调用模拟器。
 
 在仓库根目录使用 Python 3.11–3.13 和 Node.js 22 或 24。首次安装依赖需要包源，准备好后可离线运行。
 
@@ -30,6 +30,21 @@ ansible-playbook -i localhost, simulate.yml -e operator_sample=apsara-lab -e ope
 ```
 
 前一场演练应产生 Succeeded，后一场因审批过期产生 Cancelled。两份模拟报告的 verdict 都是 NOT_TESTED。详见[模拟操作和排错](docs/OPERATIONS.md#operator-离线演练)与[状态机设计](docs/OPERATOR.md)。本阶段无需安装 CRD，也不需要 kubeconfig。
+
+## PostgreSQL 与 GitOps 离线演练
+
+在「应用交付」中按 ACM 选定目标预览 ApplicationSet，对比版本漂移和健康检查失败。「作业与恢复」可读取真实 PostgreSQL 测试库导出的演练快照。详情见[操作指南](docs/OPERATIONS.md#持久化与恢复)和[元数据与 GitOps 设计](docs/PERSISTENCE.md)。
+
+沿用上面的虚拟环境。另需本机 PostgreSQL 16 全套工具，使用普通用户。确认 pg_config 指向含 initdb 的安装。
+
+```sh
+export AEVP_PG_BIN="$(pg_config --bindir)"
+ansible-playbook -i localhost, metadata.yml
+ansible-playbook -i localhost, metadata.yml -e metadata_action=resume
+ansible-playbook -i localhost, verify-metadata.yml
+```
+
+每次调用独立启动、关闭本地私有 PostgreSQL。前两条 Playbook 命令使用相同请求键，观察同一作业恢复。将 `artifacts/demo/ledger.json` 导入 Portal。第三条使用独立回归目录验证并发、备份与恢复。没有 PostgreSQL 时仍可运行上面的单会话模拟器和下方的基础测试。
 
 ## 工程分工
 
@@ -50,4 +65,4 @@ ansible-playbook -i localhost, simulate.yml -e operator_sample=apsara-lab -e ope
 ansible-playbook -i localhost, verify.yml
 ```
 
-验证会运行两套 Operator 样例及故障注入测试。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 另用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
+验证会运行两套 Operator 样例及故障注入测试。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。

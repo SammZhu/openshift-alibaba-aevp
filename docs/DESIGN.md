@@ -22,6 +22,7 @@ flowchart LR
   U[授权用户] --> P[Portal]
   P --> O[AEVP API 与 Operator]
   H[本域 ACM Hub] -->|只读清单、决策与治理| O
+  O --> DB[(PostgreSQL 元数据)]
   O -->|批准的作业模板| A[本域 AAP / Ansible]
   A --> C[OpenShift on Alibaba Cloud]
   H -->|PlacementDecision| G[OpenShift GitOps]
@@ -32,7 +33,7 @@ flowchart LR
   O --> P
 ```
 
-这是目标架构。现阶段浏览器从随包 JSON 构建只读视图，在内存中推演任务。[Operator 模拟器](OPERATOR.md) 独立运行，复用相同的 ACM 投影。
+这是目标架构。现阶段浏览器从随包 JSON 构建只读视图，在内存中推演任务。[Operator 模拟器](OPERATOR.md) 独立运行，复用相同的 ACM 投影。[PostgreSQL 演练](PERSISTENCE.md) 保存作业与应用发布，Portal 可导入其脱敏视图。
 
 - **ACM** 管理成员、分组、应用放置、治理和观测。Search 补充资源摘要。Observability 后续提供时序数据。注册前的安装草稿只能来自经授权的项目清单，不能假设待装集群已注册。
 - **AEVP Operator** 已在离线样例中协调 Assessment、InstallationPlan、ValidationRun、EvidenceReport。用 spec 固化目标引用和目录版本。计划摘要与模拟作业 ID 存于 status，status.conditions 记录状态原因。相同计划与审批只提交一次，重启后按作业 ID 对账。删除报告不得触发资源删除。
