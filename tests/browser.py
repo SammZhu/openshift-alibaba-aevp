@@ -1,0 +1,56 @@
+"""Click the built page with an isolated, offline Chrome profile."""
+import json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as play:
+    browser = play.chromium.launch(channel="chrome", headless=True)
+    page = browser.new_page(offline=True, viewport={"width": 1440, "height": 980})
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.set_default_timeout(5000)
+    page.goto(Path("index.html").resolve().as_uri())
+
+    def click(name):
+        page.locator(f'[data-action="{name}"]:visible').first.click()
+
+    def field(name):
+        return page.locator(f'[data-field="{name}"]')
+
+    field("mode").select_option("1")
+    click("nav:snapshot")
+    for term in ["hub-private", "NonCompliant", "Search", "storefront"]:
+        assert term in page.locator("article").inner_text(), term
+    click("nav:groups")
+    field("binding:hub-private:0").uncheck()
+    click("nav:fleet")
+    assert field("pick:2").is_disabled()
+    click("nav:groups")
+    field("binding:hub-private:0").check()
+    click("matchInstall")
+    click("step:4")
+    field("run-override").select_option("3")
+    click("review")
+    field("scenario").select_option("1")
+    field("approve").check()
+    click("launch")
+    for step in range(100):
+        if page.locator('article [data-action="nav:reports"].primary').count():
+            break
+        click("ack" if page.locator('[data-action="ack"]').count() else "fast")
+    else:
+        raise AssertionError("run did not finish")
+    click("nav:reports")
+    with page.expect_download() as download:
+        click("export")
+    report = json.loads(download.value.path().read_text())
+    assert report["state"] == "passed" and report["mode"] == "simulation"
+    assert not report["liveEvidence"] and report["verdict"] == "NOT_TESTED"
+    public, private = report["targets"]
+    assert (public["workers"], private["workers"]) == (6, 2)
+    assert public["acm"]["hub"] == "hub-main" and private["acm"]["hub"] == "hub-private"
+    assert any(t["attempts"] == 2 for t in public["tasks"])
+    assert all(c["real"] == "NOT_TESTED" for x in report["targets"] for c in x["checks"])
+    assert not errors, errors
+    print("PASS: browser navigation, isolated binding, retry and JSON export")
+    browser.close()

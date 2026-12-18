@@ -1,0 +1,73 @@
+---
+- name: Assemble and verify the local AEVP prototype
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  tasks:
+    - name: Read the packaged catalog
+      ansible.builtin.set_fact:
+        catalog_snapshot: "{{ lookup('ansible.builtin.file', playbook_dir + '/src/catalog.json') | from_json }}"
+    - name: Check catalog size and template coverage
+      ansible.builtin.assert:
+        that:
+          - catalog_snapshot.books | length == 55
+          - catalog_snapshot.flags | length == 79
+          - catalog_snapshot['keys'] | flatten | unique | length == 94
+    - name: Compare checked-out public templates and guides when supplied
+      when: repository is defined
+      block:
+        - name: Extract tracked example names and documented flags from the selected revision
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/src/collect.py", "{{ repository }}"]
+          register: comparison
+          changed_when: false
+          no_log: true
+        - name: Detect source and catalog drift
+          ansible.builtin.assert:
+            that: comparison.stdout | from_json == catalog_snapshot
+            quiet: true
+    - name: Record current page checksum
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/index.html"
+      register: before
+    - name: Assemble the standalone browser page
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/src/build.py"]
+      changed_when: false
+    - name: Verify the generated page exists
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/index.html"
+      register: after
+      changed_when: after.stat.checksum != before.stat.checksum | default('')
+      failed_when: not after.stat.exists
+    - name: Exercise the exact bundled JavaScript offline
+      ansible.builtin.command:
+        argv: [node, tests/portal.test.cjs]
+        chdir: "{{ playbook_dir }}"
+      register: offline
+      changed_when: false
+    - name: Show verification results
+      ansible.builtin.debug:
+        var: offline.stdout_lines
+    - name: Check ACM identity, scope and application delivery decisions
+      ansible.builtin.command:
+        argv: [node, tests/acm.test.cjs]
+        chdir: "{{ playbook_dir }}"
+      register: acm
+      changed_when: false
+    - name: Show ACM contract results
+      ansible.builtin.debug:
+        var: acm.stdout_lines
+    - name: Exercise the browser and download the simulation report
+      when: browser_test | default(false) | bool
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/browser.py]
+        chdir: "{{ playbook_dir }}"
+      register: browser_result
+      changed_when: false
+    - name: Show browser results
+      when: browser_test | default(false) | bool
+      ansible.builtin.debug:
+        var: browser_result.stdout_lines

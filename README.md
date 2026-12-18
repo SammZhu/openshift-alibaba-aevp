@@ -1,0 +1,37 @@
+# OpenShift on Alibaba Cloud · AEVP
+
+[![Portal CI](https://github.com/SammZhu/openshift-alibaba-aevp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SammZhu/openshift-alibaba-aevp/actions/workflows/ci.yml)
+
+**Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。ACM 负责多集群管理与应用放置，AEVP 编排工程评估和验收。
+
+**P0 离线原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。全部数据为内置样例，无需登录。请勿提供凭据或客户资料。当前没有运行中的 Operator、真实 Hub、作业执行器或云 API 连接。演练报告始终保留实机结论 `NOT_TESTED`。
+
+## 五分钟体验
+
+1. 在「多云拓扑」切换到双 Hub，按云平台、集群集、环境或业务线查看六个集群。AWS 仅供展示。
+2. 打开「ACM 快照」，展开 public-lab 与 apsara-lab，查看各自的 PlacementDecision、Policy 和 Search 摘要。两个目标可演练应用交付。
+3. 在「分组管理」撤销 hub-private 的 commerce 绑定，观察目标被移除。恢复绑定后重新选择候选。
+4. 进入「安装向导」调整 Worker、存储和回归选项。复核逐集群参数，选择模拟失败重试，分域确认后从「验收报告」导出 JSON。
+
+[操作与排错](docs/OPERATIONS.md) · [设计和 ACM 数据契约](docs/DESIGN.md) · [开发路线与验收标准](docs/ROADMAP.md)
+
+## 工程分工
+
+| 工程 | 职责 |
+| --- | --- |
+| 本仓库 | ACM 数据投影、安装草稿、演练、报告与未来的授权工作流 |
+| [alibaba-openshift](https://github.com/SammZhu/alibaba-openshift) | Ansible 安装、运维、验证和组合版本管理 |
+| [openshift-capi-alicloud](https://github.com/SammZhu/openshift-capi-alicloud) | Worker 生命周期与 ECS 归属保护 |
+| [alibaba-cloud-csi-operator](https://github.com/SammZhu/alibaba-cloud-csi-operator) | CSI 驱动生命周期与存储保护 |
+
+目录取自 [alibaba-openshift 的固定开发提交](https://github.com/SammZhu/alibaba-openshift/tree/a88301c806e1f3fc21fd3d132b3f039624a9ec9a)，含 55 个 Playbook 文件、79 个文档执行键、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。展示组合为 OCP 4.20.50、CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
+
+## 开发与验证
+
+已具备 Python 3.11–3.13、ansible-core 2.18.x 和 Node.js 22 或 24 时，在仓库根目录运行以下命令。无需云账号、相邻仓库或网络。
+
+```sh
+ansible-playbook -i localhost, verify.yml
+```
+
+修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 另用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。

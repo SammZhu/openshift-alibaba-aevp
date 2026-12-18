@@ -1,0 +1,863 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AEVP · 多云工程工作台</title>
+<style>:root{--ink:#162a40;--muted:#51677f;--line:#dce4ec;--blue:#155aca;--soft:#edf4ff;--green:#08755d;--amber:#995411;--red:#b53a35;--bg:#f4f7fa;--white:#fff;--nav:#102539}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit;border:1px solid #ced8e3;border-radius:7px;max-width:100%;background:white;padding:8px 12px;min-width:0}button,select,summary{cursor:pointer}button{font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.4}button:hover:not(:disabled){color:var(--blue);border-color:var(--blue)}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button.primary:hover:not(:disabled){background:#0e489e;color:white}button:disabled{opacity:.52;cursor:default}button.link{color:var(--blue);border:0;background:none;padding:4px}input[type=checkbox]{width:16px;height:16px;accent-color:var(--blue);margin:0;vertical-align:middle;cursor:pointer}button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #619eff;outline-offset:2px}svg{vertical-align:middle;flex-shrink:0}h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:-.5px}h2{font-size:17px}h3{font-size:14px}small,.small,.extra,.quiet{font-size:12px;color:var(--muted);font-weight:400}b,strong{font-weight:600}hr{border:0;border-top:1px solid var(--line);margin:16px 0}.space,.row,.line,.actions,.brand,.scopebar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.space{justify-content:space-between}.grow{flex:1;min-width:0}.topgap{margin-top:16px}.mono,code,pre{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}.shell{display:grid;grid-template-columns:206px minmax(0,1fr);min-height:100vh}aside{background:var(--nav);color:#b5c7dc;padding:20px 13px;display:flex;flex-direction:column;gap:18px}aside button{color:inherit;border:0;background:none;justify-content:flex-start;width:100%;padding:12px;gap:11px;margin-bottom:4px;font-size:14px}aside button:hover:not(:disabled),aside button.on{background:#223f5e;color:white}aside button.on{box-shadow:inset 3px 0 #75baff}.brand{padding:1px 10px 14px;color:#fff;gap:9px;flex-wrap:nowrap}.brand b{font-size:23px;letter-spacing:1px}.brand small{display:block;font-size:10px;color:#b5c7dc;letter-spacing:1px}aside .cap{font-size:11px;color:#98b1c9;margin:12px 12px 8px;letter-spacing:1.5px}.navend{margin-top:auto;border-top:1px solid #37516a;font-size:12px;padding:15px 10px}.navend b{color:white}.count{margin-left:auto;font-size:11px;border-radius:5px;background:#305372;padding:2px 6px}main{min-width:0}header{padding:13px 3%;background:#fff;border-bottom:1px solid var(--line);font-size:13px}header select{padding:5px 8px;font-size:13px}article{max-width:1500px;margin:auto;padding:22px 3% 32px}.title{margin-bottom:16px}.title p{font-size:13px;color:var(--muted);margin-top:3px}.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0;overflow-wrap:anywhere;box-shadow:0 2px 5px #25476a04}.flush{padding:0;overflow:hidden}.linebar{padding:13px 17px}.chip,.flag{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:5px;color:#516477;background:#edf1f6;font-size:12px;white-space:normal}.ok{background:#e4f6ef;color:var(--green)}.hold,.pending{background:#fff1db;color:var(--amber)}.err{background:#ffebe8;color:var(--red)}.info{background:var(--soft);color:var(--blue)}.dot{display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%}.seg{display:flex;flex-wrap:wrap;background:#f0f4f9;border-radius:8px;padding:3px;gap:2px}.seg button{background:none;border:1px solid transparent;padding:6px 11px;color:var(--muted);font-size:13px}.seg button[aria-pressed=true]{background:#fff;border-color:var(--line);color:var(--blue);box-shadow:0 1px 3px #1f334712}
+.board{padding:18px 12px;background:#f7faff radial-gradient(#cedbea .8px,transparent .9px) 0 0/15px 15px;border-block:1px solid var(--line)}.hub{display:flex;align-items:center;gap:10px;background:var(--nav);color:white;padding:10px 18px;margin:auto;width:fit-content;border-radius:10px;box-shadow:0 3px 6px #13263818}.hub svg{color:#87bbff}.hub small{color:#cbd9ea;display:block;font-size:11px}.hub b{font-size:14px}.trunk{height:16px;background:#91a9c2;width:1px;margin:auto}.branches{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr))}.branch{position:relative;padding:17px 7px 0;min-width:0}.branch:before{position:absolute;content:"";height:1px;top:0;left:0;right:0;background:#91a9c2}.branch:first-child:before{left:50%}.branch:last-child:before{right:50%}.branch:after{content:"";position:absolute;top:0;left:50%;height:17px;width:1px;background:#91a9c2}.bucket{border:1px solid color-mix(in srgb,var(--tone) 23%,white);border-radius:11px;padding:11px;background:color-mix(in srgb,var(--tone) 5%,white);display:grid;gap:9px}.bucket .group{color:var(--tone);font-size:13px;font-weight:600;padding:0 2px 2px}.bucket .group span.n{background:white;border-radius:5px;font-size:12px;padding:0 7px}.cluster{border:1px solid #d5e0eb;background:white;border-radius:8px;min-width:0;padding:10px;overflow-wrap:anywhere}.cluster.chosen{border-color:#2d6dcd;box-shadow:0 0 0 1px #2d6dcd}.cluster .link{font-weight:600;padding:0;overflow-wrap:anywhere;text-align:left;font-size:14px;color:var(--ink)}.cluster .row{gap:6px}.cluster .meta{margin-top:7px;font-size:12px;color:var(--muted)}.cluster .chip{font-size:11px;padding:2px 5px}.cluster .hint{border-top:1px solid #edf1f5;margin-top:8px;padding-top:7px;display:flex;gap:6px;align-items:center;font-size:12px}.yes{color:var(--green)}.no{color:var(--muted)}.cluster .hint svg{margin-left:auto}.domain+.domain{margin-top:18px;padding-top:16px;border-top:1px dashed #91a9c2}.note,.scopebar{background:#eef5ff;color:#244977;padding:11px 13px;border-radius:8px;font-size:13px;line-height:1.65}.scopebar{align-items:flex-start;flex-wrap:nowrap;margin:13px 0}.scopebar svg{margin-top:2px}.warn{color:var(--amber);font-size:13px}.warning{background:#fff5e6;color:#8b5016}.formgrid,.fields,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:13px;margin:11px 0 16px}.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(270px,1fr);gap:16px}.fields label,.formgrid label,label.field{display:grid;align-content:start;gap:5px;font-size:13px;min-width:0}.fields select,.formgrid select,.field select{width:100%}.group-label{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:600;margin-top:17px}.wizard{display:grid;grid-template-columns:210px minmax(0,1fr);gap:15px;align-items:start}.stepper{padding:10px}.stepper button{font-size:13px;border:0;display:flex;text-align:left;justify-content:flex-start;gap:10px;width:100%;padding:13px 10px}.stepper button.on{background:#edf4ff;color:var(--blue)}.stepper button small,.flowline .extra,.block{display:block;margin-top:3px}.disc,.ord{flex-shrink:0;display:grid;place-items:center;width:25px;height:25px;border:1px solid var(--line);border-radius:50%;font-size:12px;background:#f5f8fb}.on .disc{background:var(--blue);color:#fff;border-color:var(--blue)}.flowline,.task{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:11px 0;font-size:13px}.flowline .label,.task .label{flex:1;min-width:0}.flag{max-width:35%}.technical,details{margin-top:12px}summary{font-weight:500;color:var(--blue);font-size:13px}pre{background:#142c41;color:#dceaff;border-radius:8px;white-space:pre-wrap;padding:13px;word-break:break-word}.techrow{margin-top:9px}.techrow b{font-size:13px}.item{padding:13px 0;border-bottom:1px solid var(--line)}.item:last-child{border-bottom:0}.check{display:flex;align-items:center;gap:8px;font-size:13px}.endbar{border-top:1px solid var(--line);padding-top:15px;margin-top:15px}.meter{height:7px;background:#e6ecf4;border-radius:5px;margin:12px 0;overflow:hidden}.meter div{height:100%;background:#1d72cb}.metric{display:flex;gap:8px;flex-direction:column}.metric b{font-size:21px}.numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:15px}.numbers .metric+.metric{border-left:1px solid var(--line);padding-left:17px}.listrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) minmax(90px,auto);align-items:center;gap:13px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}.listrow:last-child{border:0}.listrow .chip{justify-self:end}.listrow .mono{color:var(--muted)}.task.running{background:var(--soft)}.date{font-size:12px;color:var(--muted)}dialog{width:min(625px,94vw);padding:22px;color:var(--ink);border:none;border-radius:14px;box-shadow:0 20px 80px #11264840;max-height:90vh;overflow:auto;overflow-wrap:anywhere}dialog::backdrop{background:#10213670}#toast:not(:empty){position:fixed;bottom:20px;right:20px;padding:12px 20px;background:var(--nav);color:white;border-radius:8px;max-width:85%;z-index:50}.error{color:var(--red)}.dim{color:var(--muted)}.tablewrap{overflow-x:auto}.long{overflow-wrap:anywhere;word-break:break-word}.barselect{width:min(290px,100%)}.subtle{font-size:12px}.spacer{margin-top:10px}
+@media(max-width:1120px){.shell{grid-template-columns:166px minmax(0,1fr)}aside{padding:14px 8px}.branch{padding-inline:4px}.bucket{padding:8px}.cluster{padding:9px}.linebar{padding:12px}.split{grid-template-columns:1fr}.wizard{grid-template-columns:170px minmax(0,1fr)}}
+@media(max-width:950px){.shell{display:block}aside{padding:10px;gap:8px;display:block}.navend,.cap,.brand small{display:none}.brand{padding:0 6px 5px}.brand b{font-size:18px}nav{display:flex;gap:3px;flex-wrap:wrap}aside button{width:auto;font-size:12px;padding:8px;gap:5px;margin-bottom:0}.title p{font-size:12px}article{padding:16px 2%}.wizard{grid-template-columns:1fr}.stepper{display:flex;flex-wrap:wrap}.stepper button{width:auto;padding:8px;flex:1 1 130px}.stepper button small{display:none}}
+@media(max-width:740px){.branches{grid-template-columns:1fr;gap:12px}.branch{padding:0}.branch:before,.branch:after,.trunk{display:none}.hub{margin-bottom:10px}.bucket{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}.bucket .group{grid-column:1/-1}.listrow{grid-template-columns:1fr auto}.listrow>:nth-child(2){grid-column:1/-1;grid-row:2}.numbers{grid-template-columns:repeat(2,1fr)}.numbers .metric+.metric{border:0;padding-left:0}.title h1{font-size:21px}.panel:not(.flush){padding:14px}.formgrid,.fields{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}.fields select,select,input,button,summary{min-height:38px}input[type=checkbox]{min-height:auto}aside button{min-height:34px}.cluster button.link{min-height:32px}}
+@media print{body{background:white}aside,header,.actions,button,#toast,dialog,select{display:none!important}.shell{display:block}.panel{box-shadow:none}.listrow,.task{break-inside:avoid}article{padding:0}}
+.taskrow{display:flex;width:100%;text-align:left;justify-content:space-between;border:1px solid transparent;font-size:13px;padding:9px 8px;margin-top:4px;font-weight:400}.taskrow.on{border-color:#c1d8fe;background:var(--soft)}.taskrow .chip{flex-shrink:0}.evidence{align-self:start;position:sticky;top:15px}details li{margin:7px 0}.cluster .link{word-break:break-word}.stepper button{white-space:normal}.navend{line-height:1.9}.formgrid label>.mono,.fields label>.mono{color:var(--muted)}.linebar .fields{margin-bottom:10px}.domain .bucket{min-width:0}.panel .row{max-width:100%}
+@media(max-width:1120px){.evidence{position:static}.split .evidence{grid-row:1}}
+</style></head>
+<body>
+<div id="app"></div>
+<dialog id="dialog" aria-label="详情"></dialog>
+<div id="toast" role="status"></div>
+<script>
+'use strict';
+const catalog={"version":"a88301c806e1f3fc21fd3d132b3f039624a9ec9a","keys":[["cluster_name","base_domain","openshift_version","worker_namespace","worker_warn_before_seconds","worker_renew_before_seconds","region","zone","zone2","zone3","oss_bucket","aliyun_profile","cloud_platform","cloud_cli","oss_cli","oss_cli_argv","cloud_env","apsara_image_id","apsara_oss_endpoint","apsara_sig_storage_registry","csi_disk_class_suffix","csi_nas_class_suffix","csi_storageclass_settle_retries","image_pull_proxy","apsara_pkg_repo_mirror_host","mirror_bootstrap_retries","apsara_pkg_repo_mirror_ip","_oss_pub_endpoint","_oss_int_endpoint","existing_vpc_id","existing_vswitch_id","apsara_peer_operator_vpc_id","apsara_peer_operator_cidr","apsara_peer_ri_spec","oadp_enabled","oadp_channel","oadp_oss_bucket","oadp_region","oadp_oss_internal_endpoint","oadp_backup_prefix","oadp_oss_access_key_id","oadp_oss_access_key_secret","cluster_topology","control_plane_count","control_plane_type","compute_count","compute_type","system_disk_category","system_disk_size","install_disk_size","vpc_cidr","private_subnet_cidr","private_subnet_cidr2","private_subnet_cidr3","public_subnet_cidr","rendezvous_ip","ingress_vip","enable_jump_host","jump_host_type","pull_secret_file","ssh_pub_key_file","ssh_priv_key_file","offline_token_file","output_dir","installation_method","agent_iso_build","apsara_node_nic","insights_enabled","repo_root","teardown_from","keep_image","teardown_confirmed","mirror_enabled","mirror_oss_object","mirror_private_ip","mirror_instance_type_fresh","mirror_instance_type_restore","mirror_instance_type","mirror_data_disk_size","mirror_init_user","mirror_init_password","worker_zone_count","replicas_per_zone","worker_exclude_zones","assisted_api","sso_url","csi_static_credentials","csi_credentials_secret","csi_managed","csi_disk_enabled","csi_nas_enabled"],["cluster_name","base_domain","openshift_version","oadp_enabled","oadp_channel","worker_namespace","worker_warn_before_seconds","worker_renew_before_seconds","region","zone","zone2","zone3","cloud_platform","aliyun_profile","cloud_cli","oss_cli","oss_cli_argv","cloud_env","oss_bucket","apsara_oss_endpoint","_oss_pub_endpoint","_oss_int_endpoint","apsara_image_id","control_plane_type","compute_type","worker_instance_type","mirror_instance_type","system_disk_category","system_disk_size","install_disk_size","control_plane_count","compute_count","cluster_topology","apsara_peer_operator_vpc_id","apsara_peer_operator_cidr","apsara_peer_ri_spec","existing_vpc_id","existing_vswitch_id","vpc_cidr","private_subnet_cidr","private_subnet_cidr2","private_subnet_cidr3","public_subnet_cidr","mirror_private_ip","mirror_data_disk_size","mirror_init_user","mirror_init_password","mirror_oss_object","rendezvous_ip","ingress_vip","jump_host_ip","enable_jump_host","jump_host_type","apsara_node_nic","installation_method","mirror_enabled","agent_iso_build","ccm_enabled","insights_enabled","apsara_pkg_repo_mirror_host","apsara_pkg_repo_mirror_ip","apsara_sig_storage_registry","pull_secret_file","offline_token_file","ssh_pub_key_file","ssh_priv_key_file","output_dir","repo_root","worker_zone_count","replicas_per_zone","worker_exclude_zones","teardown_from","keep_image","teardown_confirmed","assisted_api","sso_url","csi_disk_class_suffix","csi_nas_class_suffix","csi_static_credentials","csi_credentials_secret","csi_managed","csi_disk_enabled","csi_nas_enabled"]],"env":["CLOUD_PLATFORM","AK","SK","REGION","ORG_ID","RG_ID","ENDPOINT_ROS","ENDPOINT_ECS","ENDPOINT_VPC","ENDPOINT_RAM","ENDPOINT_CLOUDDNS","ENDPOINT_SLB","ENDPOINT_NAS","HTTP_PROXY","HTTPS_PROXY"],"books":{"00-preflight":{"imports":[],"tasks":["Check the OLM security floor before proceeding","Verify required CLI tools are installed","Verify required input files exist","Assert each input file is present","Verify offline token can mint an access token (Assisted only)","Verify aliyun-cli profile + ECS read access","Verify aliyun-cli has VPC, SLB, NLB, RAM, ROS, PVTZ access (public cloud)","Verify NLB service-linked role exists (account-level, one-time)","Fail with actionable message if NLB SLR is missing","Compute the (zone, instance_type) combinations needed","Assert every stock-check target has a non-empty instance type","Probe each (zone, instance_type) for stock","Identify out-of-stock combinations","Fail with actionable stockout report","Stock check passed","Resolve AK/SK for the OSS check (cloud_env on apsara, aliyun config on public)","Verify OSS access (…)","Ensure output directory exists","Preflight passed"],"refs":["aliyun_profile","cloud_cli","cloud_env","cloud_platform","compute_count","compute_type","control_plane_type","enable_jump_host","installation_method","jump_host_type","mirror_enabled","mirror_instance_type","mirror_instance_type_fresh","offline_token_file","oss_bucket","oss_cli_argv","output_dir","pull_secret_file","region","ssh_priv_key_file","ssh_pub_key_file","zone","zone2"]},"00a-prepare-operator":{"imports":[],"tasks":["operator: show what will be prepared","operator: point dnf at the proxy","operator: install base packages","operator: ensure ~/.ssh exists","operator: check for the SSH keypair","operator: generate the SSH keypair (ed25519, no passphrase)","operator: configure git for the proxy","operator: clone the companion repos alongside this one","operator: WARN a companion repo could not be cloned","operator: git safe.directory already registered?","operator: trust this checkout and its siblings (git safe.directory)","operator: build apsara-rpc + apsara-oss","operator: go build apsara-rpc","operator: go build apsara-oss (static)","operator: make cloudcli executable","operator: which OpenShift clients are present, and at which version","operator: the clients still to fetch","operator: OpenShift clients","operator: install the missing OpenShift clients","operator: download the OpenShift clients","operator: unpack the clients into /usr/local/bin","operator: ensure the output directory exists","operator: verify the toolchain","operator: toolchain","operator: fail if anything is missing","operator: ready"],"refs":["cloud_cli","cloud_env","cloud_platform","cluster_name","openshift_version","oss_cli","output_dir","pull_secret_file","repo_root","ssh_priv_key_file"]},"01-prepare-iso":{"imports":[],"tasks":["Probe whether state's cluster_id still exists on AI","Clear stale cluster_id + derived AI state when probe returned 404","Probe whether state's infra_env_id still exists on AI (cluster_id was OK)","Clear stale infra_env_id when probe returned 404","Detect stale 'installed' AI cluster (no hardware behind it)","Retire the previous import before resetting stale Assisted state","Reset stale AI cluster — DELETE on AI side","Reset stale AI infra-env — DELETE on AI side","Clear stale cluster_id + infra_env_id + ecs_image_id facts after reset","List existing Assisted clusters","Adopt existing cluster with matching name + domain","Read pull secret","Read SSH public key","Resolve mirror init password (auto-generate if blank)","Persist mirror password to state (Phase 03 reads it from here)","Sanity — required mirror facts present","Sanity — pull_secret parses and has .auths","Sanity — pull_secret has .auths","Augment pull_secret with mirror auth","Build cluster create payload","Create Assisted cluster object","Capture new cluster ID","Assert cluster_id is defined","Look up infra-env for the cluster","Adopt existing infra-env","Build registries.conf for mirror (insecure for discovery ISO)","Slurp clone hook script","Slurp clone hook systemd unit","Slurp relaxed container signature policy","Build ignition file list — base (clone hook + signature policy)","Append registries.conf to ignition files (mirror mode)","Build ignition config override JSON (clone hook + optional mirror)","Build base infra-env body","Build infra-env body (clone hook always; mirror conf when enabled)","Create infra-env if missing","Capture new infra-env ID","Poll for ISO download URL","Stat existing ISO on disk","Read the ISO freshness sidecar (infra_env_id the ISO was built for)","Determine whether the on-disk ISO matches the current infra-env","Delete stale ISO (and its sidecar) when it doesn't match the current infra-env","Re-stat ISO after possible stale-deletion","Retire the recorded import for the stale ISO","Download Discovery ISO","Confirm ISO size sanity-checks (≥ 900 MB for full-iso)","Write the ISO freshness sidecar (current infra_env_id)","Save state","Phase 01 done"],"refs":["assisted_api","base_domain","cloud_env","cluster_name","cluster_topology","control_plane_count","mirror_enabled","mirror_init_password","mirror_init_user","mirror_private_ip","openshift_version","output_dir","pull_secret_file","ssh_pub_key_file"]},"02-import-image":{"imports":[],"tasks":["Assert ISO exists from Phase 01","Resolve AK/SK for OSS commands (cloud_env on apsara, aliyun config on public)","Set OSS credential facts","Check OSS bucket","Create OSS bucket if missing","Check AliyunECSImageImportDefaultRole exists","Create AliyunECSImageImportDefaultRole","Attach AliyunECSImageImportRolePolicy","Wait 30s for RAM role propagation","Verify any existing discovery image","Allocate a discovery ISO transfer key","Upload the discovery ISO for this import","Submit ImportImage when needed","Capture new ECS image ID","Require a valid discovery image ID","Save state","Poll image status until Available (~15-30 min)","Hard-assert image is actually Available (catches all the silent-fail paths)","Delete ISO from OSS (image imported; local copy retained)","Phase 02 done"],"refs":["aliyun_profile","cloud_cli","cloud_env","cloud_platform","cluster_name","mirror_enabled","oss_bucket","oss_cli_argv","region"]},"03-create-mirror-stack":{"imports":[],"tasks":["Skip when mirror not enabled","Resolve mirror init password (auto-generate if blank)","Decide whether to take the snapshot-restore fast-path (state has data snapshot?)","(fast-path) refuse a snapshot taken for a different release","(fast-path) why the snapshot was not used","(fast-path) verify data snapshot still exists in cloud","(fast-path) downgrade to fresh-path when cloud snapshot is missing","Resolve effective mirror_instance_type per mirror_flow","Announce mirror instance type selection","Snapshot-path decision summary","Read SSH public key","Read SSH private key (base64-encoded for cloud-init)","Build mirror-stack Parameters","(apsara) add explicit image-id parameters","Create / adopt mirror-stack","Map mirror-stack outputs to facts","Save mirror-stack facts to state","(apsara) peer mirror VPC to the operator VPC","Phase 03 done"],"refs":["aliyun_profile","apsara_image_id","apsara_peer_operator_vpc_id","apsara_pkg_repo_mirror_host","apsara_pkg_repo_mirror_ip","cloud_cli","cloud_env","cloud_platform","cluster_name","enable_jump_host","existing_vpc_id","existing_vswitch_id","installation_method","jump_host_ip","jump_host_type","mirror_data_disk_size","mirror_enabled","mirror_init_password","mirror_init_user","mirror_instance_type","mirror_instance_type_fresh","mirror_instance_type_restore","mirror_private_ip","openshift_version","private_subnet_cidr","private_subnet_cidr2","private_subnet_cidr3","public_subnet_cidr","region","repo_root","ssh_priv_key_file","ssh_pub_key_file","vpc_cidr","zone","zone2","zone3"]},"03-create-stack-LEGACY":{"imports":[],"tasks":["Read SSH public key","Read SSH private key (for jump host node access)","Check existing stack status (if ID already saved)","Reset ros_stack_id if stack is gone or already deleted","Pre-detach RAM policy from role (unblocks stack deletion)","Pre-delete RAM policy (unblocks stack deletion)","Delete failed stack so we can recreate with same name","Wait for stack deletion to complete","Fail if stack is still stuck in DELETE_FAILED after cleanup","List stacks by name","Adopt existing stack (only if in a viable state)","Find failed stack by name (to clean up before recreating)","Pre-detach RAM policy from role (clean up failed stack found by name)","Pre-delete RAM policy (clean up failed stack found by name)","Delete failed stack found by name","Wait for named failed stack deletion to complete","Fail if named stack is still stuck in DELETE_FAILED after cleanup","Pre-flight — ensure ecs_image_id is set before creating a new stack","Resolve mirror init password (auto-generate if blank)","Build ROS Parameters JSON","Write ROS parameters to temp file","Submit ROS CreateStack (indexed params via Python subprocess — avoids CLI JSON parsing bugs)","Show CreateStack log on failure (bypasses no_log via separate task)","Fail with visible CreateStack error","Read CreateStack StackId file","Capture new stack ID (from plain-text file)","Assert ros_stack_id was captured","Delete CreateStack StackId file (no longer needed)","Delete temp params file (contains private key)","Persist stack ID before waiting (so a kill mid-wait doesn't lose it)","Mark stack already ready (existing stack in CREATE_COMPLETE state)","Mark stack already ready (adopted-by-name CREATE_COMPLETE)","Poll stack until CREATE_COMPLETE (10-15 min)","Use existing stack check as poll result (already CREATE_COMPLETE)","Assert ros_stack_id is set before fetching stack detail","Fetch full stack detail for adopted-by-name CREATE_COMPLETE stack","Update stack_poll with refetched detail (if refetch ran)","Assert stack created successfully","Parse stack outputs","Pick outputs available directly (always present since template v2+)","Query WorkerSecurityGroup physical ID from stack resources (fallback)","Query NodeRamRole physical ID from stack resources (fallback)","Resolve worker_sg and node_ram_role","Pick jump host IP (optional)","Pick master IPs and reverse zone IDs from outputs","Fetch PrivateZone ID by name","Set forward_zone_id fact","Resolve missing reverse_zone_id1 from pvtz list (fallback)","Resolve missing reverse_zone_id2 from pvtz list (fallback)","Add node hostname A records to PrivateZone","Add PTR records for control plane nodes","Warn on PTR record failures (non-fatal — record may already exist)","Save alibaba-ccm-config.yaml","Save install-config.yaml (reference copy)","Save state","Save mirror coordinates to state (mirror-prepare reads them)","Phase 03 done"],"refs":["aliyun_profile","base_domain","cluster_name","compute_count","compute_type","control_plane_count","control_plane_type","enable_jump_host","ingress_vip","install_disk_size","installation_method","jump_host_ip","jump_host_type","keep_image","mirror_data_disk_size","mirror_enabled","mirror_init_password","mirror_init_user","mirror_instance_type","mirror_oss_object","mirror_private_ip","oss_bucket","output_dir","private_subnet_cidr","private_subnet_cidr2","public_subnet_cidr","region","rendezvous_ip","repo_root","ssh_priv_key_file","ssh_pub_key_file","system_disk_category","system_disk_size","vpc_cidr","zone","zone2"]},"04-prepare-mirror":{"imports":[],"tasks":["Skip — mirror_enabled is false (running in non-mirror mode)","Sanity — Phase 03 (mirror-stack) ran with mirror_enabled and saved its outputs","Sanity — AI cluster/infra-env state present (Assisted only)","Ensure local output_dir exists","Wait for mirror ECS bootstrap-ready signal","Fail if mirror ECS not bootstrap-ready","(apsara) ensure apsara-oss is present on the mirror ECS","Check mirror-ready marker (fast; a fresh build has none)","Wait for Quay health when marker present (restore may still be booting)","Mark not-ready when marker absent (fresh build — no wait)","Mirror already ready — skipping heavy work","Record whether this run rebuilt the mirror content (gates 05 re-snapshot)","(diagnostic) Was the marker present even though readiness failed?","Warn — marker present but Quay never became healthy within the wait","Warn when snapshot-restore was attempted but marker missing","Auth sentinel — verify state.yml password actually authenticates against Quay","Fail fast with actionable message on password drift","Ensure 8 GB swap on mirror ECS (prevents OOM during v2 import)","Check if mirror-registry installer already extracted","Download + extract mirror-registry installer","Check if oc-mirror already installed","Download + install oc-mirror","Check if v2 chunks already extracted (skip re-download if so)","Check if image tarball already on disk (correct size)","Get expected tarball size from OSS","Assert tarball OSS object exists (prevents silent skip → extract crash)","Download image tarball from OSS (with retries; aliyun multipart resumes from .temp)","Check if /etc/quay-config/ssl.cert already present","Generate self-signed cert with IP SAN for mirror's static IP","Check if Quay is already HEALTHY (curl /health/instance)","Check for stale Quay containers (only when Quay NOT healthy)","Uninstall stale mirror-registry from previous failed attempt","Check if mirror-registry already running (healthy)","Run mirror-registry install (with IP-SAN cert, blobs on data disk)","Trust mirror's self-signed CA + set up docker auth (both paths)","Extract outer tar wrapper (idempotent — skip if already extracted)","Reclaim tarball BEFORE import (frees ~25 GB)","Download imageset-config.yaml from OSS to mirror ECS","Import image tarball into mirror-registry — oc-mirror v2 (~15-20 min)","Reclaim disk after import (drop tarball + extracted chunks)","Stage CA cert (both paths) + write mirror-ready marker if missing","(P3-FIX.9) Stash Quay systemd units onto vdb for snapshot-restore","Wait for Quay token endpoint to mint push-scope tokens","Download tag-mapping.tsv from OSS (commit-tag → digest aliases)","Ensure Alibaba CCM image is on mirror (pre-pull + push if missing)","Check whether CAPA image is already on mirror","Remove stale local CAPA tar before skopeo (docker-archive can't overwrite)","Pull CAPA image to operator-local docker-archive (skopeo)","Stage CAPA tar onto mirror ECS via OSS (not scp)","Load + tag + push CAPA on mirror ECS","Define in-region CSI images (mirror ECS pulls direct from Aliyun ACR)","Ensure in-region CSI images are on mirror (direct pull on mirror ECS)","Define sig-storage mirror namespace (source repo path on the mirror)","Define sig-storage sidecar list (mirror source repo -> acs alias)","Tag sig-storage sidecars on the mirror from their mirrored digest (offline)","Define CSI image list for pre-pull","Check whether each CSI image is already on mirror","Remove stale local CSI tar before skopeo (docker-archive can't overwrite)","Pull missing CSI images to operator-local docker-archive (skopeo)","Stage missing CSI tars onto mirror ECS via OSS (not scp)","Load + tag + push CSI images on mirror ECS","Clean up operator-local CAPA tar (we don't need to keep ~200 MB)","Fetch mirror CA cert to ansible host","Save mirror CA path to state","Mirror prepare done (ABI — AI install-config PATCH skipped)","End play for ABI before the Assisted-only install-config PATCH","Assert openshift_version is pinned to a specific patch (X.Y.Z form)","Get current AI cluster.openshift_version","Assert AI cluster version matches group_vars (drift detection)","Load mirror CA cert content (for PATCH)","Build install_config_overrides JSON (imageDigestSources + CA)","PATCH AI cluster install-config (imageDigestSources + CA)","PATCH AI infra-env with mirror additional_trust_bundle","GET current infra-env to extract existing ignition_config_override","Build extended ignition_config_override with mirror CA in certs.d","PATCH AI infra-env ignition_config_override (per-registry CA in certs.d)","Mirror prepare done"],"refs":["_oss_int_endpoint","_oss_pub_endpoint","apsara_sig_storage_registry","assisted_api","cloud_env","cloud_platform","cluster_name","installation_method","jump_host_ip","keep_image","mirror_bootstrap_retries","mirror_enabled","mirror_init_password","mirror_init_user","mirror_oss_object","mirror_private_ip","openshift_version","oss_bucket","oss_cli","output_dir","region","ssh_priv_key_file","teardown_confirmed"]},"05-verify-mirror":{"imports":[],"tasks":["Skip — mirror_enabled is false (running in non-mirror mode)","Sanity — required mirror state present","Check mirror-registry /health/instance endpoint","Probe each required repo with Docker v2 bearer-token flow","Show mirror probe summary","Verify all required repos returned HTTP 200","Probe the release repo's tag list for sigstore attachments","Show sigstore attachment counts","Verify the mirror actually carries sigstore signatures","All checks passed","Skip re-snapshot on fast-path restore (mirror unchanged — P3-COST.7)","Snapshot the mirror ECS's data disk (vdb only — P3-FIX.9)","Pre-snapshot strict sanity — vdb carries ALL Quay state (P3-FIX.9)","Pre-snapshot — purge transient files (frees ~28 GB, shrinks snapshot)","Quiesce Quay (systemctl stop, for a Postgres-consistent point)","Look up the mirror ECS's system + data disk IDs","Extract DiskId of vdb (data disk)","Pre-snapshot invariant — /var/lib/quay-storage/mirror-ready exists","Refuse to snapshot mirror without the ready marker","Create snapshot of data disk (vdb — now carries ALL Quay state)","Extract new snapshot ID","Restore Quay (systemctl start + health-poll, regardless of snapshot result)","Post-snapshot handling (wait + verify + save state)","Wait until the data snapshot reaches Progress=100% in OSS (up to 30 min)","Verify snapshot contents (attach to live ECS + mount RO + check filesystem tree)","Initialise verify-disk ID (for cleanup)","CreateDisk from new data snapshot (temp verification disk)","Record verify-disk ID","AttachDisk to live mirror ECS (will appear as /dev/vdc by default)","Wait for attach to complete (DescribeDisks until Status=In_use)","Mount new vdc (whole-disk XFS) and check vdb filesystem tree","Verification failed — delete the just-taken data snapshot (leave no half-done state)","Abort — old snapshot is preserved; re-run 05 to retake","cleanup — umount + DetachDisk + DeleteDisk","Unmount the temp mount on mirror ECS","DetachDisk temp disk","Wait for detach to complete (Status=Available)","DeleteDisk temp disk (retry until truly gone)","Confirm the temp disk really is gone","Report the previous snapshot for independent review","Save snapshot ID to state.yml (P3-FIX.9 — vdb only; retire system id)","Snapshot complete summary"],"refs":["aliyun_profile","cloud_cli","cloud_env","cloud_platform","cluster_name","jump_host_ip","mirror_enabled","mirror_init_password","mirror_init_user","mirror_private_ip","openshift_version","region","ssh_priv_key_file","system_disk_category","zone"]},"06-create-cluster-stack":{"imports":[],"tasks":["Sanity — mirror-stack outputs are in state.yml","Resolve ABI flag + the ImageId to pass this pass","Sanity — ABI multi-AZ requires the mirror's third VSwitch (zone3)","Sanity — ECS image was imported by Phase 02 (Assisted only)","ABI — list system Linux images for the placeholder (2 pages)","ABI — flatten the image list across pages","ABI — select placeholder image (prefer Alibaba Cloud Linux 3 base)","ABI — show chosen placeholder image","ABI — fail if no placeholder image found","Read SSH public key (informational; RHCOS gets keys via ignition)","Resolve effective control-plane / compute counts per cluster_topology","ABI — describe control-plane instance type (cores + NVMe)","ABI — assert control-plane instance type fits the role (cores + non-NVMe)","Build cluster-stack Parameters (ABI phase-1 uses placeholder ImageId)","Resolve ROS template path per cluster_topology","Announce template selection","Create / adopt cluster-stack","Map cluster-stack outputs to facts","ABI — collect master primary-NIC ids from stack outputs (count-aware)","ABI — resolve each primary NIC to its MAC","ABI — set master MAC list (ordered, length = control-plane count)","ABI — back-compat individual MAC facts","ABI — collect worker primary-NIC ids from stack outputs","ABI — resolve each worker primary NIC to its MAC","ABI — set worker MAC list (ordered, parallel to worker_ip1/2)","ABI — persist split-worker MACs + IPs to state","ABI — persist MACs + placeholder image to state (consumed by 06a / 06b)","Save dynamic CCM config to …/alibaba-ccm-config.yaml","Apsara — provision CloudDns PrivateZone (zone + binding + records)","Apsara — open the cluster SG to the operator VPC (peering mode)","Resolve forward-zone ID by name (for Phase 07 PTR/DNS PATCHes)","Set forward_zone_id fact","Add PTR records for control plane nodes (reverse DNS → node hostname)","Warn on PTR record failures (non-fatal — record may already exist)","Save cluster-stack facts to state","Phase 06 (cluster-stack) done"],"refs":["aliyun_profile","apsara_peer_operator_vpc_id","base_domain","cloud_cli","cloud_env","cloud_platform","cluster_name","cluster_topology","compute_count","control_plane_count","control_plane_type","installation_method","output_dir","region","repo_root","ssh_pub_key_file","teardown_confirmed","zone","zone3"]},"06a-build-agent-iso":{"imports":[],"tasks":["Assert installation_method is agent"],"refs":["cloud_env","installation_method"]},"06b-reimage-masters":{"imports":[],"tasks":["Guard — Agent-based only","Sanity — phase-1 stack + agent image present","Read SSH public key (informational; RHCOS gets keys via ignition)","Resolve effective control-plane / compute counts per cluster_topology","Resolve ROS template path per cluster_topology","Build cluster-stack Parameters with the agent ImageId","UpdateStack — reimage masters to the agent image (in-place)","Map refreshed outputs to facts","Persist refreshed endpoint to state","Phase 06b done"],"refs":["cloud_env","cluster_name","cluster_topology","compute_count","control_plane_count","installation_method","repo_root","ssh_pub_key_file"]},"07-install-cluster-agent":{"imports":[],"tasks":["Assert installation_method is agent","Bind the completed installation to the OpenShift cluster ID"],"refs":["installation_method"]},"07-install-cluster":{"imports":[],"tasks":["Ensure rendered manifest dir exists","Render Jinja manifests (01-alibaba-ccm.yaml)","Assert rendered CCM has no template residue and FQDN matches cluster","Get current cluster status","Check host statuses","Determine whether nodes need a reboot (based on host states)","Set needs_reset flag","Cancel installation (AI)","Reset cluster to pre-install state (AI)","List all ECS instances in cluster VPC","Build IP→AI-stage map for affected hosts","Build per-instance reboot plan (RebootForce vs ReplaceSystemDisk)","Show reboot plan","Sanity — ecs_image_id required when any host needs ReplaceSystemDisk","Stop hosts that need ReplaceSystemDisk (force)","Wait for those hosts to reach Stopped (up to 5 min)","ReplaceSystemDisk for hosts past Rebooting stage (vda overwritten by clone)","StartInstance for replaced hosts (Aliyun doesn't auto-start)","Force-reboot for hosts still on discovery ISO (vda intact)","Wait 60 s for nodes to start rebooting before polling","Pre-install flow — install-from-scratch only","Poll for … hosts to discover","Build per-host facts (id, ip, role, hostname, install disk)","Show host plan","Sanity — exactly … masters identified by IP","PATCH hostname for masters","PATCH installation disk to /dev/vdb for every host","PATCH host roles","List existing custom manifests","Slurp each manifest","PATCH existing manifests (update in-place, avoids new physical file)","POST new manifests (first-time upload, not yet known to AI)","Poll cluster until ready-to-install","Inject mirror CA into /etc/containers/certs.d/ on each host","Trigger install","Phase A — poll until cluster reaches finalizing or installed","Get cluster status (Phase A)","Ensure auth dir","Download kubeconfig","Download kubeadmin password","Wait for jump host cloud-init to finish (userdata.done marker)","Copy kubeconfig to jump host (needed for oc-via-jumphost below)","Discover hostIPs of router-default pods (run via jump host, inside VPC)","Resolve current *.apps record ID + new IP target","Fail loudly if router pod discovery returned nothing","Query *.apps PrivateZone record id","Extract *.apps record id","UpdateZoneRecord *.apps → …","Phase B — poll until cluster is fully installed","Get cluster status (Phase B) — OCP clusterversion via jumphost (ground truth)","Get cluster status (Phase B) — AI status fallback (no jumphost)","Get cluster status (Phase B, AI)","Save state","Bind the completed installation to the OpenShift cluster ID","Retire only the verified discovery image after successful installation","Phase 07 done"],"refs":["aliyun_profile","assisted_api","base_domain","cloud_cli","cloud_env","cluster_name","cluster_topology","compute_count","control_plane_count","jump_host_ip","mirror_enabled","mirror_private_ip","output_dir","region","repo_root","ssh_priv_key_file"]},"08-deploy-post-install":{"imports":[],"tasks":["Check the OLM security floor before proceeding","Require DNS-safe suffixes for CSI migration","Check platform pins before standalone deployment","Block conflicting OLM management before any deployment writes","Resolve the deploy host (jump host, or the operator over peering)","Assert the jump host IP is known","Resolve Alibaba AK/SK (cloud_env on apsara, aliyun config on public)","08 — instance ids of the nodes this cluster has","08 — re-assert operator ingress on every node's security group","Add the jump host to the inventory (carry creds as host vars)","Check cluster identity at the point of use","08 — no kubelet-serving CSR may be left pending for a node we have","08 — kubelet serving certs","08 — a pending serving CSR means nobody is renewing that node","08 — is there recorded build state?","08 — read what 08b/08c recorded","08 — read the SSOT image tags","08 — prefer the recorded build over the SSOT base tag","08 — the recorded builds must match the current base versions","Check the selected image pair","08 — on Apsara BOTH components must run their -apsara images","Assert kubeconfig is present on the jump host","Verify cluster reachable","Pin CAPA controller image by digest from the mirror (air-gap)","Extract the cluster pull secret (mirror auth for oc image info)","Resolve the CAPA controller image digest from the mirror","Override capi_provider_img with the digest-pinned reference","Resolve the CSI operator image digest from the mirror","Verify the mirror still serves the recorded Apsara builds","Override csi_operator_img with the digest-pinned reference","Check both selected manager references before applying resources","Ensure capa-system namespace exists (before the creds secret)","08 — Apsara environment for the CAPA controller","Create/update alibaba-creds secret for the CAPA controller (envFrom)","08 — restart the CAPA controller so the new environment is picked up","08 — disable the default OperatorHub catalogs (no catalog is mirrored)","08 — clear catalog pods that never started (they block every drain)","Apply ImageTagMirrorSet for tag-pinned CAPA/CSI mirror images","Apply ImageDigestMirrorSet for the digest-pinned CAPA + CSI images","Render the final capa manifest by digest","Apply CAPA deployment set (CRDs + RBAC + controller + webhooks)","Check for the Prometheus Operator ServiceMonitor CRD","Render CAPA metrics overlay (config/metrics)","Apply CAPA metrics Service + ServiceMonitor","Maintain CCM and CSI credentials independently","Manage CSI unless explicitly retired","Render the final csi_operator manifest by digest","Apply CSI operator","Air-gap — override CSI operand images via RELATED_IMAGE_* env","08 — the CSI operator must be running before its CR means anything","08 — wait for the CSI operator rollout","08 — collect why the CSI operator is not Available","08 — the CSI operator never became Available","Wait for AlibabaCloudCSIDriver CRD Established","Require protection before disabling an existing driver","Apply CSI driver CR and capture its exact generation","Wait for the applied driver even on a first installation","08 — wait for the operator to reconcile the disk StorageClasses","08 — read back the disk StorageClasses against the CR","Check the declared classes without destructive recreation","08 — does this deployment have the NAS access group?","08 — is a group of that exact name already there?","08 — create the NAS access group when it is missing","08 — remember that WE created this access group","08 — read the rules of the group we would be adopting","08 — an adopted group must actually admit this cluster","08 — adopting a pre-existing access group","08 — remember that WE created this access group","08 — allow the cluster VPC to mount (access rule)","08 — read the live NAS StorageClass parameters","08 — does it match what this run would apply?","08 — a stale NAS StorageClass cannot be updated in place","Apply NAS StorageClass (filesystem-mode, dynamic provisioning)","Verify OADP again on the actual writer before sending credentials","08 — pin ingress to the load balancer's backend nodes","08 — find the install-time workers","08 — the backend nodes must exist before anything is pinned to them","08 — label the backend nodes","08 — pin the default IngressController to them","08 — wait for the routers to move","08 — read back where the routers are running","08 — every router must be on a backend node","08 — ingress pinned","Phase 08 done"],"refs":["aliyun_profile","apsara_peer_operator_vpc_id","cloud_cli","cloud_env","cloud_platform","cluster_name","csi_disk_class_suffix","csi_disk_enabled","csi_managed","csi_nas_class_suffix","csi_nas_enabled","csi_storageclass_settle_retries","mirror_enabled","mirror_private_ip","oadp_enabled","oadp_oss_access_key_id","oadp_oss_bucket","region","ssh_priv_key_file","vpc_cidr"]},"08a-capi-core":{"imports":[],"tasks":["Check the OLM security floor before post-install","Resolve the deploy host (jump host, or the operator over peering)","Assert the mirror is known","08a — using a pre-staged CAPI core archive (no cross-border pull)","08a — the pre-staged archive must actually be there","Remove any stale CAPI core tar (docker-archive can't be re-written)","08a — candidate sources for the CAPI core image (first reachable wins)","08a — probe each source for reachability","08a — pick the first reachable source","08a — no source for the CAPI core image is reachable","08a — image source used","08a — pull the CAPI core image into a docker-archive","Stage the CAPI core tar onto the mirror ECS via OSS (not scp)","Load + tag + push the CAPI core image on the mirror ECS","Add the jump host to the inventory (carry the mirror IP)","Check cluster identity at the point of use","Extract the cluster pull secret (mirror auth for oc image info)","Apply IDMS for the CAPI core image","Resolve the CAPI core image digest from the mirror","Render cluster-api-core.yaml with the digest-pinned image","Apply CAPI core (CRDs + controller + service-ca webhooks)","08a — collect cluster-api core CRD names from the rendered manifest","08a — preserve other components and back up CAPI override ownership","Wait for capi-controller-manager rollout"],"refs":["cluster_name","image_pull_proxy","jump_host_ip","mirror_private_ip","ssh_priv_key_file"]},"08b-build-capa-image":{"imports":[],"tasks":["08b — build and push","08b — next steps"],"refs":[]},"08c-build-csi-operator-image":{"imports":[],"tasks":["08c — build and push","08c — next steps"],"refs":[]},"08d-build-ccm-image":{"imports":[],"tasks":["08d — build and push","08d — next steps"],"refs":[]},"08e-deploy-ccm":{"imports":[],"tasks":["08e — resolve Alibaba AK/SK","08e — add the deploy host to the inventory","08e — the deploy host must be in the inventory","Check cluster identity at the point of use","08e — running on the deploy host","08e — kubeconfig must be present","08e — the SLB endpoint must be configured","08e — is there recorded build state?","08e — read what 08d recorded","08e — read the SSOT image tags","08e — prefer the recorded build over the SSOT base tag","08e — the recorded build must match the current base version","Verify CCM before applying the manifest","08e — the image tag must be one built for this platform","08e — back up the Node objects","08e — record the Nodes as they are now (compared after scale-up)","08e — render the CCM manifest","08e — the render must have no template residue","08e — force replicas to 0 for the first apply","08e — apply the manifest","08e — cloud.conf ConfigMap","08e — ImageTagMirrorSet for the CCM image","08e — ImageDigestMirrorSet for the CCM image","08e — credentials Secret","08e — read the env back off the Deployment","08e — what landed","08e — stopped at replicas=0","08e — scale to 1","08e — wait for it to become Available","08e — re-read the Nodes","08e — no Node may have disappeared","08e — running"],"refs":["ccm_enabled","cloud_env","cloud_platform","mirror_private_ip","ssh_priv_key_file"]},"09-capa-smoke":{"imports":[],"tasks":["Resolve the deploy host (jump host, or the operator over peering)","Check target before replacing the controller","Assert prerequisites in state","Discover a security group in the cluster VPC","Discover latest Rocky x64 public image","Compute smoke inputs","The smoke test needs some public image to boot","09 — on Apsara the smoke image must be one built for this platform","Add the jump host (carry smoke inputs as host vars)","Check cluster identity at the point of use","Verify the actual smoke kubeconfig","Show smoke parameters","Split capa_smoke_image into repo + tag","Read the image mirror sets (IDMS + ITMS)","Collect all spec blocks","Resolve the mirror for the controller image repo (IDMS or ITMS)","Assert a mirror exists for the controller image repo","Extract the cluster pull secret (mirror auth for oc image info)","Resolve the image digest from the mirror","Compose the digest-pinned controller image (IDMS-resolved)","Show the resolved digest reference","Set CAPA controller image to the version under test (by digest)","Wait for controller rollout","Check whether CAPI core Cluster CRD exists","Require CAPI core CRDs (installed offline by 08a-capi-core)","Exercise the two cases in separate, newly created namespaces","Phase 09 smoke summary"],"refs":["aliyun_profile","cloud_cli","cloud_env","cloud_platform","region","ssh_priv_key_file","zone"]},"10-prepare-worker-bootimage":{"imports":[],"tasks":["Resolve the deploy host (jump host, or the operator over peering)","Assert prerequisites in state","Assert a qcow was supplied for the re-stamp-only bake","Probe existing worker boot image","Verify the worker import before using an existing image","Decide whether the image is already usable","Report reuse","Build the image","Add the jump host for oc delegation","Read RHCOS openstack qcow2 URL from coreos-bootimages","Ensure work dir","Resolve AK/SK for OSS (cloud_env on apsara, aliyun config on public)","Resolve the raw-qcow OSS object key","Resolve the RHCOS version this cluster boots","Check whether the raw qcow is already staged in OSS","Decide whether the raw qcow is in OSS","Pull the raw qcow from OSS (air-gap; resumable)","Download the raw qcow from the public mirror (resumable) when not in OSS","Seed the raw qcow into OSS for future air-gapped runs","Prune stale RHCOS raw-qcow versions in OSS (keep only current)","Show pruned stale qcows (if any)","Decompress qcow2 (idempotent)","Detect passwordless sudo","Decide whether to escalate","Install libguestfs tooling (only when we can escalate)","10 — probe whether the libguestfs appliance boots under KVM","10 — pick the appliance backend","10 — which backend, and why","Re-stamp platform id to aliyun","Re-stamp-only bake — stop before upload/import","Baseline for the diff guard — newest entry of the same RHCOS generation","Render that baseline","Offline format gate before upload","What the gate compared against","Allocate a worker qcow2 transfer key","Upload qcow2 to OSS","Ensure AliyunECSImageImportDefaultRole exists","10 — skip the ECS import service role (Apsara forbids RAM role creation)","Create AliyunECSImageImportDefaultRole when missing","Submit ImportImage","Capture worker boot image id","Require a valid worker image ID","Save worker_boot_image_id to state","Wait until the image is Available","Delete the OSS transit object (image materialized; zero standing storage)","Is there a provenance entry for the RHCOS this cluster boots?","Supply-chain coverage for this boot image","Checksum the raw qcow (provenance trust anchor)","Write a provenance entry for the image this cluster boots","A provenance entry was written and is not committed","Done"],"refs":["aliyun_profile","cloud_cli","cloud_env","cloud_platform","cluster_name","openshift_version","oss_bucket","oss_cli","oss_cli_argv","region","ssh_priv_key_file"]},"11-capa-routeb-join":{"imports":[],"tasks":["Stop before credentials, cloud operations or cluster changes"],"refs":[]},"12-capa-machinedeployment":{"imports":[],"tasks":["Check the OLM security floor before proceeding","Verify the component repositories before consuming CRDs","Resolve the deploy host (jump host, or the operator over peering)","Assert prerequisites in state","Verify the worker boundary and stage isolated credentials before networking","Discover a security group in the cluster VPC","Describe zones in the region","Pick the worker zones (mirror zone + others, up to desired_zone_count)","Query zones that offer the worker instance type","Did the API actually tell us anything about zones?","Zones that offer the worker instance type at all","Zones that have stock of it right now (a snapshot, not a verdict)","Say what the stock snapshot showed (information, not a gate)","When the configured type has no stock, say which types do","Show the in-stock candidates","No stock data — fall back to the mirror zone rather than claim there is none","Say so when the stock probe returned nothing","Order supported zones — mirror first, then whatever has stock","Assert at least one usable worker zone was found","Describe existing vSwitches in the VPC","Map existing zone -> vSwitch and used /24 octets","Build zone->vsw map + VPC cidr base","Derive the VPC /16 base (first two octets) from an existing vSwitch CIDR","Init the /24 allocator (octets claimed for new vSwitches this run)","Resolve the NAT gateway SNAT table + EIP (egress for new vSwitches)","Extract NAT SNAT table id + EIP (empty disables the SNAT step, best-effort)","Ensure a vSwitch per target zone","Re-describe vSwitches after ensuring","Final zone -> vSwitch map","Compose worker_zones","Show resolved worker zones","Add the jump host (carry multi-AZ inputs)","Check cluster identity at the point of use","Reject namespace overrides at the writer","Verify the actual deployment kubeconfig before writes","Show multi-AZ parameters","Verify the CAPA controller is deployed and Ready","Render provider CRDs from config/crd/bases SSOT (operator host)","Ensure CRDs are current (from the provider repo config/crd/bases SSOT)","Install CAPI core CRDs when missing","Discover the cluster Kubernetes version (control-plane contract)","Extract server Kubernetes version","Render the multi-AZ MachineDeployment chain","Retire only recorded pools in removed availability zones","Apply + validate the multi-AZ worker pools","Apply the multi-AZ chain","Patch AlibabaCloudCluster OwnerRef -> Cluster","Wait for CAPI Cluster.status.failureDomains to be populated (spread prerequisite)","Wait for all worker MachineDeployments to reach desired replicas","Assert workers spread across distinct zones (HA)","Verify the baseline before exercising scale-up","Scale only the verified pool up by one","Wait for the scaled pool to converge","Verify the expanded pool before exercising scale-down","Scale only the verified pool back to baseline","Wait for pool 'a' to settle back to baseline (extra ECS terminated)","B2 PASS","Capture worker-pool verification report (read-only)","Worker-pool verification report (#62 /","Bind the converged pools and ECS IDs to the installation"],"refs":["aliyun_profile","cloud_cli","cloud_env","compute_type","region","replicas_per_zone","ssh_priv_key_file","worker_exclude_zones","worker_instance_type","worker_zone_count","zone"]},"13-csi-smoke":{"imports":[],"tasks":["Resolve the deploy host (jump host, or the operator over peering)","Assert the jump host IP is known","Add the jump host to the inventory","Check cluster identity at the point of use","Run isolated CSI acceptance","13 — cluster pull secret for resolving the test image","Resolve a node-pullable test image from the release payload","13 — first image that resolved","Use the release image when it resolved","13 — test image","13 — no usable test image could be determined","Allocate a unique smoke namespace","[disk-fs] create PVC + writer Pod","[disk-fs] wait Pod Ready (binds the WaitForFirstConsumer PVC)","[disk-fs] read the file back","[kubelet] can the node running the smoke pods serve exec?","[kubelet] record whether exec is even possible","[kubelet] a broken kubelet is not a storage result","[disk-fs] record result","[disk-block] create Block PVC + Pod","[disk-block] wait Pod Ready (raw block device attached)","[disk-block] record result","[snapshot] create VolumeSnapshot of disk-fs","[snapshot] wait readyToUse=true","[snapshot] restore PVC from snapshot + reader Pod","[snapshot] wait restore reader Ready","[snapshot] verify the pre-snapshot file survived","[snapshot] record result","[nas-rwx] create RWX PVC + writer + reader Pods","[nas-rwx] wait both Pods Ready","[nas-rwx] reader reads what the writer wrote (shared volume)","[nas-rwx] record result","CSI live smoke report","[nas-rwx] note when NAS soft-check failed","Fail the play only if a REQUIRED storage test failed (NAS is soft)","Clean up only a successful non-retained run"],"refs":["csi_disk_class_suffix","csi_nas_class_suffix","csi_nas_enabled","mirror_private_ip","ssh_priv_key_file","zone"]},"14-ccm-smoke":{"imports":[],"tasks":["14 — the SLB endpoint must be configured","14 — load balancers in the cloud BEFORE","14 — the BEFORE listing must be usable","14 — remember them","14 — add the deploy host to the inventory","14 — the deploy host must be in the inventory","14 — starting from","Check cluster identity at the point of use","Allocate a unique smoke namespace","14 — create a LoadBalancer Service","14 — wait for the CCM to assign an EXTERNAL-IP","14 — why it did not get one","14 — result","Clean up a successful Service test and wait for CCM finalization","14 — carry the result back","14 — load balancers in the cloud AFTER","14 — the AFTER listing must be usable","14 — what is there now","14 — flag new load balancers for investigation","14 — report","Flag unexpected load balancers without assuming ownership","14 — fail if the Service never got an address"],"refs":["aliyun_profile","cloud_cli","cloud_env","cloud_platform","region","ssh_priv_key_file"]},"15-ccm-dataplane":{"imports":[],"tasks":["15 — load balancers in the cloud BEFORE","15 — the BEFORE listing must be usable","15 — add the deploy host to the inventory","15 — the deploy host must be in the inventory","Check cluster identity at the point of use","15 — cluster pull secret for resolving the test image","15 — resolve a node-pullable image from the release payload","15 — first image that resolved","15 — an image is required","15 — image to use","Allocate a unique smoke namespace","15 — create backend and LoadBalancer Service","Wait for the isolated client","15 — wait for the backend to be Ready","15 — the backend must be running before the path can mean anything","15 — wait for the CCM to assign an EXTERNAL-IP","15 — an address is required before testing the path","15 — fetch through the load balancer","15 — result","15 — what came back","Clean up a successful data path test unless retained","15 — carry the result back","15 — load balancers in the cloud AFTER","15 — compare","15 — new load balancers","15 — deliberately left in place for the teardown test","15 — nothing may be left behind","15 — data path"],"refs":["aliyun_profile","cloud_cli","cloud_env","region","ssh_priv_key_file"]},"99-teardown-LEGACY":{"imports":[],"tasks":["Show teardown scope","Confirm teardown (skip with -e teardown_confirmed=true)","App-layer cleanup via jump host","Delete LoadBalancer Services + PVCs on the cluster","Wait 180 s for CCM / CSI to release Aliyun resources","Delete Assisted cluster record","Delete Assisted infra-env record","Note — AI records preserved (keep_image=true)","Delete ECS custom image","Delete local ISO file (forces fresh download on next Phase 01 run)","Note — ECS image preserved (keep_image=true)","List stacks by name (fallback when state.yml has no ros_stack_id)","Adopt stack ID by name (any non-DELETE_COMPLETE state)","Note — adopted stack ID from ListStacks","Pre-detach RAM policy from role (unblocks stack deletion)","Pre-delete RAM policy (unblocks stack deletion)","Pre-detach mirror RAM policy from role (unblocks stack deletion)","Pre-delete mirror RAM policy (unblocks stack deletion)","Delete ROS stack","Wait for ROS stack deletion (DELETE_COMPLETE or 404)","Warn if stack stuck in DELETE_FAILED","Record stack deletion outcome","Abort state clear — stack not confirmed deleted","Scan for orphan resources tagged with cluster name","Show orphan summary","Remove state.yml (full teardown — all resources deleted)","Clear stack IDs from state (stack rebuilt, AI records + image reused)","Clear deleted-resource IDs from state (partial teardown, stack preserved)","Teardown done"],"refs":["aliyun_profile","assisted_api","cluster_name","jump_host_ip","keep_image","mirror_init_password","mirror_init_user","mirror_private_ip","region","ssh_priv_key_file","teardown_confirmed","teardown_from"]},"99-teardown":{"imports":[],"tasks":["Validate teardown_target","Reject preserves_ai + delete_snapshots both set to true","Plan and validate the scope before any writes","Stop after the read-only plan","Show scope + confirm","Save the confirmed resource selection for comparison","Verify the same stacks, cloud objects and cluster after confirmation","Require the confirmed inventory to remain unchanged","Reclaim confirmed Kubernetes resources through their controllers","Drain verified CAPI pools or explicitly recover registered ECS","Delete cluster-stack","Record the exact cluster deletion before submitting it","DeleteStack — cluster","Poll cluster-stack until gone","Retire the imported worker image after stack deletion","Clear cluster_* fields in state","Delete Assisted cluster + infra-env + ECS image","AI — delete cluster","AI — delete infra-env","Retire only the planned discovery or agent import","Delete mirror-stack","Revalidate and remove recorded Phase 12 dependencies","(apsara) unpeer mirror VPC from the operator VPC","Record the exact mirror deletion before submitting it","DeleteStack — mirror","Poll mirror-stack until gone","Revalidate the exact Phase 05 snapshot before removal","Clear mirror_* + AI fields in state","Audit only the original infrastructure UID after stack removal","Confirm that the recorded workers are gone","Report manual review items separately from verified stack deletion","Teardown done"],"refs":["aliyun_profile","assisted_api","cloud_cli","cloud_env","cloud_platform","cluster_name","installation_method","jump_host_ip","mirror_init_password","mirror_private_ip","region","teardown_confirmed"]},"capi-restore-cvo-overrides":{"imports":[],"tasks":["Load installation state","Resolve deployment connectivity","Register the deploy host","Check cluster identity at the point of use","Restore CAPI-owned override entries"],"refs":["ssh_priv_key_file"]},"csi-lifecycle":{"imports":[],"tasks":["Load installation state","Resolve deployment connectivity","Register the deploy host","Check cluster identity at the point of use","Change CSI lifecycle"],"refs":["ssh_priv_key_file"]},"mirror-build":{"imports":[],"tasks":["Check the OLM security floor before proceeding","Sanity — build inputs present","Sanity — pull secret + offline token readable","Preflight — probe required build tools","Preflight — all build tools present","Preflight — apsara OSS client binary is present + executable","Preflight — free disk at the build dir (needs ~60 GB)","Preflight — enough disk for the build","Slow-link oc-mirror defaults (apsara only)","Assemble build-mirror-tarball.sh environment (per platform)","Build log path","Is a matching tarball already on OSS?","Decide whether to build","Say which way this went, and why","Announce (the build takes ~1-2 h)","Run build-mirror-tarball.sh (build + upload to OSS)","Done"],"refs":["aliyun_profile","apsara_oss_endpoint","apsara_sig_storage_registry","cloud_env","cloud_platform","cluster_name","offline_token_file","openshift_version","oss_bucket","oss_cli","pull_secret_file","region","repo_root"]},"mirror-rebuild":{"imports":[],"tasks":["Sanity — required mirror state present","Confirm mirror ECS is reachable","Re-download tarball from OSS (overwrite existing)","Re-import tarball into mirror-registry","Show mirror rebuild summary"],"refs":["_oss_int_endpoint","cluster_name","jump_host_ip","mirror_enabled","mirror_init_password","mirror_init_user","mirror_oss_object","mirror_private_ip","oss_bucket","oss_cli","region","ssh_priv_key_file"]},"platform-acceptance":{"imports":[],"tasks":["Check source pins and identify the installer","Read installed identity and build receipts","Require a specific platform and explicit cleanup confirmation for promotion","Select the last reviewed report or a new candidate","Restrict the report to an operator-local run ID","Read the original bytes and the approved summary if present","Recompute the redacted summary from the original evidence","Refuse incomplete, stale or simulated inspection evidence","Save the redacted summary after manual cleanup review","Remember the private evidence locator separately","Display only current reviewed evidence or pending"],"refs":["cloud_platform"]},"platform-compatibility":{"imports":[],"tasks":["Check clean companion commits","Render the CAPA manager through the Phase 08 task","Save the final CAPA render","Render the CSI manager through the Phase 08 task","Check installer templates against the served APIs and bound role permissions","Report the validated combination"],"refs":["base_domain","cloud_env","cloud_platform","cluster_name","csi_credentials_secret","csi_disk_enabled","csi_nas_enabled","csi_static_credentials","mirror_private_ip","region","system_disk_category","zone"]},"platform-diagnostics":{"imports":[],"tasks":["Inspect the platform","Allocate a private local report","Save only health flags, counts and a timestamp","Identify the new report"],"refs":[]},"platform-health":{"imports":[],"tasks":["Inspect the platform","Require current rollouts and an enabled CSI driver"],"refs":[]},"platform-managed":{"imports":[],"tasks":["Validate the reviewed inventory and private persistent storage","Pin the cluster directory and the approved registration","Require private storage without symlinks","Refuse insecure directories and implicit enrollment","Prepare the persistent cluster directory during handoff only","Serialize transfer with the original installation","Run only the authorized operation under the cluster lock"],"refs":["cloud_platform","cluster_name","region","worker_namespace"]},"platform-oadp":{"imports":[],"tasks":["Verify the registered installation and security baseline","Require explicit preparation on the confirmed installation","Verify the installation without mutation","Create only missing OADP resources","Verify the dedicated group and subscription before any creation","Inspect the dedicated namespace","Refuse inactive or terminating namespaces","Load the reviewed namespace, group and manual subscription","Check the template before submitting it","Create the subscription without updating existing objects or approving plans","Hand the plan to the platform administrator"],"refs":["oadp_channel","oadp_enabled","openshift_version"]},"platform-ownership":{"imports":[],"tasks":["Require an independently verified OpenShift ID","Record validated identities on the operator only"],"refs":["cloud_env","worker_namespace"]},"platform-regression":{"imports":[],"tasks":["Verify both source checkouts","Freeze evaluated image references for the deployment host","Read the installation state for routing and build checks","Require explicit routing and the configured cloud","Use the installed kubeconfig without copying credentials","Generate separate resource names and an evidence file per invocation","Keep a separate report ID for every attempt","Show the recovery identifier before any mutation","Collect evidence even when a check fails","Check cluster and controller identities","Resume a specified interrupted boundary without starting new probes","Exercise the worker and cloud identity","Exercise snapshots and blocked retirement","Mark the requested scope successful after cleanup","Remember the failed stage without dumping command output","Save a restricted evidence file on the operator","Distinguish read-only inspection from a live acceptance result"],"refs":["cloud_env","cloud_platform","csi_disk_class_suffix","jump_host_ip","mirror_private_ip","region","ssh_priv_key_file","worker_namespace"]},"platform-resource-audit":{"imports":[],"tasks":["Load registered state","Match the live cluster to the installed identity","Recheck Phase 12 owner references","Require the recorded pool and worker UIDs","Verify workers by instance ID and UID tags","Read persistent volumes and bound snapshot contents","Collect Alibaba disk and snapshot handles","Require unique unambiguous regional handles","Read each disk or snapshot by exact ID","Report verified handle counts without disclosing identifiers"],"refs":["aliyun_profile","cloud_cli","cloud_env","region"]},"platform-security-audit":{"imports":[],"tasks":["Verify identity and collect security evidence"],"refs":[]},"platform-sync":{"imports":[],"tasks":["Fetch clean companion revisions without discarding local changes","Check the resulting combination"],"refs":["cloud_platform"]},"platform-teardown-plan":{"imports":[],"tasks":["Load installation state","Run only the ownership plan"],"refs":["cloud_env"]},"platform-versions":{"imports":[],"tasks":["Verify source pins"],"refs":[]},"platform-worker-client":{"imports":[],"tasks":["Serialize local Worker operations against scheduler handoff"],"refs":[]},"platform-worker-timer":{"imports":[],"tasks":["Select this installation only","Check immutable command arguments and preview the exact units","Reject command interpolation or unconfirmed identities","Show paths and non-secret IDs for independent review","Refuse to enable a second scheduler","Stop scheduling and wait for any active invocation","Disable future activations","Wait for any in-flight update to finish","Confirm which timer was disabled"],"refs":[]},"propose-component":{"imports":[],"tasks":["Require a stable release and a full commit","Load the previous pair","Collect all required linux amd64 push receipts","Reject missing receipts or digest changes for an existing tag","Reject downgrades and retagging","Record the candidate image and both source pins","Update push receipts and invalidate prior acceptance for new versions","Align the standalone mirror fallback","Match the optional CatalogSource to the reviewed CSI receipt","Check both defaults"],"refs":[]},"recover-image":{"imports":[],"tasks":["Require an explicitly confirmed manifest","Read the existing mirror","Load the reviewed pins","Read the private push journal","Match push journal against current pins, mirror and previous state","Inspect the current tag using the operator's registry login","Require unchanged tag and target architecture","Save only the revalidated component","Retire the recovered journal"],"refs":["cloud_platform","cluster_name","mirror_private_ip","region"]},"render-ccm":{"imports":[],"tasks":["Require an explicit destination and a connected public cluster","Render the reviewed CCM manifest"],"refs":["base_domain","cloud_platform","cluster_name","mirror_private_ip"]},"site-agent":{"imports":["00-preflight","03-create-mirror-stack","04-prepare-mirror","05-verify-mirror","06-create-cluster-stack","06a-build-agent-iso","06b-reimage-masters","07-install-cluster-agent"],"tasks":[],"refs":[]},"site-apsara":{"imports":["00a-prepare-operator","00-preflight","mirror-build","03-create-mirror-stack","04-prepare-mirror","05-verify-mirror","08b-build-capa-image","08c-build-csi-operator-image","08d-build-ccm-image","06-create-cluster-stack","06a-build-agent-iso","06b-reimage-masters","07-install-cluster-agent","08a-capi-core","08-deploy-post-install","10-prepare-worker-bootimage","12-capa-machinedeployment","13-csi-smoke","14-ccm-smoke","15-ccm-dataplane"],"tasks":["Check the OLM security floor before proceeding","site-apsara — apsara_from / apsara_to 必须是已知阶段名","site-apsara — 阶段选择必须是列表(不能退化成字符串)","site-apsara — apsara_skip 里的名字必须是已知阶段名","site-apsara — 这是专有云入口:cloud_platform 必须是 apsara","site-apsara — 专有云只支持 Agent-based 安装","site-apsara — 专有云必填项","site-apsara — 开了 CCM 就必须有 SLB 端点","site-apsara — openshift_version 必须钉到补丁版本(X.Y.Z)","site-apsara — 读取已烤过的版本菜单","site-apsara — openshift_version 的 minor 必须在菜单上","site-apsara — 明示装菜单外的版本","site-apsara — 本次将要执行的阶段"],"refs":["apsara_image_id","apsara_oss_endpoint","base_domain","ccm_enabled","cloud_cli","cloud_env","cloud_platform","cluster_name","cluster_topology","control_plane_type","csi_disk_enabled","csi_managed","installation_method","mirror_instance_type","openshift_version","oss_bucket","region","system_disk_category","zone"]},"site-post":{"imports":["platform-versions","08a-capi-core","08-deploy-post-install","10-prepare-worker-bootimage","12-capa-machinedeployment"],"tasks":[],"refs":[]},"site":{"imports":["00-preflight","01-prepare-iso","02-import-image","03-create-mirror-stack","04-prepare-mirror","05-verify-mirror","06-create-cluster-stack","07-install-cluster"],"tasks":[],"refs":[]},"tools-list-instance-types":{"imports":[],"tasks":["Zones to query","Announce","Query sellable types + their sizes","Result"],"refs":["aliyun_profile","cloud_cli","cloud_env","region","zone","zone2","zone3"]}},"flags":{"acceptance_cleanup_verified":["docs/PLATFORM-REGRESSION.md"],"acceptance_run":["docs/PLATFORM-REGRESSION.md"],"allow_offmenu_version":["ansible/playbooks/site-apsara.yml"],"apsara_from":["ansible/playbooks/site-apsara.yml","docs/PLATFORM-SECURITY.md","docs/apsara/DEPLOY.md","docs/apsara/QUICKSTART.md"],"apsara_skip":["ansible/playbooks/site-apsara.yml","docs/apsara/QUICKSTART.md"],"apsara_to":["ansible/playbooks/site-apsara.yml","docs/apsara/DEPLOY.md","docs/apsara/QUICKSTART.md"],"autoscale_cpu":["docs/CAPA-AUTOSCALER.md"],"autoscale_enabled":["docs/CAPA-AUTOSCALER.md"],"autoscale_max":["docs/CAPA-AUTOSCALER.md"],"autoscale_memory":["docs/CAPA-AUTOSCALER.md"],"autoscale_min":["docs/CAPA-AUTOSCALER.md"],"base_domain":["README.md"],"bootimage_become":["ansible/playbooks/10-prepare-worker-bootimage.yml"],"bootimage_force_tcg":["docs/apsara/QUICKSTART.md"],"bundle_digest":["docs/PLATFORM-VERSIONS.md"],"capa_smoke_image":["ansible/playbooks/09-capa-smoke.yml","docs/CAPA-SMOKE.md"],"capi_override_restore_compatible":["docs/CAPI-UPGRADES.md"],"catalog_digest":["docs/PLATFORM-VERSIONS.md"],"ccm_dataplane_image":["ansible/playbooks/15-ccm-dataplane.yml"],"ccm_enabled":["docs/apsara/DEPLOY.md","docs/apsara/QUICKSTART.md"],"ccm_keep":["ansible/playbooks/15-ccm-dataplane.yml","docs/POST-INSTALL.md"],"ccm_output":["README.md"],"ccm_scale_up":["ansible/playbooks/08d-build-ccm-image.yml","ansible/playbooks/08e-deploy-ccm.yml","docs/apsara/DEPLOY.md"],"cloud_platform":["docs/PLATFORM-OPERATIONS.md","docs/apsara/DEPLOY.md","docs/apsara/OPERATOR-HOST.md","docs/apsara/QUICKSTART.md"],"cluster_includes_ai":["ansible/playbooks/04-prepare-mirror.yml","docs/TEARDOWN.md"],"cluster_name":["README.md"],"compatibility_cli":["docs/PLATFORM-OPERATIONS.md"],"component":["docs/PLATFORM-VERSIONS.md"],"csi_action":["docs/PLATFORM-VERSIONS.md"],"csi_confirm_uid":["docs/PLATFORM-VERSIONS.md"],"csi_smoke_image":["ansible/playbooks/13-csi-smoke.yml"],"csi_smoke_keep_ns":["docs/POST-INSTALL.md"],"csi_smoke_nas":["ansible/playbooks/13-csi-smoke.yml","docs/csi-driver-design.md"],"delete_mirror_snapshots":["ansible/playbooks/03-create-mirror-stack.yml","ansible/playbooks/04-prepare-mirror.yml","docs/SNAPSHOT.md","docs/TEARDOWN.md"],"keep_image":["ansible/playbooks/04-prepare-mirror.yml","ansible/playbooks/99-teardown-LEGACY.yml"],"managed_action":["docs/ACM-OFFLINE.md"],"managed_scheduler_drained":["docs/ACM-OFFLINE.md"],"min_cores":["ansible/playbooks/tools-list-instance-types.yml"],"mirror_build_force":["ansible/playbooks/mirror-build.yml","docs/MIRROR.md"],"mirror_redownload":["ansible/playbooks/mirror-rebuild.yml"],"mirror_restore_from_snapshot":["ansible/playbooks/03-create-mirror-stack.yml","docs/SNAPSHOT.md"],"mirror_snapshot_enabled":["ansible/playbooks/05-verify-mirror.yml","docs/SNAPSHOT.md"],"oadp_action":["docs/PLATFORM-SECURITY.md"],"oadp_confirm_cluster":["docs/PLATFORM-SECURITY.md"],"operator_hosts":["ansible/playbooks/00a-prepare-operator.yml","docs/apsara/DEPLOY.md"],"operator_oc_only":["ansible/playbooks/00a-prepare-operator.yml","docs/apsara/OPERATOR-HOST.md"],"operator_proxy":["docs/apsara/DEPLOY.md","docs/apsara/OPERATOR-HOST.md","docs/apsara/QUICKSTART.md"],"ownership_confirm_cluster":["docs/TEARDOWN.md"],"ownership_namespace":["docs/TEARDOWN.md"],"platform_build_offline":["docs/apsara/DEPLOY.md"],"platform_stale_seconds":["docs/PLATFORM-OPERATIONS.md"],"recover_component":["docs/PLATFORM-VERSIONS.md"],"recover_digest":["docs/PLATFORM-VERSIONS.md"],"regression_confirm_cluster":["docs/PLATFORM-REGRESSION.md"],"regression_confirm_platform":["docs/PLATFORM-REGRESSION.md"],"regression_isolated":["docs/PLATFORM-REGRESSION.md"],"regression_mode":["docs/PLATFORM-REGRESSION.md"],"regression_recover_run":["docs/PLATFORM-REGRESSION.md"],"regression_test_image":["docs/PLATFORM-REGRESSION.md"],"release_digest":["docs/PLATFORM-VERSIONS.md"],"release_sha":["docs/PLATFORM-VERSIONS.md"],"release_tag":["docs/PLATFORM-VERSIONS.md"],"replicas_per_zone":["ansible/playbooks/12-capa-machinedeployment.yml"],"rhcos_qcow":["ansible/playbooks/10-prepare-worker-bootimage.yml"],"security_report_only":["docs/PLATFORM-SECURITY.md"],"skip_upload_until_gate":["ansible/playbooks/10-prepare-worker-bootimage.yml"],"smoke_image":["ansible/playbooks/09-capa-smoke.yml"],"teardown_confirmed":["README.md","ansible/README.md","ansible/playbooks/04-prepare-mirror.yml","ansible/playbooks/06-create-cluster-stack.yml","ansible/playbooks/99-teardown-LEGACY.yml"],"teardown_from":["README.md","ansible/README.md","ansible/playbooks/99-teardown-LEGACY.yml"],"teardown_offline_cluster":["docs/TEARDOWN.md"],"teardown_plan_only":["QUICKSTART.md","README.md","ansible/README.md","ansible/playbooks/99-teardown.yml","docs/TEARDOWN.md","docs/apsara/QUICKSTART.md"],"teardown_preserves_ai":["README.md","ansible/playbooks/04-prepare-mirror.yml","docs/TEARDOWN.md"],"teardown_target":["QUICKSTART.md","README.md","ansible/README.md","ansible/playbooks/04-prepare-mirror.yml","ansible/playbooks/06-create-cluster-stack.yml","ansible/playbooks/99-teardown.yml","docs/PLATFORM-OPERATIONS.md","docs/SNAPSHOT.md","docs/TEARDOWN.md","docs/apsara/QUICKSTART.md"],"worker_boot_image_id":["docs/CAPA-WORKER-JOIN.md"],"worker_client_action":["ansible/playbooks/platform-worker-timer.yml","docs/PLATFORM-SECURITY.md"],"worker_confirm_cluster":["ansible/playbooks/platform-worker-timer.yml","docs/PLATFORM-SECURITY.md"],"worker_confirm_secret":["ansible/playbooks/platform-worker-timer.yml","docs/PLATFORM-SECURITY.md"],"worker_instance_type":["ansible/playbooks/12-capa-machinedeployment.yml"],"worker_timer_action":["docs/PLATFORM-SECURITY.md","docs/TEARDOWN.md"]}};
+const acmFixture={"format":"aevp-fixture/v1","shared":[{"id":"hub-main","tenant":"retail","namespace":"retail-demo","capturedAt":"2026-10-20T09:59:00Z","items":[{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"commerce"}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSetBinding","metadata":{"name":"commerce","namespace":"retail-demo"},"spec":{"clusterSet":"commerce"},"status":{"conditions":[{"type":"Bound","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"finance"}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSetBinding","metadata":{"name":"finance","namespace":"retail-demo"},"spec":{"clusterSet":"finance"},"status":{"conditions":[{"type":"Bound","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"sandbox"}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"public-lab","uid":"demo-hub-main-public-lab","labels":{"cluster.open-cluster-management.io/clusterset":"commerce","provider":"public","environment":"prod","business":"retail","demo-cluster-id":"sample-public-lab"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"ali-pay","uid":"demo-hub-main-ali-pay","labels":{"cluster.open-cluster-management.io/clusterset":"finance","provider":"public","environment":"stage","business":"pay","demo-cluster-id":"sample-ali-pay"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"apsara-lab","uid":"demo-hub-main-apsara-lab","labels":{"cluster.open-cluster-management.io/clusterset":"commerce","provider":"apsara","environment":"prod","business":"retail","demo-cluster-id":"sample-apsara-lab"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"apsara-dev","uid":"demo-hub-main-apsara-dev","labels":{"cluster.open-cluster-management.io/clusterset":"sandbox","provider":"apsara","environment":"dev","business":"platform","demo-cluster-id":"sample-apsara-dev"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"aws-retail","uid":"demo-hub-main-aws-retail","labels":{"cluster.open-cluster-management.io/clusterset":"commerce","provider":"aws","environment":"prod","business":"retail","demo-cluster-id":"sample-aws-retail"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"False"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"aws-pay","uid":"demo-hub-main-aws-pay","labels":{"cluster.open-cluster-management.io/clusterset":"finance","provider":"aws","environment":"prod","business":"pay","demo-cluster-id":"sample-aws-pay"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta1","kind":"Placement","metadata":{"name":"storefront","namespace":"retail-demo","uid":"placement-hub-main"},"spec":{"clusterSets":["commerce"],"predicates":[{"requiredClusterSelector":{"labelSelector":{"matchLabels":{"environment":"prod","business":"retail"}}}}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta1","kind":"PlacementDecision","metadata":{"name":"storefront-decision-1","namespace":"retail-demo","labels":{"cluster.open-cluster-management.io/placement":"storefront"},"ownerReferences":[{"kind":"Placement","name":"storefront","uid":"placement-hub-main","apiVersion":"cluster.open-cluster-management.io/v1beta1"}]},"status":{"decisions":[{"clusterName":"public-lab","reason":"Selected"},{"clusterName":"apsara-lab","reason":"Selected"}]}},{"kind":"Policy","apiVersion":"policy.open-cluster-management.io/v1","metadata":{"name":"baseline","namespace":"retail-demo"},"spec":{"remediationAction":"inform"},"status":{"status":[{"clustername":"public-lab","clusternamespace":"public-lab","compliant":"Compliant"},{"clustername":"ali-pay","clusternamespace":"ali-pay","compliant":"NonCompliant"},{"clustername":"apsara-lab","clusternamespace":"apsara-lab","compliant":"Compliant"},{"clustername":"apsara-dev","clusternamespace":"apsara-dev","compliant":"Compliant"},{"clustername":"aws-retail","clusternamespace":"aws-retail","compliant":"Compliant"},{"clustername":"aws-pay","clusternamespace":"aws-pay","compliant":"Compliant"}]}}],"search":[{"cluster":"public-lab","uid":"demo-hub-main-public-lab","workers":2,"pvcs":6,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"ali-pay","uid":"demo-hub-main-ali-pay","workers":4,"pvcs":12,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"apsara-lab","uid":"demo-hub-main-apsara-lab","workers":2,"pvcs":6,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"apsara-dev","uid":"demo-hub-main-apsara-dev","workers":2,"pvcs":6,"observedAt":"2026-10-20T09:00:00Z"},{"cluster":"aws-retail","uid":"demo-hub-main-aws-retail","workers":3,"pvcs":9,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"aws-pay","uid":"demo-hub-main-aws-pay","workers":3,"pvcs":9,"observedAt":"2026-10-20T09:59:00Z"}]}],"isolated":[{"id":"hub-main","tenant":"retail","namespace":"retail-demo","capturedAt":"2026-10-20T09:59:00Z","items":[{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"commerce"}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSetBinding","metadata":{"name":"commerce","namespace":"retail-demo"},"spec":{"clusterSet":"commerce"},"status":{"conditions":[{"type":"Bound","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"finance"}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSetBinding","metadata":{"name":"finance","namespace":"retail-demo"},"spec":{"clusterSet":"finance"},"status":{"conditions":[{"type":"Bound","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"sandbox"}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"public-lab","uid":"demo-hub-main-public-lab","labels":{"cluster.open-cluster-management.io/clusterset":"commerce","provider":"public","environment":"prod","business":"retail","demo-cluster-id":"sample-public-lab"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"ali-pay","uid":"demo-hub-main-ali-pay","labels":{"cluster.open-cluster-management.io/clusterset":"finance","provider":"public","environment":"stage","business":"pay","demo-cluster-id":"sample-ali-pay"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"aws-retail","uid":"demo-hub-main-aws-retail","labels":{"cluster.open-cluster-management.io/clusterset":"commerce","provider":"aws","environment":"prod","business":"retail","demo-cluster-id":"sample-aws-retail"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"False"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"aws-pay","uid":"demo-hub-main-aws-pay","labels":{"cluster.open-cluster-management.io/clusterset":"finance","provider":"aws","environment":"prod","business":"pay","demo-cluster-id":"sample-aws-pay"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta1","kind":"Placement","metadata":{"name":"storefront","namespace":"retail-demo","uid":"placement-hub-main"},"spec":{"clusterSets":["commerce"],"predicates":[{"requiredClusterSelector":{"labelSelector":{"matchLabels":{"environment":"prod","business":"retail"}}}}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta1","kind":"PlacementDecision","metadata":{"name":"storefront-decision-1","namespace":"retail-demo","labels":{"cluster.open-cluster-management.io/placement":"storefront"},"ownerReferences":[{"kind":"Placement","name":"storefront","uid":"placement-hub-main","apiVersion":"cluster.open-cluster-management.io/v1beta1"}]},"status":{"decisions":[{"clusterName":"public-lab","reason":"Selected"}]}},{"kind":"Policy","apiVersion":"policy.open-cluster-management.io/v1","metadata":{"name":"baseline","namespace":"retail-demo"},"spec":{"remediationAction":"inform"},"status":{"status":[{"clustername":"public-lab","clusternamespace":"public-lab","compliant":"Compliant"},{"clustername":"ali-pay","clusternamespace":"ali-pay","compliant":"NonCompliant"},{"clustername":"aws-retail","clusternamespace":"aws-retail","compliant":"Compliant"},{"clustername":"aws-pay","clusternamespace":"aws-pay","compliant":"Compliant"}]}}],"search":[{"cluster":"public-lab","uid":"demo-hub-main-public-lab","workers":2,"pvcs":6,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"ali-pay","uid":"demo-hub-main-ali-pay","workers":4,"pvcs":12,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"aws-retail","uid":"demo-hub-main-aws-retail","workers":3,"pvcs":9,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"aws-pay","uid":"demo-hub-main-aws-pay","workers":3,"pvcs":9,"observedAt":"2026-10-20T09:59:00Z"}]},{"id":"hub-private","tenant":"retail","namespace":"retail-demo","capturedAt":"2026-10-20T09:59:00Z","items":[{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"commerce"}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSetBinding","metadata":{"name":"commerce","namespace":"retail-demo"},"spec":{"clusterSet":"commerce"},"status":{"conditions":[{"type":"Bound","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"finance"}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSetBinding","metadata":{"name":"finance","namespace":"retail-demo"},"spec":{"clusterSet":"finance"},"status":{"conditions":[{"type":"Bound","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta2","kind":"ManagedClusterSet","metadata":{"name":"sandbox"}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"apsara-lab","uid":"demo-hub-private-apsara-lab","labels":{"cluster.open-cluster-management.io/clusterset":"commerce","provider":"apsara","environment":"prod","business":"retail","demo-cluster-id":"sample-apsara-lab"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1","kind":"ManagedCluster","metadata":{"name":"apsara-dev","uid":"demo-hub-private-apsara-dev","labels":{"cluster.open-cluster-management.io/clusterset":"sandbox","provider":"apsara","environment":"dev","business":"platform","demo-cluster-id":"sample-apsara-dev"}},"status":{"conditions":[{"type":"ManagedClusterConditionAvailable","status":"True"}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta1","kind":"Placement","metadata":{"name":"storefront","namespace":"retail-demo","uid":"placement-hub-private"},"spec":{"clusterSets":["commerce"],"predicates":[{"requiredClusterSelector":{"labelSelector":{"matchLabels":{"environment":"prod","business":"retail"}}}}]}},{"apiVersion":"cluster.open-cluster-management.io/v1beta1","kind":"PlacementDecision","metadata":{"name":"storefront-decision-1","namespace":"retail-demo","labels":{"cluster.open-cluster-management.io/placement":"storefront"},"ownerReferences":[{"kind":"Placement","name":"storefront","uid":"placement-hub-private","apiVersion":"cluster.open-cluster-management.io/v1beta1"}]},"status":{"decisions":[{"clusterName":"apsara-lab","reason":"Selected"}]}},{"kind":"Policy","apiVersion":"policy.open-cluster-management.io/v1","metadata":{"name":"baseline","namespace":"retail-demo"},"spec":{"remediationAction":"inform"},"status":{"status":[{"clustername":"apsara-lab","clusternamespace":"apsara-lab","compliant":"Compliant"},{"clustername":"apsara-dev","clusternamespace":"apsara-dev","compliant":"Compliant"}]}}],"search":[{"cluster":"apsara-lab","uid":"demo-hub-private-apsara-lab","workers":2,"pvcs":6,"observedAt":"2026-10-20T09:59:00Z"},{"cluster":"apsara-dev","uid":"demo-hub-private-apsara-dev","workers":2,"pvcs":6,"observedAt":"2026-10-20T09:00:00Z"}]}]};
+// Offline read model. Scope and replay time are independent of the sample payload.
+const demoScope = Object.freeze({
+  tenant:'retail', namespace:'retail-demo', placement:'storefront', policy:'baseline',
+  asOf:'2026-10-20T10:00:00Z', ttl:300
+})
+
+function readHub(snapshot, expectedHub, scope=demoScope){
+  const prefix='cluster.open-cluster-management.io/'
+  function check(condition, message){
+    if(!condition) throw new Error('ACM snapshot: '+message)
+  }
+  function unique(values, key){
+    check(new Set(values).size===values.length, 'duplicate '+key)
+    return values
+  }
+  function index(value, choices){
+    check(choices.includes(value),'unsupported label')
+    return choices.indexOf(value)
+  }
+  function single(rows){ return rows?.length===1 ? rows[0] : undefined }
+  function condition(obj, type){
+    return single(obj.status?.conditions?.filter(x=>x.type===type))?.status==='True'
+  }
+  function fresh(time){
+    const age=Date.parse(scope.asOf)-Date.parse(time)
+    return typeof time==='string' && time.endsWith('Z') && age>=0 && age<=scope.ttl*1000
+  }
+  const {id,tenant,namespace,capturedAt,items,search}=snapshot
+  check(id===expectedHub && tenant===scope.tenant && namespace===scope.namespace, 'scope mismatch')
+  const versions={
+    ManagedCluster:prefix+'v1', ManagedClusterSet:prefix+'v1beta2',
+    ManagedClusterSetBinding:prefix+'v1beta2', Placement:prefix+'v1beta1',
+    PlacementDecision:prefix+'v1beta1', Policy:'policy.open-cluster-management.io/v1'
+  }
+  const safe=value=>typeof value==='string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value)
+  for(const {kind,apiVersion,metadata:m} of items){
+    check(Object.hasOwn(versions,kind) && versions[kind]===apiVersion,'resource version')
+    check(safe(m.name),'resource name')
+    const clusterScoped=['ManagedCluster','ManagedClusterSet'].includes(kind)
+    check(m.namespace===(clusterScoped?undefined:namespace),'resource namespace')
+  }
+  unique(items.map(x=>x.kind+'/'+x.metadata.name),'resource')
+  const list=kind=>items.filter(x=>x.kind===kind)
+  const sets=list('ManagedClusterSet').map(x=>x.metadata.name)
+  const boundSets=list('ManagedClusterSetBinding').filter(x=>sets.includes(x.metadata.name)
+    && x.spec?.clusterSet===x.metadata.name && condition(x,'Bound')).map(x=>x.metadata.name)
+  const placement=list('Placement').find(x=>x.metadata.name===scope.placement)
+  const policy=list('Policy').find(x=>x.metadata.name===scope.policy)
+  const match=single(placement?.spec?.predicates)?.requiredClusterSelector?.labelSelector?.matchLabels
+  const validPlacement=safe(placement?.metadata.uid) && match?.environment==='prod' && match?.business==='retail'
+  const shards=list('PlacementDecision').filter(x=>x.metadata.labels?.[prefix+'placement']===scope.placement)
+  const validShards=validPlacement && shards.length>0 && shards.every(x=>{
+    const owner=single(x.metadata.ownerReferences)
+    return owner?.kind==='Placement' && owner.apiVersion===versions.Placement
+      && owner.name===scope.placement && owner.uid===placement.metadata.uid && Array.isArray(x.status?.decisions)
+  })
+  const decisions=validShards ? shards.flatMap(x=>x.status.decisions.map(d=>({
+    name:d.clusterName,decision:x.metadata.name
+  }))) : []
+  const members=list('ManagedCluster')
+  unique(members.map(x=>x.metadata.labels['demo-cluster-id']),'cluster id')
+  unique(members.map(x=>x.metadata.uid),'cluster uid')
+  const rows=members.map(({metadata:m,status})=>{
+    const {name,uid,labels}=m
+    const set=labels[prefix+'clusterset']
+    const clusterId=labels['demo-cluster-id']
+    check(safe(clusterId) && safe(uid) && sets.includes(set),'cluster identity or set')
+    const stats=single(search.filter(x=>x.cluster===name))
+    const count=n=>Number.isSafeInteger(n) && n>=0
+    const linked=stats?.uid===uid && count(stats.workers) && count(stats.pvcs)
+    const current=linked && fresh(capturedAt) && fresh(stats.observedAt)
+    const state=!current?2:condition({status},'ManagedClusterConditionAvailable')?0:1
+    const selected=single(decisions.filter(d=>d.name===name))
+    const result=single(policy?.status?.status?.filter(x=>x.clustername===name))
+    const compliance=policy?.spec?.remediationAction==='inform' && result?.clusternamespace===name
+      && ['Compliant','NonCompliant'].includes(result.compliant)?result.compliant:'Unknown'
+    const reasons=[]
+    if(!current) reasons.push('快照过期或 Search 身份缺失')
+    if(state===1) reasons.push('集群不可用')
+    if(!boundSets.includes(set)) reasons.push('缺少有效绑定')
+    if(!selected || !Array.isArray(placement?.spec?.clusterSets) || !placement.spec.clusterSets.includes(set)
+       || labels.environment!==match.environment || labels.business!==match.business) reasons.push('无匹配决策')
+    if(compliance!=='Compliant') reasons.push('策略未通过')
+    if(labels.provider==='aws') reasons.push('仅展示')
+    return {hub:id,tenant,namespace,name,uid,clusterId,set,capturedAt,state,
+      cloud:index(labels.provider,['public','apsara','aws']),
+      env:index(labels.environment,['prod','stage','dev']),team:index(labels.business,['retail','pay','platform']),
+      workers:linked?stats.workers:null,pvcs:linked?stats.pvcs:null,observedAt:linked?stats.observedAt:null,
+      placement:scope.placement,decision:selected?.decision??null,policy:scope.policy,compliance,reasons}
+  })
+  return {id,sets,boundSets,rows}
+}
+
+function readTopology(data, isolated){
+  if(data.format!=='aevp-fixture/v1') throw new Error('ACM fixture version')
+  const hubs=isolated?data.isolated:data.shared
+  const expected=isolated?['hub-main','hub-private']:['hub-main']
+  if(hubs.length!==expected.length) throw new Error('ACM hub count')
+  return expected.map(id=>readHub(hubs.find(h=>h.id===id),id))
+}
+
+// Only names, types and specimen choices. Protected inputs never accept arbitrary values.
+const schema={}, presets={}, labels={}
+function define(code,title,fields){
+ const file=Object.hasOwn(catalog.books,code)?code:Object.keys(catalog.books).find(f=>f.startsWith(code+'-'))
+ if(!file)throw Error(code)
+ labels[file]=title
+ schema[file]=Object.fromEntries(fields.split(' ').filter(Boolean).map(x=>{
+  const [key,label,...variants]=x.split(':')
+  const descriptor={label,variants}
+  if(key in presets&&!variants.length)return [key,presets[key]]
+  presets[key]=descriptor
+  return [key,descriptor]
+ }))
+}
+const base='cloud_platform:目标平台:public:apsara cluster_name:集群名称 base_domain:基础域名'
+const mirror='mirror_build_force:强制重建镜像包:false:true mirror_restore_from_snapshot:快照恢复:true:false mirror_snapshot_enabled:生成快照:true:false'
+const operator='operator_hosts:操作机范围 operator_proxy:代理引用 operator_oc_only:仅获取客户端:false:true'
+const worker='worker_confirm_cluster:独立核验集群ID worker_confirm_secret:凭据UID'
+const boot='bootimage_become:提权构建:auto:false:true bootimage_force_tcg:软件虚拟化:auto:true:false rhcos_qcow:本地镜像引用 skip_upload_until_gate:仅重制镜像:false:true'
+const size='replicas_per_zone:每区副本:1:2:3:4 worker_instance_type:实例规格 worker_zone_count:可用区数:1:2:3 autoscale_enabled:伸缩注解:false:true autoscale_min:最小台数:0:1:2 autoscale_max:最大台数:3:5:8 autoscale_cpu:规格核数:4:8:16 autoscale_memory:规格内存:8Gi:16Gi:32Gi'
+const storage='csi_smoke_image:测试镜像引用 csi_smoke_keep_ns:保留测试空间:false:true csi_smoke_nas:NAS探测:auto:false'
+const lb='ccm_dataplane_image:业务测试镜像引用 ccm_keep:保留负载均衡:false:true'
+const teardownScope='teardown_target:回收范围:cluster:mirror:both'
+const agent='agent_iso_build:引导镜像构建:mirror-ecs:container'
+const flags='ccm_enabled:云控制器:true:false csi_disk_enabled:云盘:true:false csi_nas_enabled:文件存储:true:false'
+define('00','检查环境',base)
+define('00a','准备操作机',operator+' cloud_platform')
+define('01','生成发现镜像',base)
+define('02','导入启动镜像','')
+define('03-create-mirror-stack','创建镜像仓库网络','mirror_restore_from_snapshot:快照恢复:true:false')
+define('03-create-stack-LEGACY','旧版单栈部署','')
+define('04','同步私有镜像','')
+define('05','验证仓库','mirror_snapshot_enabled:生成快照:true:false')
+define('06','创建控制平面','')
+define('06a','生成引导镜像',agent+' ccm_enabled:云控制器:true:false')
+define('06b','更换系统盘','')
+define('07-install-cluster','完成辅助安装','')
+define('07-install-cluster-agent','完成引导安装','')
+define('08','部署计算与存储组件',flags)
+define('08a','安装集群控制器','')
+for(const [k,t] of [['08b','计算'],['08c','存储'],['08d','云控制器']])define(k,'构建'+t+'镜像','platform_build_offline:预置源码:false:true')
+define('08e','补装云控制器','ccm_scale_up:启动控制器:false:true')
+define('09','计算专项测试','capa_smoke_image:控制器镜像引用 smoke_image:测试镜像ID')
+define('10','准备节点镜像',boot+' worker_boot_image_id:已核验的镜像记录')
+define('11','已停用的单机加入','')
+define('12','调整节点池',size)
+define('13','云盘与快照验证',storage)
+define('14','验证负载均衡','lb_wait_seconds:等待秒数:180:240:300')
+define('15','业务连通验证',lb+' lb_wait_seconds')
+define('99-teardown','资源回收评审',teardownScope+' teardown_plan_only:仅生成计划:true cluster_includes_ai:包含安装服务:false:true teardown_preserves_ai:保留安装服务:false:true delete_mirror_snapshots:删除镜像快照:false:true teardown_offline_cluster:离线集群ID teardown_confirmed:交互确认保护:false')
+define('99-teardown-LEGACY','旧版单栈回收','teardown_from:历史阶段 teardown_confirmed keep_image:保留镜像:true:false')
+define('capi-restore-cvo-overrides','恢复升级配置','capi_override_restore_compatible:兼容性复核')
+define('csi-lifecycle','存储驱动生命周期','csi_action:操作:inspect:configure:uninstall csi_confirm_uid:驱动UID csi_managed:控制器管理:true:false csi_disk_enabled csi_nas_enabled')
+define('mirror-build','准备离线镜像包','mirror_build_force:强制重建镜像包:false:true')
+define('mirror-rebuild','重建镜像仓库','mirror_redownload:重新下载:true:false')
+define('platform-acceptance','查阅与登记验收','acceptance_run:实机运行编号 acceptance_cleanup_verified:人工清理确认')
+define('platform-compatibility','离线检查组合',base+' compatibility_cli:渲染工具:oc:kubectl')
+define('platform-health','平台健康检查','platform_stale_seconds:过期秒数:1800:900:3600')
+define('platform-diagnostics','平台诊断','platform_stale_seconds')
+define('platform-managed','集中调度交接','managed_action:操作:verify:handoff:audit:inspect:renew:status:return managed_scheduler_drained:调度已排空 managed_target:受控目标清单 managed_root:独立目录 managed_kubeconfig:文件引用 '+worker)
+define('platform-oadp','准备备份订阅','oadp_action:操作:inspect:prepare oadp_confirm_cluster:集群ID')
+define('platform-ownership','登记安装归属','ownership_confirm_cluster:集群ID ownership_namespace:管理命名空间')
+define('platform-regression','组合回归与恢复','regression_mode:模式:inspect:live:recover regression_confirm_cluster:集群ID regression_isolated:隔离确认 regression_confirm_platform:确认平台:public:apsara regression_test_image:测试镜像摘要 regression_recover_run:恢复编号 regression_worker_source:源池:caworkers-a:caworkers-b:caworkers-c regression_retries:重试次数:90:60:120 regression_delay:间隔秒数:10:5:20 regression_worker_namespace:源命名空间')
+define('platform-resource-audit','云资源审计','')
+define('platform-security-audit','安全基线检查','security_report_only:只生成报告:false:true')
+define('platform-sync','组件源码同步','')
+define('platform-teardown-plan','归属与回收预览',teardownScope)
+define('platform-versions','版本锁检查','')
+define('platform-worker-client','Worker 身份管理','worker_client_action:操作:inspect:create:renew:rotate '+worker)
+define('platform-worker-timer','凭据续期调度','worker_timer_action:操作:preview:enable:disable '+worker)
+define('propose-component','组件版本提案','component:组件:capa:csi release_tag:发布标签 release_sha:完整提交 release_digest:镜像摘要 bundle_digest:安装包摘要 catalog_digest:目录摘要')
+define('recover-image','恢复镜像记录','recover_component:组件:capa:csi:ccm recover_digest:推送摘要')
+define('render-ccm','渲染云控制器清单',base+' ccm_output:输出位置')
+define('site','公有云辅助安装',base+' '+mirror.split(' ').slice(1).join(' '))
+define('site-agent','公有云引导安装',base+' '+agent+' '+mirror.split(' ').slice(1).join(' '))
+define('site-post','已登记集群协调',flags+' '+boot+' '+size)
+define('site-apsara','专有云分段安装','apsara_from:起始阶段 apsara_to:终止阶段 apsara_skip:跳过阶段 allow_offmenu_version:非目录版本保护:false '+operator+' '+mirror+' '+agent+' '+flags+' '+boot+' '+size+' '+storage+' '+lb+' platform_build_offline')
+define('tools-list-instance-types','查询可用机型','min_cores:最小核心数:0:4:8:16')
+
+const names=['阿里云公有云','Apsara 专有云']
+const paths={cloud:'M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8Z',office:'M3 21h18M5 21V4h10v17m0-12h5v12M8 8h3m-3 4h3m-3 4h3',hub:'M9 3h6v6H9zM2 16h6v6H2zm14 0h6v6h-6zM12 9v4m-7 3v-3h14v3',server:'M3 3h18v7H3zm0 11h18v7H3zM7 6.5h1M7 17.5h1',disk:'M3 6c0-5 18-5 18 0s-18 5-18 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0',check:'m5 12 4 4L20 5',code:'m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18',guard:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8 12l3 3 5-6',box:'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5m-9 5v10',net:'M12 3v5m-8 4V8h16v4M2 13h5v7H2zm15 0h5v7h-5z',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2'}
+const icon=(key,n=18)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[key]+'"/></svg>'
+const defaults=()=>({rep:[1,2],zones:[2,1],net:[0,1]})
+const sections=['设置安装范围','准备镜像','创建集群','配置云组件','接入 Worker','验证平台']
+const opts=(...a)=>a.map(x=>[x,x])
+const binary=[[true,'启用'],[false,'关闭']]
+const options={
+ installation_method:opts('Assisted','Agent-based'),openshift_version:opts('4.20.50'),
+ base_domain:opts('example.test','lab.example.test'),
+ region:opts('cn-wulanchabu','cn-hangzhou','apsara-lab'),mirror_enabled:[[true,'启用 · split']],
+ mirror_data_disk_size:[200,300,500].map(v=>[v,v+' GiB']),agent_iso_build:opts('mirror-ecs','container'),
+ system_disk_size:[[120,'120 GiB'],[160,'160 GiB'],[200,'200 GiB']],install_disk_size:[[100,'100 GiB'],[120,'120 GiB']],
+ system_disk_category:opts('cloud_essd','cloud_pperf'),control_plane_count:[[3,'3 台 · HA']],
+ ccm_enabled:binary,csi_disk_enabled:binary,csi_nas_enabled:binary,oadp_enabled:binary,
+ worker_zone_count:opts(1,2,3),replicas_per_zone:opts(1,2,3),worker_namespace:opts('capa-workers'),
+ worker_warn_before_seconds:[[1800,'30 分钟'],[3600,'60 分钟']],worker_renew_before_seconds:[[600,'10 分钟'],[900,'15 分钟']],
+ vpc_cidr:Array.from({length:16},(_,j)=>j).map(n=>[n,'10.'+n+'.0.0/16']),smoke:[[false,'不加入演练'],[true,'加入演练 · 单独授权']],app:binary,
+ profile:[[0,'未选择'],[1,'示例 · 云平台只读身份'],[2,'示例 · 隔离实验身份']]
+}
+const initial=i=>({cluster_name:i?'apsara-lab':'public-lab',base_domain:'example.test',region:i?'apsara-lab':'cn-wulanchabu',installation_method:i?'Agent-based':'Assisted',openshift_version:'4.20.50',profile:0,mirror_enabled:true,mirror_data_disk_size:200,agent_iso_build:'mirror-ecs',system_disk_size:120,install_disk_size:100,system_disk_category:i?'cloud_pperf':'cloud_essd',control_plane_count:3,ccm_enabled:true,csi_disk_enabled:true,csi_nas_enabled:true,oadp_enabled:false,worker_namespace:'capa-workers',worker_warn_before_seconds:1800,worker_renew_before_seconds:900,smoke:false})
+let configs=[],section=0,book='platform-regression'
+const runOptions={
+ start:['从环境准备开始','从创建集群继续','从安装云组件继续','从接入 Worker 继续','仅验证现有集群'],
+ end:['','镜像验证完成','集群安装完成','云组件就绪','Worker 接入完成','平台验证完成'],
+ source:['自动复用匹配的镜像包','强制重新构建','使用已预置的镜像包'],
+ restore:['优先恢复匹配的快照','使用空盘重新导入'],
+ snapshot:['验证后按条件创建快照','不创建快照'],
+ offline:['联网核对源码','使用预置源码'],
+ sync:['同步并核对组件版本','核对预置版本'],
+ tool:['准备完整安装工具','仅获取 oc 客户端'],
+ iso:['继承环境配置','在镜像主机构建','在操作机容器构建'],
+ workerSource:['按版本获取系统镜像','使用本地镜像文件'],
+ override:['沿用集群配置','每区 1 台','每区 2 台','每区 3 台','每区 4 台'],
+ model:['沿用集群配置','ecs.g7.xlarge','ecs.g7.2xlarge'],
+ privateModel:['沿用集群配置','ecs.g7x-k25-c1m2.2xlarge'],
+ checks:['仅检查版本兼容性','只读回归检查','隔离环境实机回归'],
+ smoke:['不安排额外测试','云盘和快照','负载均衡与连通性','存储和负载均衡'],
+ nas:['根据服务可用性判断','跳过 NAS 探测'],
+ attempts:['60 次','90 次','120 次'],delay:['5 秒','10 秒','20 秒'],
+ pool:['caworkers-a','caworkers-b','caworkers-c']
+}
+Object.assign(runOptions,{emu:['自动探测','强制软件模拟','使用硬件加速'],priv:['自动检查','启用','关闭'],scale:['不附加弹性伸缩注解','启用伸缩注解'],min:['0','1','2'],max:['3','5','8'],capacity:['4 核 · 16 GiB','8 核 · 16 GiB','8 核 · 32 GiB'],cli:['oc','kubectl'],wait:['180 秒','240 秒','300 秒']})
+const newRun=()=>Object.assign(Object.fromEntries(Object.keys(runOptions).map(k=>[k,0])),{end:5,checks:1,attempts:1,delay:1})
+let plans=[newRun(),newRun()],tech=false
+const first=r=>[0,2,3,4,5][r.start]
+const active=(i,j)=>j>=first(plans[i])&&j<=plans[i].end
+const perZone=i=>plans[i].override||s.rep[i]
+const nowWorkers=i=>perZone(i)*s.zones[i]
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const s=defaults()
+const workers=i=>s.rep[i]*s.zones[i],network=i=>'10.'+s.net[i]+'.0.0/16'
+function button(action,label,primary=false,disabled=false,extra=''){
+ return '<button type="button" data-action="'+action+'" '+(primary?'class="primary" ':'')+(disabled?'disabled ':'')+extra+'>'+label+'</button>'
+}
+function field(label,key,options,val){
+ return '<label>'+label+'<select data-field="'+key+'">'+options.map(([k,t])=>'<option value="'+k+'" '+(k===val?'selected':'')+'>'+t+'</option>').join('')+'</select></label>'
+}
+
+function values(i){
+ const c=configs[i],n='10.'+s.net[i]+'.',v={cloud_platform:i?'apsara':'public',cluster_topology:'ha',compute_count:0,csi_managed:true}
+ for(const k in c)if(!['profile','smoke','region','agent_iso_build'].includes(k))v[k]=c[k]
+ if(!i){v.enable_jump_host=true;v.region=c.region}
+ if(c.installation_method==='Agent-based')v.agent_iso_build=c.agent_iso_build
+ Object.assign(v,{vpc_cidr:network(i),public_subnet_cidr:n+'0.0/20',private_subnet_cidr:n+'16.0/20',private_subnet_cidr2:n+'32.0/20',private_subnet_cidr3:n+'48.0/20',mirror_private_ip:n+'16.4',worker_zone_count:s.zones[i],replicas_per_zone:s.rep[i]})
+ if(c.installation_method==='Agent-based')Object.assign(v,{rendezvous_ip:n+'16.5',ingress_vip:n+'16.6'})
+ return v
+}
+const stIcons=['guard','box','net','disk','server','check']
+const zoneLabel=i=>i?'专有云示例按单可用区规划，其他布局须核对现场库存。':'实际容量取决于可用区库存。'
+function checks(i){
+ const r=plans[i],c=configs[i],disk=c.csi_disk_enabled&&[1,3].includes(r.smoke),lb=c.ccm_enabled&&[2,3].includes(r.smoke)
+ return {disk,lb,reg:c.csi_disk_enabled?r.checks:0}
+}
+const regLabel=i=>runOptions.checks[checks(i).reg]
+function plan(i){
+ const r=plans[i],c=configs[i],agent=c.installation_method==='Agent-based',run=Array.from({length:6},()=>[])
+ const {disk,lb,reg}=checks(i)
+ const add=(idx,title,detail,file,params={},status='计划',needs=[])=>{if(active(i,idx))run[idx].push({title,detail,file,params,status,needs,idx,i})}
+ const aps=(from,to,vars={})=>({apsara_from:from,apsara_to:to,...vars})
+ const target='〈独立核对的集群 ID〉'
+ if(i)add(0,'准备操作机并预检','安装工具、检查端点和访问权限','site-apsara',aps('00a','00',{operator_oc_only:!!r.tool}))
+ if(!i&&!r.sync)add(0,'同步组件源码','准备固定版本的计算与存储组件','platform-sync')
+ add(0,'核对版本组合','OpenShift '+c.openshift_version+' · CAPA v0.1.26 · CSI v0.1.16','platform-versions')
+ if(!i)add(0,'检查安装环境','检查工具、身份、云服务及权限','00-preflight')
+ const mirror={mirror_restore_from_snapshot:!r.restore,mirror_snapshot_enabled:!r.snapshot}
+ if(i){
+ const bake=r.source===2?{apsara_skip:['mirror-build']}:{mirror_build_force:r.source===1}
+ add(1,'准备并校验镜像仓库',runOptions.source[r.source]+' · '+runOptions.restore[r.restore],'site-apsara',aps('mirror-build','05',{...bake,...mirror}),r.source===2?'核对预置包':'计划')
+ add(1,'构建专有云组件镜像','计算、存储'+(c.ccm_enabled?'和云控制器':'')+' · 在集群创建前完成','site-apsara',aps('08b',c.ccm_enabled?'08d':'08c',{platform_build_offline:!!r.offline}))
+ }else{
+ if(r.source!==2)add(1,'准备离线镜像包',runOptions.source[r.source],'mirror-build',{mirror_build_force:r.source===1})
+ if(!agent){
+ add(1,'生成安装介质','获取 Assisted Installer 发现镜像','01-prepare-iso')
+ add(1,'导入启动镜像','上传对象存储并导入 ECS','02-import-image')}
+ add(1,'创建镜像基础设施',runOptions.restore[r.restore],'03-create-mirror-stack',{mirror_restore_from_snapshot:!r.restore})
+ add(1,'同步私有仓库',r.source===2?'核对预置镜像包后导入':'导入已准备的镜像包','04-prepare-mirror')
+ add(1,'验证镜像可用性',runOptions.snapshot[r.snapshot],'05-verify-mirror',{mirror_snapshot_enabled:!r.snapshot})
+ }
+ const iso=agent&&r.iso?{agent_iso_build:r.iso===1?'mirror-ecs':'container'}:{}
+ if(i)add(2,'部署控制平面并安装系统','创建网络与主机 → 生成引导镜像 → 重装系统 → 登记集群','site-apsara',aps('06','07',iso))
+ else{
+ add(2,'创建控制平面与负载均衡',network(i)+' · 3 台控制节点','06-create-cluster-stack')
+ if(agent){
+ add(2,'生成节点引导镜像','绑定网卡与主机名','06a-build-agent-iso',iso)
+ add(2,'更换系统盘并引导节点','按已登记的主机信息重新引导','06b-reimage-masters',{},'需确认')}
+ add(2,'完成安装并登记集群',c.installation_method+' · 核对集群身份',agent?'07-install-cluster-agent':'07-install-cluster')
+ }
+ const audit=j=>add(j,'审计安装安全基线','检查 OLM 和现有存储组件归属','platform-security-audit',{},'只读')
+ audit(2)
+ if(first(r)===3||first(r)===4)audit(first(r))
+ if(c.oadp_enabled){
+ add(3,'准备备份订阅','只准备手工订阅，须另行审批安装计划','platform-oadp',{oadp_action:'prepare',oadp_confirm_cluster:target},'需确认',['集群 ID'])
+ add(3,'人工批准备份安装计划','核对订阅来源、通道与安装计划',null,{},'人工审批')}
+ if(i)add(3,'安装计算和存储组件','先安装集群生命周期控制器，再部署云组件','site-apsara',aps('08a','08'))
+ else{
+ add(3,'安装集群生命周期控制器','核对资源归属与升级影响','08a-capi-core')
+ add(3,'部署计算与存储组件','应用存储配置并等待控制器就绪','08-deploy-post-install')}
+ const boot=r.workerSource?{rhcos_qcow:'〈操作机上已核对的镜像路径〉'}:{}
+ if(r.emu)boot.bootimage_force_tcg=r.emu===1
+ if(r.priv)boot.bootimage_become=r.priv===1
+ add(4,'准备 Worker 系统镜像',runOptions.workerSource[r.workerSource],i?'site-apsara':'10-prepare-worker-bootimage',i?aps('10','10',boot):boot,r.workerSource?'待补路径':'计划',r.workerSource?['本地镜像路径']:[])
+ add(4,'登记专用管理身份','初次创建前核对集群 ID 和权限，续跑时先检查已有身份','platform-worker-client',r.start===3?{}:{worker_client_action:'create',worker_confirm_cluster:target},r.start===3?'只读核验':'需确认',r.start===3?[]:['集群 ID'])
+ const size=r.override?{replicas_per_zone:r.override}:{}
+ const m=i?'privateModel':'model'
+ if(r[m])size.worker_instance_type=runOptions[m][r[m]]
+ if(r.scale)Object.assign(size,{autoscale_enabled:true,autoscale_min:r.min,autoscale_max:[3,5,8][r.max],autoscale_cpu:[4,8,8][r.capacity],autoscale_memory:['16Gi','16Gi','32Gi'][r.capacity]})
+ add(4,'配置 Worker 池',s.zones[i]+' 个区 × 每区 '+perZone(i)+' 台，目标 '+nowWorkers(i)+' 台',i?'site-apsara':'12-capa-machinedeployment',i?aps('12','12',size):size,'会变更资源')
+ if(disk)add(5,'验证云盘读写与快照',c.csi_nas_enabled?runOptions.nas[r.nas]:'未启用 NAS 驱动','13-csi-smoke',r.nas||!c.csi_nas_enabled?{csi_smoke_nas:false}:{},'可能计费')
+ if(lb){
+ add(5,'验证负载均衡服务','检查服务创建和资源清理','14-ccm-smoke',{lb_wait_seconds:[180,240,300][r.wait]},'可能计费')
+ add(5,'验证业务连通性','成功后清理测试服务，失败时复核残留','15-ccm-dataplane',{ccm_keep:false},'可能计费')}
+ add(5,'核对组件兼容性','离线渲染并检查固定版本组合','platform-compatibility',{compatibility_cli:runOptions.cli[r.cli]},'只读')
+ if(reg){
+ const live=reg===2,params={regression_mode:live?'live':'inspect',regression_retries:[60,90,120][r.attempts],regression_delay:[5,10,20][r.delay],regression_worker_source:runOptions.pool[r.pool]}
+ if(live)Object.assign(params,{regression_isolated:'〈待确认环境隔离〉',regression_confirm_platform:i?'apsara':'public',regression_confirm_cluster:target,regression_test_image:'〈已核准的镜像地址及 SHA256 摘要〉'})
+ add(5,regLabel(i),live?'创建临时 ECS、两块云盘和快照，短时变更 CSI 开关':'检查控制器、集群归属与就绪状态','platform-regression',params,live?'单独授权':'只读',live?['隔离确认','集群 ID','测试镜像摘要']:[])
+ }
+ add(5,'查看已登记的验收记录','只读取已有证据，本次演练不登记通过','platform-acceptance',{},'只读')
+
+ if(r.end===5){
+   add(5,'核对 ACM 管理状态','核对 Hub 归属、集群可用性、策略和选择结果',null,{},'模拟观测')
+   if(gitops)add(5,'验证应用发布与回退','核对目标、应用版本、健康状态与回退结果',null,{},'模拟交付')
+ }
+ return run
+}
+const listFor=i=>plan(i).flat()
+
+function technical(item){
+ const {file,title,params,needs}=item
+ if(!file)return '<div class="techrow">'+title+' · 无自动执行命令</div>'
+ const json=Object.keys(params).length?JSON.stringify(params):''
+ const command='ansible-playbook -i inventory.yml playbooks/'+file+'.yml'+(json?" -e '"+json+"'":'')
+ return '<div class="techrow"><b>'+title+'</b>'+(needs.length?'<span class="warn"> · 待补 '+needs.join('、')+'</span>':'')+'<pre class="yaml">'+esc(command)+'</pre></div>'
+}
+function flowline(item,j,flag=item.status){
+ return '<div class="flowline"><span class="ord">'+String(j+1).padStart(2,'0')+'</span><span class="label">'+item.title+'<span class="extra">'+item.detail+'</span></span><span class="flag '+(flag.includes('需')||flag.includes('待')||flag.includes('授权')||flag.includes('计费')?'pending':'')+'">'+flag+'</span></div>'
+}
+function inputs(i,j){
+ const c=configs[i],r=plans[i],agent=c.installation_method==='Agent-based',ch=checks(i)
+ const choose=(label,key,vals,val,locked=false)=>'<label>'+label+'<select data-field="'+key+'" '+(locked?'disabled':'')+'>'+vals.map(([k,v])=>'<option value="'+k+'" '+(k===val?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
+ const run=(k,t)=>choose(t,'run-'+k,runOptions[k].map((v,n)=>[n,v]).filter(([n])=>k!=='end'||n>=Math.max(1,first(r))),r[k])
+ function config(k,label,lock=false){
+ const val=({worker_zone_count:s.zones[i],replicas_per_zone:s.rep[i],vpc_cidr:s.net[i],app:s.app})[k]??c[k]
+ const opts=options[k].map(([v,t],n)=>[n,t]).filter(([n])=>k!=='region'||(i?n===2:n!==2))
+ return choose(label,'opt-'+k,opts,options[k].findIndex(x=>x[0]===val),lock||opts.length===1)
+ }
+ const wrap=(title,desc,fields)=>fields?'<div class="group-label">'+title+'<small>'+desc+'</small></div><div class="formgrid">'+fields+'</div>':''
+ let base='',once='',hint=''
+ if(j===0){
+ base=config('installation_method','安装方式',!!i)+config('region',i?'地域占位':'地域示例')+config('profile','授权身份 · 样例')
+ once=run('start','从哪里开始')+run('end','执行到哪一步')+(first(r)===0?(i?run('tool','操作机工具'):run('sync','组件源码')):'')
+ hint=first(r)===0?'安装范围包含 '+listFor(i).length+' 项任务。'+(r.end<5?'到达选定阶段后暂停。':'验证结果需另行核对。'):'续跑前必须核对独立安装目录和上次完成记录。'+(first(r)===4?'已有 Worker 管理身份须有效。':'')
+ }
+ if(j===1){
+ base=config('mirror_data_disk_size','镜像数据盘容量')+config('system_disk_category','系统盘类型')
+ once=run('source','镜像包来源')+run('restore','仓库恢复策略')+run('snapshot','镜像数据盘快照')+(i?run('offline','组件镜像构建'):'')
+ hint=(r.source===2?'跳过镜像包构建，需核对已上传的对象、版本和摘要。':'镜像包构建和仓库恢复分别控制。')+(!r.restore?'没有匹配快照时会重新导入。':'')
+ }
+ if(j===2){
+ base=config('vpc_cidr','VPC 地址段')+config('base_domain','基础域名')+config('system_disk_size','系统盘容量')+config('install_disk_size','安装盘容量')+(agent?config('agent_iso_build','默认引导镜像构建位置'):'')
+ once=agent?run('iso','本次引导镜像构建位置'):''
+ hint='3 台控制节点 · '+network(i)+' · '+(agent?'按网卡信息生成镜像并重装系统。':'通过 Assisted Installer 安装。')+'完成后先审计 OLM。'
+ }
+ if(j===3){
+ base=config('ccm_enabled','云控制器')+config('csi_disk_enabled','云盘驱动')+config('csi_nas_enabled','NAS 驱动')+config('oadp_enabled','OADP 备份')
+ hint=(c.oadp_enabled?'准备订阅需要核对集群 ID，并在安装云组件前人工批准。':'备份订阅未启用。')+(i&&c.ccm_enabled?'需核对 SLB 端点。':'')+(i&&c.csi_nas_enabled?'缺少 NAS 端点时跳过 NAS。':'')+'此处仅规划新装。'
+ }
+ if(j===4){
+ base=config('worker_zone_count','目标可用区数')+config('replicas_per_zone','每区默认副本')+config('worker_warn_before_seconds','凭据过期预警')+config('worker_renew_before_seconds','凭据续期窗口')
+ once=run('override','每区副本 · 本次覆盖')+run(i?'privateModel':'model','Worker 实例规格')+run('workerSource','系统镜像来源')+run('emu','镜像构建加速')+run('priv','构建时提权')+run('scale','弹性伸缩')+(r.scale?run('min','每区最小台数')+run('max','每区最大台数')+run('capacity','容量提示 · 需匹配实例规格'):'')
+ hint='默认 '+workers(i)+' 台 → 本次目标 '+nowWorkers(i)+' 台。'+(r.override?'覆盖值不写回默认配置，后续运行可能重新调整池规模。':'')+zoneLabel(i)
+ }
+ if(j===5){
+ once=run('cli','离线渲染工具')+(ch.lb?run('wait','负载均衡等待时间'):'')+run('smoke','附加功能测试')+(c.csi_disk_enabled?run('checks','回归方式'):'')+(ch.disk&&c.csi_nas_enabled?run('nas','NAS 读写'):'')+(ch.reg?run('pool','源 Worker 池')+run('attempts','重试次数')+run('delay','重试间隔'):'')
+ hint=(!c.csi_disk_enabled?'云盘驱动未启用，排除云盘验证与组合回归。':'')+(!c.ccm_enabled?'云控制器未启用，排除负载均衡测试。':'')+(ch.reg===2?'实机回归仅供隔离集群，需确认集群 ID、平台、隔离条件和镜像摘要，暂停并发发布。':'本次不登记实机通过。')+((ch.lb||ch.disk)?'附加测试会创建计费资源。':'')
+ }
+ return '<div class="scopebar" aria-live="polite">'+icon(stIcons[j],20)+'<span>'+hint+'</span></div>'+
+ wrap('本次执行参数','只影响这次计划',once)+
+ (!once?'<div class="quiet">'+(j===3&&c.oadp_enabled?'备份准备动作由此步骤生成，集群 ID 待现场确认。':'当前路径沿用环境配置，无需额外传参。')+'</div>':'')+
+ wrap('环境配置','作为后续运行的默认值',base)
+}
+function guide(i){
+ const r=plans[i],j=section,items=plan(i)[j]
+ return '<div class="space"><h2>'+sections[j]+'</h2><span class="quiet">步骤 '+(j+1)+' / 6</span></div>'+
+ inputs(i,j)+'<div class="group-label">步骤任务 <small>'+(items.length?items.length+' 项 · 尚未执行':'不在本次范围内')+'</small></div>'+
+ items.map((t,n)=>flowline(t,n)).join('')+
+ '<details id="technical" class="technical" '+(tech?'open':'')+'><summary>技术详情 · 本步传参与执行命令</summary>'+
+ '<div class="extra">在 ansible/ 目录下的调用示意。带占位符的命令不可运行，跨步骤审批需另行完成。</div>'+
+ items.map(technical).join('')+
+ '<div class="line">'+button('yaml','查看环境配置')+button('index','执行参数目录')+'</div></details>'
+}
+
+const app=document.getElementById('app'),dlg=document.getElementById('dialog')
+const clouds=['阿里云公有云','Apsara 专有云','AWS'],envs=['生产','预发布','开发'],teams=['零售','支付','平台'],states=['可用','离线','数据过期']
+const views=[readTopology(acmFixture,false),readTopology(acmFixture,true)]
+const groups=[...new Set(views.flat(2).flatMap(h=>h.sets))],axes=['cloud','set','env','team'],axesLabels=['云平台','ACM 集群集','环境','业务线'],tones=['#2262b6','#097c72','#8156ab','#ac571d']
+const menus=[['fleet','多云拓扑','hub'],['groups','分组管理','box'],['snapshot','ACM 快照','guard'],['install','安装向导','server'],['runs','执行中心','clock'],['reports','验收报告','guard'],['library','任务与参数','code']]
+const action=(a,t,cls='',disabled=false)=>button(a,t,false,disabled,'class="'+cls+'"')
+const chip=(t,k='')=>'<span class="chip '+k+'">'+t+'</span>'
+const seg=(key,choices,current)=>'<div class="seg">'+choices.map((n,i)=>button(key+':'+i,n,false,false,'aria-pressed="'+(i===current)+'"')).join('')+'</div>'
+const select=(key,label,choices,n)=>field(label,key,choices.map((v,j)=>[j,v]),n)
+const checkbox=(k,t,value=false)=>'<label class="check"><input type="checkbox" data-field="'+k+'" '+(value?'checked':'')+'>'+t+'</label>'
+const title=(t,sub,buttons='')=>'<div class="space title"><div><h1>'+t+'</h1><p>'+sub+'</p></div><div class="actions">'+buttons+'</div></div>'
+const note=(text,bad=false)=>'<div class="note '+(bad?'warning':'')+'">'+text+'</div>'
+const codeBlock=v=>'<pre>'+esc(typeof v==='string'?v:JSON.stringify(v,null,2))+'</pre>'
+const numbered=n=>String(n).padStart(2,'0')
+const time=()=>new Date().toLocaleString('zh-CN',{hour12:false})
+let mode=0,axis=0,scope=0,env=0,team=3,gitops=true,screen='fleet',selected=[],focus=-1,approved=false,scenario=0,showReview=false
+let runs=[],current=null,timer=null,toastTimer,openRun=0,libTab=0,libValues={},flagKey=Object.keys(catalog.flags).indexOf('apsara_from'),tplCloud=0,tplKey=0
+const fleet=[]
+function create(name,cloud,set,env,team,state,count){
+ const c={id:fleet.length,name,cloud,set,env,team,state,count}
+ c.config={...initial(cloud),cluster_name:name}
+ c.zone=cloud===0&&count%2===0?2:1
+ c.rep=Math.min(3,count/c.zone)
+ c.net=c.id===2?1:c.id===1?2:c.id%16
+ c.run=newRun()
+ fleet.push(c)
+ return c
+}
+for(const row of views[0][0].rows){
+ const c=create(row.name,row.cloud,groups.indexOf(row.set),row.env,row.team,row.state,row.workers)
+ c.clusterId=row.clusterId
+}
+const hub=c=>mode&&c.cloud===1?'hub-private':'hub-main'
+const draftBindings=views.map(view=>Object.fromEntries(view.map(h=>[
+ h.id,new Set(h.boundSets.map(name=>groups.indexOf(name)))
+])))
+const bindingsForMode=()=>draftBindings[mode]
+
+function evidenceFor(c){
+ const source=views[mode].find(h=>h.id===hub(c)).rows.find(row=>row.clusterId===c.clusterId)
+ if(!source)return {reasons:['缺少 ACM 集群登记']}
+ const reasons=[...source.reasons]
+ if(c.name!==source.name || c.cloud!==source.cloud || groups[c.set]!==source.set ||
+   c.env!==source.env || c.team!==source.team || c.state!==source.state || !bound(c)){
+   reasons.push('草稿与快照不一致')
+ }
+ return {...source,reasons}
+}
+function snapshotView(){
+ const rows=views[mode].flatMap(h=>h.rows)
+ return title('ACM 数据快照','retail / retail-demo · 固定回放时刻 '+demoScope.asOf,
+   action('nav:fleet','返回拓扑')+action('nav:groups','管理草稿','primary'))+
+ '<div class="panel"><div class="numbers">'+[
+ ['管理域',views[mode].length],['纳管集群',rows.length],['策略合规',rows.filter(r=>r.compliance==='Compliant').length],
+ ['可演练交付',rows.filter(r=>!r.reasons.length).length]
+ ].map(([label,n])=>'<div class="metric"><small>'+label+'</small><b>'+n+'</b></div>').join('')+
+ '<div class="topgap">'+note('只读样例 · 有效期 300 秒。下表保留原始决策，分组编辑只影响草稿。展开集群查看证据。')+'</div></div>'+
+ views[mode].map(h=>'<div class="panel topgap"><div class="space"><h2>'+h.id+'</h2>'+chip('Placement / storefront','info')+'</div>'+
+ '<p class="small">命名空间绑定 · '+h.boundSets.join('、')+'　 /　策略 · baseline (inform)</p>'+
+ h.rows.map(r=>'<details><summary><div class="listrow"><span><b>'+r.name+'</b><small class="block">'+r.set+' · '+states[r.state]+'</small></span>'+
+ '<span>'+r.compliance+'<small class="block">Search · '+(r.workers??'未知')+' Worker / '+(r.pvcs??'未知')+' PVC</small></span>'+
+ '<span>'+chip(r.reasons.length?'暂停交付':'可演练交付',r.reasons.length?'hold':'ok')+'<small class="block">'+(r.reasons.join('、')||r.decision)+'</small></span></div></summary>'+codeBlock(r)+'</details>').join('')+'</div>').join('')
+}
+const bound=c=>bindingsForMode()[hub(c)].has(c.set)
+const allowed=c=>bound(c)&&(scope===-1||c.set===scope)
+function reject(c){
+ if(!bound(c))return '集群集未绑定'
+ if(!allowed(c))return '集群集未选中'
+ if(env!==3&&env!==c.env||team!==3&&team!==c.team)return '标签不匹配'
+ if(c.state)return states[c.state]+' · 暂停'
+ if(c.cloud===2)return '仅纳管展示'
+ return ''
+}
+const candidates=()=>fleet.filter(c=>!reject(c))
+const targets=()=>selected.map(id=>fleet[id]).filter(c=>c&&!reject(c))
+function syncSelection(auto=false){
+ selected=(auto?candidates():targets()).map(c=>c.id)
+ if(!selected.includes(focus))focus=selected[0]??-1
+ approved=false;showReview=false;tech=false
+}
+function bind(c){
+ const i=c.cloud
+ configs[i]=c.config;plans[i]=c.run
+ s.rep[i]=c.rep;s.zones[i]=c.zone;s.net[i]=c.net
+ return i
+}
+function describe(c){
+ const i=bind(c)
+ const envVars=values(i),tasks=plan(i).flat().map(t=>({...t,target:c.name,hub:hub(c),cloud:i,uid:c.id}))
+ return {name:c.name,id:c.id,cloud:i,acm:evidenceFor(c),credentialProfile:options.profile[c.config.profile][1],hub:hub(c),set:groups[c.set],environment:envs[c.env],business:teams[c.team],config:envVars,once:{...c.run},workers:active(i,4)?nowWorkers(i):null,tasks}
+}
+function toast(t){const n=document.getElementById('toast');n.textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.textContent='',3300)}
+function modal(t,content){
+ dlg.innerHTML='<div class="space"><h2>'+t+'</h2>'+action('close','关闭')+'</div><div class="topgap">'+content+'</div>'
+ if(!dlg.open)dlg.showModal()
+}
+function domain(key){
+ const members=fleet.filter(c=>hub(c)===key)
+ if(!members.length)return ''
+ const dict=[clouds,groups,envs,teams][axis]
+ const buckets=dict.map((label,n)=>{
+  const list=members.filter(c=>c[axes[axis]]===n)
+  if(!list.length)return ''
+  return '<div class="branch"><div class="bucket" style="--tone:'+tones[n%4]+'"><div class="space group"><span>'+icon(axis?'box':n===1?'office':'cloud')+' '+label+'</span><span class="n">'+list.length+'</span></div>'+list.map(nodeCard).join('')+'</div></div>'
+ }).filter(Boolean)
+ return '<div class="domain"><div class="hub">'+icon('hub',24)+'<div><b>ACM · '+key+'</b><small>'+members.length+' 个集群 · '+(mode?'独立域快照':'共享管理域')+'</small></div></div><div class="trunk"></div><div class="branches" style="--n:'+buckets.length+'">'+buckets.join('')+'</div></div>'
+}
+function nodeCard(c){
+ const picked=selected.includes(c.id),why=reject(c)
+ return '<div class="cluster '+(picked?'chosen':'')+'"><div class="space"><div class="row"><input type="checkbox" aria-label="选择 '+c.name+'" data-field="pick:'+c.id+'" '+(picked?'checked':'')+(why?' disabled':'')+'>'+action('edit:'+c.id,c.name,'link')+'</div>'+chip('<span class="dot"></span>'+states[c.state],['ok','err','hold'][c.state])+'</div><div class="meta">'+(axis?clouds[c.cloud]:groups[c.set])+' · '+(axis===2?teams[c.team]:envs[c.env])+' · '+c.count+' Worker</div><div class="hint '+(picked?'yes':'no')+'">'+(why|| (picked?'✓ 已选为向导目标':'可选目标'))+icon('server',14)+'</div></div>'
+}
+function filters(){
+ return '<div class="fields">'+field('筛选已绑定集群集','scope',[[-1,'所有已绑定集合'],...groups.map((g,n)=>[n,g]).filter(([n])=>bindingsForMode()['hub-main'].has(n)||(mode&&bindingsForMode()['hub-private'].has(n)))],scope)+select('env','环境标签',[...envs,'全部环境'],env)+select('team','业务标签',[...teams,'全部业务线'],team)+'</div>'
+}
+function fleetView(){
+ return title('多云集群拓扑','ACM 资源样例 · 管理关系视图 · '+fleet.length+' 个集群，'+fleet.filter(c=>!c.state).length+' 个可用',action('new','＋ 添加模拟集群')+action('nav:install','配置安装计划 ('+selected.length+') →','primary',!targets().length))+
+ '<div class="panel flush"><div class="space linebar">'+seg('axis',axesLabels,axis)+'<span class="small">按分组查看 · 点击集群名编辑</span></div><div class="board">'+domain('hub-main')+domain('hub-private')+'</div><div class="linebar"><div class="space"><h3>目标选择 · retail-demo</h3>'+action('match','选中全部候选','link')+'</div>'+filters()+
+ '<div class="space"><span class="small">'+selected.length+' 个已选 / '+candidates().length+' 个候选 · 交付前复核模拟决策</span>'+action('nav:snapshot','查看 ACM 快照 →','link')+action('nav:groups','管理分组 →','link')+'</div></div></div><div class="topgap">'+note(mode?'两侧按独立边界预览，计划按 Hub 分开审批和运行。快照无实时同步。':'AWS 仅作纳管样例。连接线表示管理关系。集群分组和标签不授予云资源操作权限。')+'</div>'
+}
+function editCluster(id){
+ const c=fleet[id]||{name:'ocp-'+(fleet.length+1),cloud:0,set:2,env:2,team:2,state:2,count:2}
+ modal(id<0?'添加模拟集群':'编辑集群 · '+c.name,'<form id="clusterForm" data-id="'+id+'"><div class="fields">'+(id<0?'<label>集群名称<input id="clusterName" required pattern="[a-z][a-z0-9\\-]{0,22}[a-z0-9]" maxlength="24" value="'+c.name+'"></label>'+select('draftcloud','云平台',clouds,0):'')+select('draftset','ACM 集群集',groups,c.set)+select('draftenv','环境',envs,c.env)+select('draftteam','业务线',teams,c.team)+select('draftstate','模拟观测状态',states,c.state)+'</div>'+note('分组变更会重新计算候选集。真实场景需核对 Hub 授权，名称和标签均不能作为写入凭证。')+'<div id="editWarn" class="error"></div><div class="space topgap"><span class="small">样例修改仅在当前页面生效</span><button type="submit" class="primary">保存并更新拓扑</button></div></form>')
+}
+function groupView(){
+ return title('分组管理','按管理域、集群集和业务标签核对安装范围',action('newGroup','＋ 新建集群集')+action('new','添加模拟集群'))+
+ '<div class="panel"><div class="space"><h2>retail-demo · 命名空间绑定</h2>'+chip('仅修改本地样例','info')+'</div>'+
+ (mode?['hub-main','hub-private']:['hub-main']).map(h=>'<div class="item"><b>'+h+'</b><div class="row spacer">'+groups.map((g,n)=>checkbox('binding:'+h+':'+n,g+' ('+fleet.filter(c=>hub(c)===h&&c.set===n).length+')',bindingsForMode()[h].has(n))).join('')+'</div></div>').join('')+
+ '<p class="small spacer">取消绑定会移除相应目标。绑定后仍需重新选择目标，不授予实际访问权限。</p>'+filters()+
+ '<div class="topgap">'+fleet.map(c=>'<div class="listrow"><div><b>'+c.name+'</b><small class="block">'+hub(c)+' / '+clouds[c.cloud]+'</small></div><div>'+groups[c.set]+' · '+envs[c.env]+' · '+teams[c.team]+'<small class="block">'+(reject(c)||'符合安装筛选条件')+'</small></div>'+action('edit:'+c.id,'修改归属')+'</div>').join('')+'</div><div class="space endbar">'+action('nav:fleet','返回拓扑')+action('matchInstall','为 '+candidates().length+' 个候选配置计划','primary',!candidates().length)+'</div></div>'
+}
+function targetBar(){
+ return '<div class="panel space topgap"><div class="row">'+targets().map(c=>action('target:'+c.id,c.name,c.id===focus?'primary':'')).join('')+'</div>'+action('nav:fleet','更改目标','link')+'</div>'
+}
+function install(){
+ const c=fleet[focus]
+ if(!c||!targets().includes(c))return empty('尚未选择可用目标','在拓扑中选择公有云或专有云集群。','fleet','选择集群')
+ if(showReview)return review()
+ const i=bind(c),tasks=plan(i)
+ if(section&&!active(i,section))section=0
+ const previous=sections.reduce((n,x,j)=>j<section&&(j===0||active(i,j))?j:n,0)
+ const next=sections.findIndex((x,j)=>j>section&&active(i,j))
+ return title('安装流程向导',clouds[i]+' / '+hub(c)+' / '+groups[c.set]+' · 每个目标独立保存草稿',action('review','核对全部计划 →','primary'))+
+ targetBar()+'<div class="wizard topgap"><div class="panel stepper">'+sections.map((name,j)=>action('step:'+j,'<span class="disc">'+(j+1)+'</span><span>'+name+'<small>'+(tasks[j].length?tasks[j].length+' 项任务':j?'不在本次范围':'范围选择')+'</small></span>',section===j?'on':'',j>0&&!active(i,j))).join('')+'</div><div class="panel">'+guide(i)+'<div class="space endbar">'+action('step:'+previous,'上一步','',!section)+(next<0?action('review','核对全部计划','primary'):action('step:'+next,'下一步 →','primary'))+'</div></div></div>'
+}
+function conflicts(batch){
+ const seen=new Set(),issues=[]
+ for(const t of batch){
+ if(t.tasks.some(task=>task.status==='模拟交付') && t.acm.reasons.length)
+   issues.push(t.name+' 暂停 GitOps 交付 · '+t.acm.reasons.join('、')+'。请核对 ACM 快照或选择「仅核对纳管」。')
+ const key=t.hub+'/'+t.config.vpc_cidr
+ if(seen.has(key))issues.push('同一管理域内规划的示例网段相同，请调整 '+t.name+' 的 VPC。')
+ seen.add(key)
+ if(t.workers&&t.once.scale){
+ const n=t.workers/t.config.worker_zone_count
+ if(n<t.once.min||n>[3,5,8][t.once.max])issues.push(t.name+' 每区副本超出伸缩上下限。')
+ }
+ }
+ return issues
+}
+function review(){
+ const batch=targets().map(describe),issues=conflicts(batch)
+ return title('核对安装计划','确认后锁定演练快照。仅本次覆盖值会在下一轮重置，现场参数保留占位。',action('revise','继续编辑'))+
+ (issues.length?note(issues.join(' '),true):'')+batch.map(t=>{
+ const needs=[...new Set(t.tasks.flatMap(x=>x.needs))]
+ const changes=t.tasks.filter(x=>Object.keys(x.params).length)
+ return '<div class="panel topgap"><div class="space"><h2>'+t.name+' · '+clouds[t.cloud]+'</h2>'+chip(t.hub+' / '+t.tasks.length+' 项任务','info')+'</div><p class="small">'+runOptions.start[t.once.start]+' → '+runOptions.end[t.once.end]+' · '+t.config.vpc_cidr+' · '+t.config.installation_method+' · 身份 '+t.credentialProfile+'</p>'+
+ '<div class="row spacer">'+chip(t.workers?'默认 '+t.config.worker_zone_count*t.config.replicas_per_zone+' → 目标 '+t.workers+' Worker':'不变更节点池')+chip('附加验证 · '+(t.tasks.some(z=>z.status==='可能计费'||z.status==='单独授权')?'涉及费用':'未选择计费测试'),'hold')+'</div>'+
+ (needs.length?'<div class="warn spacer">需现场核验 · '+needs.join('、')+'</div>':'')+
+ '<details><summary>ACM 决策 · '+(t.acm.reasons.join('、')||'符合交付演练条件')+'</summary>'+codeBlock(t.acm)+'</details><details><summary>本次传参 · '+changes.length+' 项任务</summary>'+changes.map(x=>'<div class="item">'+x.title+'<div class="mono">'+esc(JSON.stringify(x.params))+'</div></div>').join('')+'</details><details><summary>环境默认值</summary>'+codeBlock(t.config)+'</details></div>'
+ }).join('')+
+ '<div class="panel topgap"><h2>演练设置</h2><div class="fields">'+select('scenario','场景',['正常流程','首个目标模拟失败并重试','首个目标模拟阻塞'],scenario)+select('gitops','ACM 应用交付',['仅核对纳管','纳管及 GitOps 交付'],+gitops)+'</div>'+
+ note('只演练步骤与验收判定。真实写操作、回归、身份变更和计费测试均须单独授权。隔离域分别确认。')+
+ '<div class="topgap">'+checkbox('approve','确认目标和参数，仅启动离线模拟',approved)+'</div><div class="space endbar">'+action('revise','返回向导')+action('launch','生成演练并开始 →','primary',!!issues.length||!approved||!batch.length)+'</div></div>'
+}
+function empty(t,desc,dest,btn){return '<div class="panel"><h2>'+t+'</h2><p class="dim">'+desc+'</p><div class="topgap">'+action('nav:'+dest,btn,'primary')+'</div></div>'}
+const runState={cancelled:'已终止',pending:'等待中',running:'执行中',paused:'已暂停',failed:'失败',blocked:'已阻塞',passed:'模拟通过',skipped:'未安排',approval:'待模拟确认'}
+const statusKind={cancelled:'hold',pending:'',running:'info',paused:'hold',failed:'err',blocked:'hold',passed:'ok',skipped:'',approval:'hold'}
+const badge=k=>chip(runState[k],statusKind[k])
+function makeRun(batch,scene,n){
+ const tasks=batch.flatMap(c=>c.tasks.map(t=>({...t,state:'pending',attempts:0,events:[]})))
+ return {id:'LAB-'+String(n).padStart(3,'0'),date:time(),mode,scenario:scene,batch,tasks,cursor:0,state:'pending',faultAt:Math.min(tasks.length-1,Math.max(0,tasks.findIndex(t=>t.idx>=2))),faulted:false,confirmedHubs:[],finished:null}
+}
+function logTask(t,text){t.events.push({time:time(),text})}
+function begin(r){
+ const t=r.tasks[r.cursor]
+ if(!t){r.state='passed';r.finished=time();return}
+ const needDomain=!r.confirmedHubs.includes(t.hub)
+ if(needDomain||(!t.acked&&(t.needs.length||['需确认','人工审批','单独授权','可能计费','会变更资源'].includes(t.status)))){
+ t.state=r.state='approval'
+ logTask(t,needDomain?'等待管理域模拟确认':'等待模拟审批 · '+(t.needs.join('、')||t.status));return
+ }
+ t.state=r.state='running';t.attempts++;logTask(t,'第 '+t.attempts+' 次演练 · '+t.title)
+}
+function advance(r){
+ if(r.state!=='running')return
+ const t=r.tasks[r.cursor]
+ if(!r.faulted&&r.scenario&&r.cursor===r.faultAt){
+ r.faulted=true;r.state=t.state=r.scenario===1?'failed':'blocked'
+ logTask(t,r.scenario===1?'演练故障 · 操作机请求超时，检查网络与上次资源记录后重试。':'演练阻塞 · 目标身份与样例登记不一致，重新核验身份后继续。');return
+ }
+ t.state='passed';logTask(t,'模拟完成 · '+t.detail);r.cursor++;begin(r)
+}
+function acknowledge(r){
+ const t=r.tasks[r.cursor]
+ if(!t)return
+ if(r.state==='approval'){
+ if(!r.confirmedHubs.includes(t.hub)){r.confirmedHubs.push(t.hub);logTask(t,'已确认模拟域 '+t.hub)}
+ else{t.acked=true;logTask(t,'已模拟确认，不代表真实授权')}
+ begin(r)
+ }else if(['blocked','failed'].includes(r.state)){logTask(t,'模拟复核后从本项重试');begin(r)}
+ else if(r.state==='paused'){t.state=r.state='running';logTask(t,'继续演练')}
+}
+function start(){
+ const batch=targets().map(describe)
+ if(!approved||!batch.length||conflicts(batch).length||runs.some(x=>!x.finished))return
+ current=makeRun(batch,scenario,runs.length+1)
+ runs.unshift(current)
+ for(const t of batch)fleet[t.id].run=newRun()
+ scenario=0;section=0;showReview=false;approved=false;screen='runs';openRun=0;begin(current)
+}
+function pause(r){if(r.state==='running'){const t=r.tasks[r.cursor];t.state=r.state='paused';logTask(t,'手动暂停')}}
+function cancelRun(r){
+ if(!r||r.finished)return
+ for(const t of r.tasks.slice(r.cursor)){
+  t.state='cancelled';logTask(t,'模拟终止，未继续执行')
+ }
+ r.state='cancelled';r.finished=time()
+}
+function drive(){
+ clearTimeout(timer)
+ const running=runs.find(r=>r.state==='running')
+ if(!running)return
+ timer=setTimeout(()=>{advance(running);if(['runs','reports'].includes(screen)&&running===current){openRun=Math.min(running.cursor,running.tasks.length-1);render()}else drive()},1150)
+}
+function chooseRun(){
+ return '<select aria-label="选择演练" class="barselect" data-field="runId">'+runs.map(r=>'<option value="'+r.id+'" '+(r===current?'selected':'')+'>'+r.id+' · '+runState[r.state]+' · '+r.date+'</option>').join('')+'</select>'
+}
+const phaseState=tasks=>!tasks.length?'skipped':tasks.every(x=>x.state==='passed')?'passed':tasks.find(x=>x.state!=='passed')?.state||'pending'
+function phaseTable(r,c,detail){
+ return sections.map((label,j)=>{
+ const ts=r.tasks.filter(t=>t.uid===c.id&&t.idx===j),status=phaseState(ts)
+ const line='<div class="space"><b>'+numbered(j+1)+'　'+label+'</b><span class="row"><span class="small">'+ts.filter(t=>t.state==='passed').length+' / '+ts.length+'</span>'+badge(status)+'</span></div>'
+ if(!detail||!ts.length)return '<div class="item">'+line+'</div>'
+ return '<div class="item">'+line+ts.map(t=>{
+ const index=r.tasks.indexOf(t)
+ return '<button class="taskrow '+(openRun===index?'on':'')+'" data-action="inspect:'+index+'"><span>'+t.title+'</span>'+badge(t.state)+'</button>'
+ }).join('')+'</div>'
+ }).join('')
+}
+function control(r){
+ const t=r.tasks[r.cursor]
+ if(r.finished)return action('nav:reports','查看验收结果 →','primary')
+ if(r.state==='running')return action('pause','暂停')+action('advance','下一项')+action('fast','推进到下一确认点','primary')
+ if(r.state==='approval')return action('ack',r.confirmedHubs.includes(t.hub)?'模拟确认此项':'确认模拟域 '+t.hub,'primary')
+ return action('ack',r.state==='paused'?'继续演练':r.state==='failed'?'模拟修复并重试':'模拟核实后重试','primary')
+}
+function execution(){
+ if(!current)return empty('暂时没有演练','从多云拓扑选择集群，再进入向导核对执行参数。','install','配置安装计划')
+ const r=current,t=r.tasks[openRun]||r.tasks[0],activeTask=r.tasks[r.cursor],pct=Math.floor(r.cursor/r.tasks.length*100)
+ return title('执行中心','按集群保留独立配置和步骤日志 · 无远程操作',chooseRun())+
+ '<div class="panel"><div class="space"><div class="row">'+badge(r.state)+'<b>'+(r.state==='cancelled'?'已终止，保留先前记录':activeTask?activeTask.target+' / '+activeTask.title:'已完成全部演练')+'</b></div><b>'+pct+'%</b></div><div class="meter"><div style="width:'+pct+'%"></div></div>'+
+ '<div class="space"><span class="small">'+r.cursor+' / '+r.tasks.length+' 项已模拟完成</span><div class="actions">'+(!r.finished?action('stop','终止演练'):'')+control(r)+'</div></div>'+
+ (activeTask&&['failed','blocked','approval'].includes(r.state)?'<div class="topgap">'+note(activeTask.events.at(-1).text,true)+'</div>':'')+'</div>'+
+ '<div class="split topgap"><div class="panel">'+r.batch.map(c=>'<div class="space"><h2>'+c.name+'</h2>'+chip(c.hub)+'</div>'+phaseTable(r,c,true)+'<br>').join('')+'</div>'+
+ '<div class="panel evidence"><div class="space"><h3>'+t.title+'</h3>'+badge(t.state)+'</div><div class="small">'+t.target+' · '+t.hub+' · 第 '+t.attempts+' 次</div><p class="topgap">'+t.detail+'</p><h3 class="topgap">事件记录</h3>'+(t.events.map(e=>'<div class="item"><span class="date">'+esc(e.time)+'</span><br>'+e.text+'</div>').join('')||'<div class="small">尚未开始</div>')+
+ '<h3 class="topgap">本次传参</h3>'+(Object.keys(t.params).length?codeBlock(t.params):'<p class="small">无额外参数</p>')+
+ '<details><summary>技术详情</summary>'+technical(t)+'</details>'+action('nav:reports','检查验收证据 →','link')+'</div></div>'
+}
+function acceptance(r,c){
+ const ts=r.tasks.filter(t=>t.uid===c.id),has=k=>ts.find(t=>t.file===k)
+ const reg=has('platform-regression'),live=reg?.params.regression_mode==='live'?reg:null
+ const storage=has('13-csi-smoke')||live
+ const rows=[
+ ['安装与集群登记',ts.find(t=>t.idx===2&&t.file!=='platform-security-audit'&&(/07-install/.test(t.file)||t.params.apsara_to==='07')),'集群 ID、版本和安装记录'],
+ ['组件版本匹配',has('platform-versions')||has('platform-compatibility'),'组件版本锁及渲染结果'],
+ ['OLM 安全审计',has('platform-security-audit'),'安全基线及驱动归属'],
+ ['云组件安装',ts.find(t=>t.file==='08-deploy-post-install'||t.params.apsara_to==='08'),'控制器副本和驱动就绪状态'],
+ ['专用 Worker 身份',has('platform-worker-client'),'服务账号、权限边界与凭据期限'],
+ ['Worker 池与扩缩容',ts.find(t=>t.file==='12-capa-machinedeployment'||t.params.apsara_from==='12')||live,'节点就绪、伸缩前后实例清单'],
+ ['ECS 归属保护',live,'云实例 ID、UID 标签与 VPC 核对'],
+ ['云盘读写与快照恢复',storage,'恢复前后数据校验值'],
+ ['CSI 停用与卸载保护',live,'保护判定及驱动恢复记录'],
+ ['身份系统集成',null,'OIDC、LDAP 与角色权限专项证据'],
+ ['负载均衡与网络',has('15-ccm-dataplane'),'业务响应及临时负载均衡清理'],
+ ['回归检查',reg,'控制器版本与就绪状态'],
+ ['ACM 目标与策略',ts.find(t=>t.status==='模拟观测'),'真实 Hub 决策、合规状态与采集时间'],
+ ['GitOps 交付与回退',ts.find(t=>t.status==='模拟交付'),'版本摘要、应用健康与回退证据'],
+ ['清理后人工验收',null,'需实机报告、资源清单及人工清理确认']
+ ]
+ return rows.map(([name,t,need])=>({name,need,state:t?.state||'skipped',evidence:t?.events.at(-1)?.text||'无执行记录',real:'NOT_TESTED'}))
+}
+function reports(){
+ if(!current)return empty('暂无验收记录','完成演练或查看执行中的阶段结果。','runs','进入执行中心')
+ const r=current
+ return title('工程验收报告','仅限演练 · 当前版本未连接真实环境',chooseRun()+action('export','导出 JSON')+action('print','打印 / PDF'))+
+ '<div class="panel"><div class="space"><h2>'+r.id+' / '+(r.mode?'独立双 Hub':'共享 Hub')+'</h2>'+badge(r.state)+'</div><div class="small">'+r.date+' · 来源 '+catalog.version.slice(0,8)+'</div><div class="numbers topgap">'+[['目标集群',r.batch.length],['模拟完成',r.cursor+' / '+r.tasks.length],['重试次数',r.tasks.reduce((n,t)=>n+Math.max(0,t.attempts-1),0)],['实机结论','未实测']].map(([label,n])=>'<div class="metric"><small>'+label+'</small><b>'+n+'</b></div>').join('')+'</div><div class="topgap">'+note('模拟完成仅表示流程走通。未连接云端、ACM 或执行器，不能登记实机通过。',true)+'</div></div>'+
+ r.batch.map(c=>'<div class="panel topgap"><div class="space"><h2>'+c.name+' · '+clouds[c.cloud]+'</h2>'+chip(c.hub+' / '+c.set)+'</div><details><summary>ACM 计划快照</summary>'+codeBlock(c.acm)+'</details><details><summary>六阶段执行状态</summary>'+phaseTable(r,c,false)+'</details><div class="listrow"><b>验收项</b><b>需补充的现场证据</b><b>模拟状态</b></div>'+acceptance(r,c).map(x=>'<div class="listrow"><span>'+x.name+'</span><span class="small">'+x.need+'</span>'+badge(x.state)+'</div>').join('')+'</div>').join('')
+}
+function reportJSON(r){
+ return {mode:'simulation',replayAsOf:demoScope.asOf,hubMode:r.mode?'isolated':'shared',liveEvidence:false,verdict:'NOT_TESTED',source:catalog.version,runId:r.id,time:r.date,finished:r.finished,state:r.state,targets:r.batch.map(c=>({...c,phases:sections.map((name,j)=>({name,state:phaseState(r.tasks.filter(t=>t.uid===c.id&&t.idx===j))})),tasks:r.tasks.filter(t=>t.uid===c.id),checks:acceptance(r,c)}))}
+}
+function paramList(){
+ const all=Object.keys(catalog.flags)
+ const k=all[flagKey]||'apsara_from'
+ const files=Object.keys(schema).filter(f=>schema[f][k])
+ return '<div class="fields">'+select('flags','显式传参索引 · '+all.length+' 项',all,all.indexOf(k))+'</div><h2>'+presets[k].label+'</h2>'+codeBlock(k)+'<div class="row">'+files.map(f=>action('file:'+f,labels[f])).join('')+'<h3 class="topgap">仓库出处</h3>'+catalog.flags[k].map(x=>'<p class="mono">'+esc(x)+'</p>').join('')
+}
+function refPanel(){
+ const keys=catalog.keys[tplCloud],k=keys[tplKey],files=Object.keys(catalog.books).filter(f=>catalog.books[f].refs.includes(k))
+ return '<div class="fields">'+select('tplCloud','模板来源',names,tplCloud)+select('tplKey','模板顶层字段 · '+keys.length+' 项',keys,tplKey)+'</div>'+
+ note('只读取公开模板的键名。静态引用不含所有外部任务和动态展开，现场凭据不在本页面输入。')+
+ (k==='cloud_env'?codeBlock(catalog.env):'')+'<h3 class="topgap">直接引用</h3><div class="row spacer">'+(files.map(f=>action('file:'+f,labels[f])).join('')||'未直接匹配')+'</div>'
+}
+function library(){
+ const files=Object.keys(catalog.books),b=catalog.books[book],fields=schema[book],retired=/^11-|LEGACY/.test(book)
+ const form=Object.entries(fields).map(([k,o])=>{
+ const val=libValues[book]?.[k]??0
+ return '<label>'+o.label+'<span class="mono">'+k+'</span><select data-field="lib:'+k+'" '+(retired||!o.variants.length?'disabled':'')+'>'+['继承 / 未传入',...o.variants].map((v,j)=>'<option value="'+j+'" '+(j===val?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
+ }).join('')
+ const sample={}
+ for(const [k,n] of Object.entries(libValues[book]||{})){
+ const v=fields[k].variants[n-1]
+ if(v!=null&&v!=='auto')sample[k]=['true','false'].includes(v)||/^\d+$/.test(v)?JSON.parse(v):v
+ }
+ const preview='<div class="fields">'+select('book','选择任务 · '+files.length+' 项',files.map(f=>labels[f]),files.indexOf(book))+'</div><div class="space"><h2>'+labels[book]+'</h2>'+chip(retired?'历史入口 · 禁止运行':'参数沙盘 · 不写入计划',retired?'err':'info')+'</div>'+
+ '<div class="mono spacer">'+book+'.yml</div><div class="fields">'+form+'</div>'+
+ (form?'<div class="small">禁用项由向导推导、受控引用或审批提供。以下为独立参数样例，不校验跨任务依赖。</div>'+(sample.teardown_preserves_ai&&sample.delete_mirror_snapshots?note('保留安装服务与删除镜像快照不能同时启用。',true):codeBlock(sample)):'<p class="small">未映射单独的执行参数，请查阅模板及导入步骤。</p>')+
+ (b.imports.length?'<h3>导入步骤</h3><div class="row">'+b.imports.map(f=>action('file:'+f,labels[f])).join('')+'</div>':'')+
+ '<details><summary>底层任务名称 · '+b.tasks.length+' 项</summary><ol>'+b.tasks.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ol></details>'
+ return title('任务与参数','仓库快照 '+catalog.version.slice(0,8)+' · 根据安装入口和操作指南整理，独立沙盘不执行命令',action('nav:install','返回安装向导'))+'<div class="panel">'+seg('libTab',['任务目录','执行参数','环境模板'],libTab)+(libTab===0?preview:libTab===1?paramList():refPanel())+'</div>'
+}
+function render(){
+ const page={fleet:fleetView,groups:groupView,snapshot:snapshotView,install,runs:execution,reports,library}[screen]
+ app.innerHTML='<div class="shell"><aside><div class="brand"><svg width="32" height="36" viewBox="0 0 34 36" aria-hidden="true"><path d="M3 12 17 4l14 8v14l-14 8-14-8zM3 12l14 8 14-8M17 20v14" fill="none" stroke="currentColor" stroke-width="2.7"/><path fill="#ff7059" d="M17 0 34 9l-6 4-11-6-11 6-6-4z"/></svg><div><b>AEVP</b><small>ENGINEERING</small></div></div><nav>'+menus.map(([id,label,k],n)=>(n===0||n===3||n===6?'<div class="cap">'+({0:'ACM 管理域',3:'工程交付',6:'工程参考'})[n]+'</div>':'')+action('nav:'+id,icon(k)+label+(n===4&&runs.length?'<span class="count">'+runs.length+'</span>':''),screen===id?'on':'')).join('')+'</nav><div class="navend"><b>OpenShift 4.20.50</b><br>CAPA 0.1.26 · CSI 0.1.16<br>源码 '+catalog.version.slice(0,8)+'</div></aside><main><header class="space"><div class="row"><b>OpenShift on Alibaba Cloud</b><span class="small">/　工程验证门户</span></div><div class="row">'+chip('离线演练 · Hub 未连接','hold')+'<select aria-label="管理域模式" data-field="mode"><option value="0">共享 Hub</option><option value="1" '+(mode?'selected':'')+'>双 Hub 隔离快照</option></select></div></header><article>'+page()+'</article></main></div>'
+ drive()
+}
+function nav(id){
+ screen=id;approved=false;showReview=false
+ if(id==='runs'&&runs[0]&&!runs[0].finished){current=runs[0];openRun=current.cursor}
+ window.scrollTo(0,0)
+}
+function getValue(k){return Number(dlg.querySelector('[data-field="'+k+'"]').value)}
+dlg.addEventListener('submit',e=>{
+ e.preventDefault()
+ const id=Number(e.target.dataset.id),name=dlg.querySelector('input')?.value.trim()
+ if(name!==undefined&&(!/^[a-z][a-z0-9-]{0,22}[a-z0-9]$/.test(name)||fleet.some(c=>c.name===name)||groups.includes(name))){
+ dlg.querySelector('#editWarn').textContent='请输入未使用的名称，2–24 位小写字母、数字或中划线。';return}
+ if(e.target.id==='newGroup')groups.push(name)
+ else{
+ const fields=['set','env','team','state'].map(x=>getValue('draft'+x))
+ if(id<0){
+ const added=create(name,getValue('draftcloud'),...fields,2)
+ if(!reject(added))selected.push(added.id)
+ }
+ else Object.assign(fleet[id],{set:fields[0],env:fields[1],team:fields[2],state:fields[3]})
+ }
+ dlg.close();syncSelection();render();toast('样例已更新，请复核目标选择')
+})
+function change(e){
+ const t=e.target,k=t.dataset.field,v=Number(t.value)
+ if(!k)return
+ const c=fleet[focus]
+ tech=!!document.getElementById('technical')?.open
+ if(k==='mode'){mode=v;scope=-1;syncSelection()}
+ else if(k.startsWith('binding:')){
+ const [,h,g]=k.split(':')
+ if(t.checked)bindingsForMode()[h].add(+g)
+ else bindingsForMode()[h].delete(+g)
+ scope=-1;syncSelection()
+ }
+ else if(k==='scope'||k==='env'||k==='team'){
+ if(k==='scope')scope=v
+ if(k==='env')env=v
+ if(k==='team')team=v
+ syncSelection()
+ }
+ else if(k.startsWith('pick:')){
+ const id=Number(k.split(':')[1])
+ if(t.checked&&!reject(fleet[id]))selected.push(id)
+ else selected=selected.filter(x=>x!==id)
+ syncSelection()
+ }
+ else if(k.startsWith('opt-')){
+ const key=k.slice(4),value=options[key][v][0]
+ if(key==='vpc_cidr')c.net=value
+ else if(key==='worker_zone_count')c.zone=value
+ else if(key==='replicas_per_zone')c.rep=value
+ else c.config[key]=value
+ approved=false
+ }
+ else if(k.startsWith('run-')){c.run[k.slice(4)]=v;if(c.run.end<first(c.run))c.run.end=first(c.run);approved=false}
+ else if(k==='approve')approved=t.checked
+ else if(k==='scenario'){scenario=v;approved=false}
+ else if(k==='gitops'){gitops=!!v;approved=false}
+ else if(k==='runId'){current=runs.find(r=>r.id===t.value);openRun=Math.min(current.cursor,current.tasks.length-1)}
+ else if(k==='book')book=Object.keys(catalog.books)[v]
+ else if(k==='flags')flagKey=v
+ else if(k==='tplCloud'){tplCloud=v;tplKey=0}
+ else if(k==='tplKey')tplKey=v
+ else if(k.startsWith('lib:'))(libValues[book]??={})[k.slice(4)]=v
+ else return
+ render()
+ app.querySelector('[data-field="'+k+'"]')?.focus({preventScroll:true})
+}
+function click(e){
+ const b=e.target.closest('button[data-action]')
+ if(!b||b.disabled)return
+ const [a,v]=b.dataset.action.split(':'),n=Number(v)
+ if(a==='close'){dlg.close();return}
+ if(a==='nav')nav(v)
+ else if(a==='axis')axis=n
+ else if(a==='edit'||a==='new'){editCluster(a==='edit'?n:-1);return}
+ else if(a==='newGroup'){modal('新建未绑定的集群集','<form id="newGroup"><label class="field">名称<input required maxlength="24" placeholder="例如 lab-east"></label><div id="editWarn" class="error"></div><div class="topgap">'+note('新集合默认没有 retail-demo 的授权。仅允许预览分组。')+'</div><button class="primary topgap">保存分组</button></form>');return}
+ else if(a==='match'||a==='matchInstall'){syncSelection(true);if(a==='matchInstall')nav('install')}
+ else if(a==='target'){focus=n;tech=false;approved=false}
+ else if(a==='step'){section=n;tech=false}
+ else if(a==='yaml'){modal('环境配置片段 · '+fleet[focus].name,note('仅供核对。未包含现场必填项、密钥和本次临时覆盖。')+codeBlock(values(bind(fleet[focus]))));return}
+ else if(a==='index'){libTab=1;nav('library')}
+ else if(a==='review'){showReview=true;approved=false;window.scrollTo(0,0)}
+ else if(a==='revise'){showReview=false;approved=false}
+ else if(a==='launch'){
+ if(runs.some(x=>!x.finished)){toast('请先完成正在进行的演练');nav('runs')}
+ else{start();window.scrollTo(0,0)}
+ }
+ else if(a==='inspect')openRun=n
+ else if(a==='stop')cancelRun(current)
+ else if(['ack','pause','advance','fast'].includes(a)){
+ if(a==='ack')acknowledge(current)
+ if(a==='pause')pause(current)
+ if(a==='advance')advance(current)
+ if(a==='fast')for(let i=0;i<current.tasks.length&&current.state==='running';i++)advance(current)
+ openRun=Math.min(current.cursor,current.tasks.length-1)
+ }
+ else if(a==='libTab')libTab=n
+ else if(a==='file'){book=v;libTab=0}
+ else if(a==='print'){window.print();return}
+ else if(a==='export'){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(reportJSON(current),null,2)],{type:'application/json'}))
+ const anchor=document.createElement('a');anchor.href=url;anchor.download=current.id+'-simulated.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1200);return
+ }
+ render()
+}
+syncSelection(true)
+app.addEventListener('click',click);dlg.addEventListener('click',click);app.addEventListener('change',change)
+render()
+
+</script>
+</body></html>

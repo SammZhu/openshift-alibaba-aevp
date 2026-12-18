@@ -1,0 +1,30 @@
+name: Portal CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: ACM, installation plans and Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Prepare test tools
+        run: python -m pip install -r requirements-ci.txt
+      - name: Run the Ansible verification entry point
+        run: ansible-playbook -i localhost, verify.yml -e browser_test=true
+      - name: Check the committed single-file portal
+        run: git diff --exit-code -- index.html

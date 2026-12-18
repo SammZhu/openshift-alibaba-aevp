@@ -1,0 +1,842 @@
+{
+  "format": "aevp-fixture/v1",
+  "shared": [
+    {
+      "id": "hub-main",
+      "tenant": "retail",
+      "namespace": "retail-demo",
+      "capturedAt": "2026-10-20T09:59:00Z",
+      "items": [
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "commerce"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSetBinding",
+          "metadata": {
+            "name": "commerce",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "clusterSet": "commerce"
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "Bound",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "finance"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSetBinding",
+          "metadata": {
+            "name": "finance",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "clusterSet": "finance"
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "Bound",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "sandbox"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "public-lab",
+            "uid": "demo-hub-main-public-lab",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "commerce",
+              "provider": "public",
+              "environment": "prod",
+              "business": "retail",
+              "demo-cluster-id": "sample-public-lab"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "ali-pay",
+            "uid": "demo-hub-main-ali-pay",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "finance",
+              "provider": "public",
+              "environment": "stage",
+              "business": "pay",
+              "demo-cluster-id": "sample-ali-pay"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "apsara-lab",
+            "uid": "demo-hub-main-apsara-lab",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "commerce",
+              "provider": "apsara",
+              "environment": "prod",
+              "business": "retail",
+              "demo-cluster-id": "sample-apsara-lab"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "apsara-dev",
+            "uid": "demo-hub-main-apsara-dev",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "sandbox",
+              "provider": "apsara",
+              "environment": "dev",
+              "business": "platform",
+              "demo-cluster-id": "sample-apsara-dev"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "aws-retail",
+            "uid": "demo-hub-main-aws-retail",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "commerce",
+              "provider": "aws",
+              "environment": "prod",
+              "business": "retail",
+              "demo-cluster-id": "sample-aws-retail"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "False"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "aws-pay",
+            "uid": "demo-hub-main-aws-pay",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "finance",
+              "provider": "aws",
+              "environment": "prod",
+              "business": "pay",
+              "demo-cluster-id": "sample-aws-pay"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta1",
+          "kind": "Placement",
+          "metadata": {
+            "name": "storefront",
+            "namespace": "retail-demo",
+            "uid": "placement-hub-main"
+          },
+          "spec": {
+            "clusterSets": [
+              "commerce"
+            ],
+            "predicates": [
+              {
+                "requiredClusterSelector": {
+                  "labelSelector": {
+                    "matchLabels": {
+                      "environment": "prod",
+                      "business": "retail"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta1",
+          "kind": "PlacementDecision",
+          "metadata": {
+            "name": "storefront-decision-1",
+            "namespace": "retail-demo",
+            "labels": {
+              "cluster.open-cluster-management.io/placement": "storefront"
+            },
+            "ownerReferences": [
+              {
+                "kind": "Placement",
+                "name": "storefront",
+                "uid": "placement-hub-main",
+                "apiVersion": "cluster.open-cluster-management.io/v1beta1"
+              }
+            ]
+          },
+          "status": {
+            "decisions": [
+              {
+                "clusterName": "public-lab",
+                "reason": "Selected"
+              },
+              {
+                "clusterName": "apsara-lab",
+                "reason": "Selected"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "Policy",
+          "apiVersion": "policy.open-cluster-management.io/v1",
+          "metadata": {
+            "name": "baseline",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "remediationAction": "inform"
+          },
+          "status": {
+            "status": [
+              {
+                "clustername": "public-lab",
+                "clusternamespace": "public-lab",
+                "compliant": "Compliant"
+              },
+              {
+                "clustername": "ali-pay",
+                "clusternamespace": "ali-pay",
+                "compliant": "NonCompliant"
+              },
+              {
+                "clustername": "apsara-lab",
+                "clusternamespace": "apsara-lab",
+                "compliant": "Compliant"
+              },
+              {
+                "clustername": "apsara-dev",
+                "clusternamespace": "apsara-dev",
+                "compliant": "Compliant"
+              },
+              {
+                "clustername": "aws-retail",
+                "clusternamespace": "aws-retail",
+                "compliant": "Compliant"
+              },
+              {
+                "clustername": "aws-pay",
+                "clusternamespace": "aws-pay",
+                "compliant": "Compliant"
+              }
+            ]
+          }
+        }
+      ],
+      "search": [
+        {
+          "cluster": "public-lab",
+          "uid": "demo-hub-main-public-lab",
+          "workers": 2,
+          "pvcs": 6,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "ali-pay",
+          "uid": "demo-hub-main-ali-pay",
+          "workers": 4,
+          "pvcs": 12,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "apsara-lab",
+          "uid": "demo-hub-main-apsara-lab",
+          "workers": 2,
+          "pvcs": 6,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "apsara-dev",
+          "uid": "demo-hub-main-apsara-dev",
+          "workers": 2,
+          "pvcs": 6,
+          "observedAt": "2026-10-20T09:00:00Z"
+        },
+        {
+          "cluster": "aws-retail",
+          "uid": "demo-hub-main-aws-retail",
+          "workers": 3,
+          "pvcs": 9,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "aws-pay",
+          "uid": "demo-hub-main-aws-pay",
+          "workers": 3,
+          "pvcs": 9,
+          "observedAt": "2026-10-20T09:59:00Z"
+        }
+      ]
+    }
+  ],
+  "isolated": [
+    {
+      "id": "hub-main",
+      "tenant": "retail",
+      "namespace": "retail-demo",
+      "capturedAt": "2026-10-20T09:59:00Z",
+      "items": [
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "commerce"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSetBinding",
+          "metadata": {
+            "name": "commerce",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "clusterSet": "commerce"
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "Bound",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "finance"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSetBinding",
+          "metadata": {
+            "name": "finance",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "clusterSet": "finance"
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "Bound",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "sandbox"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "public-lab",
+            "uid": "demo-hub-main-public-lab",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "commerce",
+              "provider": "public",
+              "environment": "prod",
+              "business": "retail",
+              "demo-cluster-id": "sample-public-lab"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "ali-pay",
+            "uid": "demo-hub-main-ali-pay",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "finance",
+              "provider": "public",
+              "environment": "stage",
+              "business": "pay",
+              "demo-cluster-id": "sample-ali-pay"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "aws-retail",
+            "uid": "demo-hub-main-aws-retail",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "commerce",
+              "provider": "aws",
+              "environment": "prod",
+              "business": "retail",
+              "demo-cluster-id": "sample-aws-retail"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "False"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "aws-pay",
+            "uid": "demo-hub-main-aws-pay",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "finance",
+              "provider": "aws",
+              "environment": "prod",
+              "business": "pay",
+              "demo-cluster-id": "sample-aws-pay"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta1",
+          "kind": "Placement",
+          "metadata": {
+            "name": "storefront",
+            "namespace": "retail-demo",
+            "uid": "placement-hub-main"
+          },
+          "spec": {
+            "clusterSets": [
+              "commerce"
+            ],
+            "predicates": [
+              {
+                "requiredClusterSelector": {
+                  "labelSelector": {
+                    "matchLabels": {
+                      "environment": "prod",
+                      "business": "retail"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta1",
+          "kind": "PlacementDecision",
+          "metadata": {
+            "name": "storefront-decision-1",
+            "namespace": "retail-demo",
+            "labels": {
+              "cluster.open-cluster-management.io/placement": "storefront"
+            },
+            "ownerReferences": [
+              {
+                "kind": "Placement",
+                "name": "storefront",
+                "uid": "placement-hub-main",
+                "apiVersion": "cluster.open-cluster-management.io/v1beta1"
+              }
+            ]
+          },
+          "status": {
+            "decisions": [
+              {
+                "clusterName": "public-lab",
+                "reason": "Selected"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "Policy",
+          "apiVersion": "policy.open-cluster-management.io/v1",
+          "metadata": {
+            "name": "baseline",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "remediationAction": "inform"
+          },
+          "status": {
+            "status": [
+              {
+                "clustername": "public-lab",
+                "clusternamespace": "public-lab",
+                "compliant": "Compliant"
+              },
+              {
+                "clustername": "ali-pay",
+                "clusternamespace": "ali-pay",
+                "compliant": "NonCompliant"
+              },
+              {
+                "clustername": "aws-retail",
+                "clusternamespace": "aws-retail",
+                "compliant": "Compliant"
+              },
+              {
+                "clustername": "aws-pay",
+                "clusternamespace": "aws-pay",
+                "compliant": "Compliant"
+              }
+            ]
+          }
+        }
+      ],
+      "search": [
+        {
+          "cluster": "public-lab",
+          "uid": "demo-hub-main-public-lab",
+          "workers": 2,
+          "pvcs": 6,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "ali-pay",
+          "uid": "demo-hub-main-ali-pay",
+          "workers": 4,
+          "pvcs": 12,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "aws-retail",
+          "uid": "demo-hub-main-aws-retail",
+          "workers": 3,
+          "pvcs": 9,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "aws-pay",
+          "uid": "demo-hub-main-aws-pay",
+          "workers": 3,
+          "pvcs": 9,
+          "observedAt": "2026-10-20T09:59:00Z"
+        }
+      ]
+    },
+    {
+      "id": "hub-private",
+      "tenant": "retail",
+      "namespace": "retail-demo",
+      "capturedAt": "2026-10-20T09:59:00Z",
+      "items": [
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "commerce"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSetBinding",
+          "metadata": {
+            "name": "commerce",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "clusterSet": "commerce"
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "Bound",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "finance"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSetBinding",
+          "metadata": {
+            "name": "finance",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "clusterSet": "finance"
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "Bound",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta2",
+          "kind": "ManagedClusterSet",
+          "metadata": {
+            "name": "sandbox"
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "apsara-lab",
+            "uid": "demo-hub-private-apsara-lab",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "commerce",
+              "provider": "apsara",
+              "environment": "prod",
+              "business": "retail",
+              "demo-cluster-id": "sample-apsara-lab"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1",
+          "kind": "ManagedCluster",
+          "metadata": {
+            "name": "apsara-dev",
+            "uid": "demo-hub-private-apsara-dev",
+            "labels": {
+              "cluster.open-cluster-management.io/clusterset": "sandbox",
+              "provider": "apsara",
+              "environment": "dev",
+              "business": "platform",
+              "demo-cluster-id": "sample-apsara-dev"
+            }
+          },
+          "status": {
+            "conditions": [
+              {
+                "type": "ManagedClusterConditionAvailable",
+                "status": "True"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta1",
+          "kind": "Placement",
+          "metadata": {
+            "name": "storefront",
+            "namespace": "retail-demo",
+            "uid": "placement-hub-private"
+          },
+          "spec": {
+            "clusterSets": [
+              "commerce"
+            ],
+            "predicates": [
+              {
+                "requiredClusterSelector": {
+                  "labelSelector": {
+                    "matchLabels": {
+                      "environment": "prod",
+                      "business": "retail"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "cluster.open-cluster-management.io/v1beta1",
+          "kind": "PlacementDecision",
+          "metadata": {
+            "name": "storefront-decision-1",
+            "namespace": "retail-demo",
+            "labels": {
+              "cluster.open-cluster-management.io/placement": "storefront"
+            },
+            "ownerReferences": [
+              {
+                "kind": "Placement",
+                "name": "storefront",
+                "uid": "placement-hub-private",
+                "apiVersion": "cluster.open-cluster-management.io/v1beta1"
+              }
+            ]
+          },
+          "status": {
+            "decisions": [
+              {
+                "clusterName": "apsara-lab",
+                "reason": "Selected"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "Policy",
+          "apiVersion": "policy.open-cluster-management.io/v1",
+          "metadata": {
+            "name": "baseline",
+            "namespace": "retail-demo"
+          },
+          "spec": {
+            "remediationAction": "inform"
+          },
+          "status": {
+            "status": [
+              {
+                "clustername": "apsara-lab",
+                "clusternamespace": "apsara-lab",
+                "compliant": "Compliant"
+              },
+              {
+                "clustername": "apsara-dev",
+                "clusternamespace": "apsara-dev",
+                "compliant": "Compliant"
+              }
+            ]
+          }
+        }
+      ],
+      "search": [
+        {
+          "cluster": "apsara-lab",
+          "uid": "demo-hub-private-apsara-lab",
+          "workers": 2,
+          "pvcs": 6,
+          "observedAt": "2026-10-20T09:59:00Z"
+        },
+        {
+          "cluster": "apsara-dev",
+          "uid": "demo-hub-private-apsara-dev",
+          "workers": 2,
+          "pvcs": 6,
+          "observedAt": "2026-10-20T09:00:00Z"
+        }
+      ]
+    }
+  ]
+}

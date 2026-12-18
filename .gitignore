@@ -1,0 +1,13 @@
+.ansible/
+.DS_Store
+__pycache__/
+*.pyc
+.env*
+*.pem
+*.key
+*.kubeconfig
+kubeconfig*
+secrets/
+artifacts/
+.venv/
+node_modules/
