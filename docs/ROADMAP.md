@@ -12,6 +12,7 @@
 | [Operator 离线模拟](OPERATOR.md) | 6 类业务 CRD、双域样例、审批与撤销、重启对账、模拟作业与报告。离线检查对象结构和状态转换 |
 | [持久化与 GitOps](PERSISTENCE.md) | PostgreSQL 作业与事件记录、跨进程恢复、模拟 ApplicationSet、发布状态、备份恢复及 Portal 导入 |
 | [项目控制台](BACKEND.md) | 两套本机租户与角色隔离、Git 差异与复核、回退提案、备份申请与独立库验证 |
+| [Standalone](STANDALONE.md) | UBI 10 Portal 与独立 Red Hat PostgreSQL 16 镜像锁、rootless 双容器、可选只读注册、本地队列、取消、超时和重启恢复 |
 | Lite 默认入口 | Standalone 和 Operator 两种离线形态。直接清单、手动交付、本机 Ansible 检查、27 种提供方组合及失败阻断 |
 | [平台初始化](PLATFORM.md) | 5 类平台 CRD、企业版与社区版混合选择、回环 HTTP 探测、审批、归属及断点重试 |
 | 临时控制面 | 创建 11 类资源并验证 CEL、状态隔离、409、403 与 Apsara 协调回写 |
@@ -25,9 +26,11 @@
 2. 在本机两租户实验基础上补齐 OIDC、项目授权、数据库最小权限、独立审批和审计。继续用临时 API Server 验证监听恢复、多副本调度、外部执行器幂等对账及恢复切换。验收条件为跨租户零可见、同一请求只提交一次。
 3. 完善离线证据格式与脱敏，拆分部署和存储的模拟断言。用错误摘要、缺少归属、清理失败样例确认无法给出通过结论。加入合成配额、网络冲突、可用区和容量评估规则。
 
+4. 为正式 Operator 单独构建 UBI 运行镜像与 Bundle，明确项目许可、伙伴信息与版本标签，在 OpenShift 验证任意 UID、权限和升级，执行容器与 Operator Preflight。当前 [Standalone 检查](STANDALONE.md#镜像基线与认证准备)仅覆盖开发镜像。
+
 ## P1 · 授权试点
 
-先补齐 Standalone 的 Podman 部署、常驻 Operator 与最小权限、双形态数据迁移和故障恢复演练。在获授权的环境逐项验证 ACM / OCM、OpenShift GitOps / Argo CD 和 AAP / AWX 的真实 API、证书、授权与扩展，建立实测兼容矩阵。先完成只读接入，再解锁有变更的操作。每一项在公有云和 Apsara 独立记录版本、授权、证据和清理结果。
+先在有订阅的 RHEL 主机验证 Red Hat PostgreSQL 16、Skopeo 保留摘要的离线传输及 Podman 部署，再补齐常驻 Operator 与最小权限、双形态数据迁移和故障恢复演练。在获授权的环境逐项验证 ACM / OCM、OpenShift GitOps / Argo CD 和 AAP / AWX 的真实 API、证书、授权与扩展，建立实测兼容矩阵。先完成只读接入，再解锁有变更的操作。每一项在公有云和 Apsara 独立记录版本、授权、证据和清理结果。
 
 | 顺序 | 工作 | 进入下一步的条件 |
 | --- | --- | --- |

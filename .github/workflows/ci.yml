@@ -8,6 +8,49 @@ permissions:
   contents: read
 
 jobs:
+  standalone:
+    name: UBI Portal and PostgreSQL 16 fixture · restart and restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ansible-core==2.18.20
+      - name: Prepare the container engine
+        run: |
+          if ! command -v podman; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman --version
+      - run: ansible-playbook -i localhost, standalone.yml -e standalone_action=build
+      - name: Exercise OCI transfer and reject a mismatched digest
+        run: |
+          ansible-playbook -i localhost, standalone.yml -e standalone_action=export-portal
+          if ansible-playbook -i localhost, standalone.yml -e standalone_action=import-portal -e standalone_sha256=invalid; then exit 1; fi
+          podman untag localhost/aevp-lite:ubi10-dev
+          digest="$(sha256sum artifacts/standalone.oci | cut -d' ' -f1)"
+          ansible-playbook -i localhost, standalone.yml -e standalone_action=import-portal -e standalone_sha256="$digest"
+      - name: Check the imported UBI runtime without networking
+        run: ansible-playbook -i localhost, standalone.yml -e standalone_action=verify-portal
+      - name: Reject a substituted Red Hat manifest and a fixture outside its test instance
+        run: |
+          mkdir artifacts/postgresql-16.dir
+          echo '{}' > artifacts/postgresql-16.dir/manifest.json
+          digest="$(sha256sum artifacts/standalone.oci | cut -d' ' -f1)"
+          if ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e standalone_sha256="$digest" > reject.log 2>&1; then exit 1; fi
+          grep 'manifest.stat.checksum' reject.log
+          if ansible-playbook -i localhost, standalone.yml -e standalone_test_fixture=true > reject.log 2>&1; then exit 1; fi
+          grep 'not fixture or' reject.log
+      - name: Run isolated dual-container tests with a public fixture only
+        run: ansible-playbook -i localhost, verify-standalone.yml -e standalone_test_fixture=true
+      - name: Show container startup diagnostics on failure
+        if: failure()
+        run: podman logs --tail 30 aevp-check-pg16
   apiserver:
     name: Kubernetes API admission and RBAC
     runs-on: ubuntu-24.04

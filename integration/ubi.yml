@@ -1,0 +1,62 @@
+---
+- name: Inspect the local image without pulling
+  ansible.builtin.command:
+    argv: [podman, image, inspect, "{{ image }}"]
+  register: desired
+  changed_when: false
+
+- name: Match all build stages and the local image to the pinned UBI 10 base
+  vars:
+    config: "{{ (desired.stdout | from_json)[0].Config }}"
+    labels: "{{ config.Labels }}"
+    base: registry.access.redhat.com/ubi10/ubi
+    digest: "{{ labels['org.opencontainers.image.base.digest'] }}"
+    stages: >-
+      {{ lookup('file', playbook_dir ~ '/Containerfile').splitlines()
+         | map('trim') | select('match', '(?i)^from\s+') | list }}
+  ansible.builtin.assert:
+    that:
+      - config.User == '1001:1001'
+      - labels['org.opencontainers.image.base.name'] == base
+      - digest is match('^sha256:[a-f0-9]{64}$')
+      - stages == ['FROM ' ~ base ~ '@' ~ digest]
+      - labels.name == 'aevp/standalone'
+      - labels.vendor | trim | length > 0
+      - labels.maintainer | trim | length > 0
+      - labels.version | trim | length > 0
+      - labels.release | trim | length > 0
+      - labels.summary | trim | length > 0
+      - labels.description | trim | length > 0
+    fail_msg: Expected the non-root AEVP UBI image matching this checkout. Review the image and source before deploying.
+
+- name: Exercise the trusted image with no network or host data
+  when: action in ['build','verify','verify-portal']
+  ansible.builtin.command:
+    argv:
+      - podman
+      - run
+      - --pull=never
+      - --rm
+      - --network=none
+      - --read-only
+      - --cap-drop=all
+      - --security-opt=no-new-privileges
+      - --entrypoint=/opt/venv/bin/python
+      - "{{ (desired.stdout | from_json)[0].Id }}"
+      - -c
+      - |
+        import os, platform, shutil, subprocess, sys
+        from pathlib import Path
+        system = platform.freedesktop_os_release()
+        assert system['ID'] == 'rhel' and system['VERSION_ID'].split('.')[0] == '10', system
+        assert (os.getuid(), os.getgid()) == (1001, 1001)
+        assert sys.version_info[:2] == (3, 12)
+        subprocess.run(['rpm', '-q', 'nodejs', 'python3', 'git-core'], check=True)
+        assert subprocess.check_output(['node', '-v']).startswith(b'v22.')
+        for tool in ('pg_dump', 'pg_restore', 'createdb', 'psql'):
+            assert b'(PostgreSQL) 16.' in subprocess.check_output([tool, '--version'])
+        assert not shutil.which('gcc')
+        assert not shutil.which('postgres') and not shutil.which('initdb')
+        assert Path('/licenses/rpm').is_dir()
+        assert any(Path('/licenses').glob('ansible_core-*.dist-info/**/COPYING'))
+  changed_when: false

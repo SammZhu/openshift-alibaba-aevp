@@ -1,0 +1,73 @@
+---
+- name: Require the official Red Hat repository and an architecture-specific digest
+  ansible.builtin.assert:
+    that:
+      - db_lock.repository == 'registry.redhat.io/rhel9/postgresql-16'
+      - db_lock.index is match('^sha256:[0-9a-f]{64}$')
+      - arch in db_lock.platforms
+      - db_lock.platforms[arch] is match('^sha256:[0-9a-f]{64}$')
+- name: Pull only the pinned server using the preparation user's registry login
+  ansible.builtin.command:
+    argv: [podman, pull, "{{ pg_ref }}"]
+  when: action == 'pull-db'
+- name: Inspect database transfer directory
+  ansible.builtin.stat:
+    path: "{{ db_bundle }}"
+  register: db_transfer
+  when: action in ['export','import']
+- name: Validate offline transfer before writing local images
+  when: action == 'import'
+  block:
+    - name: Require a separate local Skopeo directory
+      ansible.builtin.assert:
+        that: db_transfer.stat.isdir | default(false) and not db_transfer.stat.islnk
+    - name: Check the database manifest against the lock before import
+      ansible.builtin.stat:
+        path: "{{ db_bundle }}/manifest.json"
+        checksum_algorithm: sha256
+      register: manifest
+    - name: Reject other architectures, altered or substituted manifests
+      ansible.builtin.assert:
+        that: "'sha256:' ~ manifest.stat.checksum == db_lock.platforms[arch]"
+    - name: Import the exact database manifest and layers into local Podman storage
+      ansible.builtin.command:
+        argv: [skopeo, copy, --preserve-digests, "dir:{{ db_bundle }}", "containers-storage:{{ db_tag }}"]
+- name: Record the verified database under a digest-specific local tag
+  ansible.builtin.command:
+    argv: [podman, tag, "{{ pg_ref }}", "{{ db_tag }}"]
+  when: action == 'pull-db'
+- name: Inspect the selected local server without pulling
+  ansible.builtin.command:
+    argv: [podman, image, inspect, "{{ db_source if fixture else db_tag }}"]
+  register: pg_inspect
+  changed_when: false
+- name: Select one immutable server image
+  ansible.builtin.set_fact:
+    pg_image: "{{ (pg_inspect.stdout | from_json)[0] }}"
+- name: Require the exact server manifest and product identity
+  when: not fixture
+  ansible.builtin.assert:
+    that:
+      - pg_image.Architecture == arch
+      - pg_image.Digest == db_lock.platforms[arch]
+      - pg_image.Config.Labels.name == 'rhel9/postgresql-16'
+      - pg_image.Config.Labels['com.redhat.component'] == 'postgresql-16-container'
+      - "'POSTGRESQL_VERSION=16' in pg_image.Config.Env"
+- name: Verify the database runtime as the unprivileged service account
+  when: action in ['verify','pull-db','import','deploy']
+  ansible.builtin.command:
+    argv: [podman, run, --rm, --pull=never, --network=none, --read-only, --image-volume=ignore,
+           --cap-drop=all, --security-opt=no-new-privileges, "--user={{ db_uid }}:{{ db_uid }}",
+           "--entrypoint={{ db_bin }}/postgres", "{{ pg_image.Id }}", --version]
+  register: pg_version
+  failed_when: pg_version.rc != 0 or not pg_version.stdout.startswith('postgres (PostgreSQL) 16.')
+  changed_when: false
+- name: Preserve the registry manifest during authorized offline transfer
+  when: action == 'export'
+  block:
+    - name: Refuse to overwrite an existing database directory
+      ansible.builtin.assert:
+        that: not db_transfer.stat.exists
+    - name: Copy directly from the authorized registry without re-encoding layers
+      ansible.builtin.command:
+        argv: [skopeo, copy, --preserve-digests, "docker://{{ pg_ref }}", "dir:{{ db_bundle }}"]

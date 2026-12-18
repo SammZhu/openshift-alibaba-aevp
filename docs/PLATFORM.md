@@ -4,7 +4,7 @@
 
 ## 演练范围
 
-AEVP 分别对接多集群管理、应用交付和自动化执行服务，不随 Operator 打包这些产品。Lite 使用本机样例、Git 和 Ansible。外部组件只调用临时回环 HTTP Mock Server。无需产品许可、真实凭据、集群或云账号。所有版本、能力、归属和安装结果都是合成数据。即使显示 Complete，实机结论仍为 NOT_TESTED。
+AEVP 分别对接多集群管理、应用交付和自动化执行服务，不随 Operator 打包这些产品。Lite 使用本机样例、Git 和 Ansible。集成中心的外部组件只调用临时回环 HTTP Mock Server。无需产品许可、真实凭据、集群或云账号。可选的[原生注册](STANDALONE.md#可选只读连接)单独读取获授权的 Kubernetes 身份，不改变发布样例。集成中心的版本、能力和安装结果是合成数据。即使显示 Complete，实机结论仍为 NOT_TESTED。
 
 ## 快速开始
 
@@ -14,7 +14,7 @@ AEVP 分别对接多集群管理、应用交付和自动化执行服务，不随
 | --- | --- | --- |
 | 集群管理 | Direct | 读取[直接清单](../fixtures/direct.json)，核对两个合成目标的身份、云类型和就绪状态。无 ACM 放置、治理或搜索 |
 | 应用交付 | Manual | 从本地 Git 主分支读取已复核的配置，渲染单个 Deployment 的副本数，记录摘要。手动触发，无持续同步 |
-| 自动化 | Local | 用固定[本地 Playbook](../backend/local-check.yml)检查样例、提交和副本数。无外部队列、任意命令或真实部署 |
+| 自动化 | Local | 用固定[本地 Playbook](../backend/local-check.yml)检查样例、提交和副本数。有本地持久化任务队列、日志与取消，不执行任意命令或真实部署 |
 
 集成中心展示能力与限制。预设 Lite、社区版、企业版，逐项混用会显示 Custom。运行形态由 Ansible 的 portal_runtime 参数选择，与预设无关。[Standalone 与 Operator](OPERATIONS.md#运行形态切换) 使用同一套审批及幂等规则。
 

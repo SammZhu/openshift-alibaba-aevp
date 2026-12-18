@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 
 from repository import Conflict
@@ -63,14 +62,6 @@ class Local:
     @staticmethod
     def available():
         return RUNNER.is_file() and os.access(RUNNER, os.X_OK) and PLAY.is_file()
-
-    @staticmethod
-    def validate(sample, revision, replicas):
-        result = subprocess.run([RUNNER, "-i", "localhost,", PLAY, "-e",
-                                 json.dumps(dict(target=sample, revision=revision, replicas=replicas))],
-                                cwd=ROOT, capture_output=True, timeout=40)
-        if result.returncode:
-            raise Conflict()
 
 
 NATIVE = {"fleet": Direct, "delivery": Manual, "automation": Local}

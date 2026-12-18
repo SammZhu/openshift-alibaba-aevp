@@ -16,12 +16,14 @@ from controlplane import runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "persistence"))
-from ledger import advance, connect, contracts, prepare, projection  # noqa: E402
+import execution
+import registration
+from ledger import connect, contracts, projection  # noqa: E402
 
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": ["discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "engineer": ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
     "reviewer": ["accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
@@ -68,6 +70,8 @@ class Workspace:
         with connect(self.database) as db:
             platform = bootstrap.load(db, self.account)
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
+            registry = registration.inventory(db, self.account)
+            queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
             releases = db.execute("""
                 SELECT job_id,release->'spec'->>'revision' FROM releases
@@ -88,12 +92,44 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
 
+    def route(self, db, sample, revision, validators):
+        repo = self.repository
+        if revision != repo.head():
+            raise Conflict()
+        plan = bootstrap.check_delivery(db, self.account, validators)
+        if self.mirror:
+            self.mirror.reconcile(bootstrap.documents(self.account, plan))
+        route = {s["component"]: s["provider"] if s["strategy"] not in ("Disabled", "Mock")
+                 else s["strategy"] for s in plan["steps"]}
+        route.update(revision=revision, plan=plan["digest"])
+        if route["fleet"] == "Direct":
+            route["uid"] = native.Direct.inventory()[sample]["uid"]
+        overlay = native.Manual.render(repo, sample, revision)
+        route["replicas"] = overlay["spec"]["replicas"]
+        route["manifest"] = bootstrap.digest(overlay)
+        return route
+
     def handle(self, action, data, validators):
+        if action in ("register", "review-cluster", "cancel", "retry"):
+            with connect(self.database) as db:
+                if action in ("cancel", "retry"):
+                    check(set(data) == {"id"} and isinstance(data["id"], str) and re.fullmatch("[a-f0-9]{24}", data["id"]))
+                    if action == "cancel":
+                        execution.cancel(db, data["id"])
+                    else:
+                        execution.retry(db, data["id"])
+                elif action == "register":
+                    check(set(data) == {"name"})
+                    registration.register(db, self.account, data["name"])
+                else:
+                    check(set(data) == {"name", "key"} and isinstance(data["name"], str))
+                    execution.review(db, data["name"], data["key"])
+            return
         if action in bootstrap.ACTIONS:
             with connect(self.database) as db:
                 plan = bootstrap.execute(db, self.account, action, data, validators)
@@ -119,23 +155,14 @@ class Workspace:
             if revision != data["head"]:
                 raise Conflict()
             with connect(self.database) as db:
-                plan = bootstrap.check_delivery(db, self.account, validators)
-                if self.mirror:
-                    self.mirror.reconcile(bootstrap.documents(self.account, plan))
-                route = {s["component"]: s["provider"] if s["strategy"] not in ("Disabled", "Mock")
-                         else s["strategy"] for s in plan["steps"]}
-                route.update(revision=revision, plan=plan["digest"])
-                if route["fleet"] == "Direct":
-                    route["uid"] = native.Direct.inventory()[sample]["uid"]
-                overlay = native.Manual.render(repo, sample, revision)
-                route["replicas"] = overlay["spec"]["replicas"]
-                route["manifest"] = bootstrap.digest(overlay)
+                route = self.route(db, sample, revision, validators)
                 key = "git-" + bootstrap.digest([self.account, route])[:24]
-                pending = prepare(db, validators, sample, key, revision=revision, route=route)
-                if pending and route["automation"] == "Local":
-                    native.Local.validate(sample, revision, route["replicas"])
-                for event in ("dispatch", "observe"):
-                    advance(db, validators, sample, key, event)
+                if route["automation"] == "Local":
+                    if not db.execute("SELECT 1 FROM runs WHERE sample=%s AND request_key=%s",
+                                      (sample, key)).fetchone():
+                        execution.enqueue(db, "Release", sample, "release-"+sample+"-"+key, route)
+                else:
+                    execution.record_release(db, validators, sample, key, route)
         elif action == "backup":
             key = "b" + secrets.token_hex(12)[:23]
             self.archive("backup", key)
@@ -217,7 +244,13 @@ class Handler(BaseHTTPRequestHandler):
             check(0 < size <= 1024 and self.headers.get_content_type() == "application/json")
             data = json.loads(self.rfile.read(size))
             check(isinstance(data, dict))
-            workspace.handle(action, data, server.validators)
+            with workspace.worker.lock:
+                if action == "backup":
+                    with connect(workspace.database) as db:
+                        if db.execute("SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone():
+                            raise Conflict()
+                workspace.handle(action, data, server.validators)
+            workspace.worker.wake.set()
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
         self.reply(200, workspace.snapshot(role))
@@ -238,13 +271,27 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
+class Portal(HTTPServer):
+    def server_close(self):
+        for space in getattr(self, "spaces", {}).values():
+            space.worker.shutdown.set()
+            space.worker.wake.set()
+            space.worker.join()
+        super().server_close()
+
+
 def create(lab, port, mirror=None):
-    server = HTTPServer(("127.0.0.1", port), Handler)
+    bind = "0.0.0.0" if os.environ.get("AEVP_CONTAINER") == "1" else "127.0.0.1"
+    server = Portal((bind, port), Handler)
     server.timeout = 0.5
     server.host = "127.0.0.1:" + str(server.server_port)
     server.origin = "http://" + server.host
     server.validators = contracts()
     server.spaces = {name: Workspace(lab, name, mirror) for name in DATABASES}
+    for space in server.spaces.values():
+        space.worker = execution.Worker(space, server.validators)
+        space.worker.start()
+        space.worker.wake.set()
     keys = {name: {role: secrets.token_urlsafe(32) for role in PERMISSIONS} for name in DATABASES}
     server.identities = {"Bearer "+value: (name, role)
                          for name, group in keys.items() for role, value in group.items()}
@@ -264,4 +311,4 @@ if __name__ == "__main__":
                 server.handle_request()
         finally:
             (lab / "sessions.json").unlink(missing_ok=True)
-            sentinel.unlink(missing_ok=True)
+            # Consume the stop marker only on next start, after the writer has exited.

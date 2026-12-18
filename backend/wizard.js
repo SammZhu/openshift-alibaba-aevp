@@ -32,7 +32,7 @@ function quick(){
 function capabilityPanel(){
   const p=model.platform
   const rows=p.capabilities.map(r=>{
-    const basic={fleet:'直接核对身份与就绪状态，无跨集群策略和搜索',delivery:'单目标手动演练，无持续同步',automation:'仅执行内置检查，无远程作业队列'}
+    const basic={fleet:'直接核对身份与就绪状态，无跨集群策略和搜索',delivery:'单目标手动演练，无持续同步',automation:'本地任务队列与固定检查，无远程执行器'}
     const detail=r.state==='Basic'?basic[r.component]:r.features.length?r.features.join(' / '):'当前未开放此能力'
     return '<div class="entry"><div><b>'+componentNames[r.component]+' · '+(productNames[r.provider]||esc(r.provider))+
       '</b><small>'+esc(detail)+'</small></div>'+badge(stateNames[r.state],r.features.length>0)+'</div>'
