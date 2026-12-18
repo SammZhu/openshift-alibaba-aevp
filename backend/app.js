@@ -1,0 +1,112 @@
+'use strict'
+let key='', model=null, tab='overview', busy=false, timer
+const $=id=>document.getElementById(id)
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const tabs={overview:'项目概览',repository:'GitOps 仓库',jobs:'作业与发布',backups:'备份管理'}
+const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
+const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
+function notify(message){
+  clearTimeout(timer)
+  $('notice').textContent=message
+  timer=setTimeout(()=>$('notice').textContent='',4500)
+}
+function logout(){
+  model=null
+  key=''
+  tab='overview'
+  $('console').replaceChildren()
+  $('console').hidden=true
+  $('key').value=''
+  $('signin').hidden=false
+}
+function button(action,label,extra='',primary=false){
+  if(!model.permissions.includes(action))return ''
+  return '<button data-action="'+action+'" data-value="'+esc(extra)+'" class="'+(primary?'primary':'')+'">'+label+'</button>'
+}
+function badge(label,ok){
+  return '<span class="chip '+(ok?'ok':'hold')+'">'+esc(label)+'</span>'
+}
+function overview(){
+  const fields=[['Git 主分支',model.repository.head.slice(0,8)],['发布作业',model.jobs.length],
+    ['备份数',model.backups.length],['等待恢复复核',model.backups.filter(b=>b.state==='Requested').length]]
+  return '<div class="panel numbers">'+fields.map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+
+    '</div><div class="splitview"><section class="panel"><h2>近期作业事件</h2>'+
+    (model.events.map(([e,p,t])=>'<div class="history"><b>'+esc(e)+' · '+esc(p)+'</b><small>'+esc(t)+'</small></div>').join('')||
+    '<p>在「作业与发布」中选择目标，演练当前 Git 版本。</p>')+
+    '</section><section class="panel"><h2>当前项目</h2><p>storefront · 阿里云公有云 / Apsara 专有云</p>'+
+    '<p>ACM 校验目标和放置决策，Git 记录版本，PostgreSQL 保存作业与元数据。</p>'+
+    '<div class="feedback">本地演练使用独立租户数据库和 Git 仓库。只读复核不会连接云端。实机结论为 NOT_TESTED。</div></section></div>'
+}
+function repository(){
+  const r=model.repository
+  const edit=model.permissions.includes('propose')&&!r.proposal
+  return '<div class="panel"><div class="space"><h2>storefront / main</h2>'+badge(r.head.slice(0,12),true)+'</div>'+
+    (r.proposal?'<h3>待复核 · '+r.proposal.slice(0,12)+'</h3><pre>'+esc(r.diff)+'</pre><div class="row">'+
+      button('approve','批准并合并','',true)+button('reject','驳回提案')+'</div>':
+      '<p>当前没有待复核的变更。</p>')+
+    (edit?'<div class="entry"><label>两侧应用副本数 <select id="replicas">'+
+      Array.from({length:10},(_,i)=>'<option '+(i===2?'selected':'')+'>'+(i+1)+'</option>').join('')+
+      '</select></label><div class="row">'+button('propose','生成配置提案','',true)+
+      (r.history.length>1?button('rollback','提议回退一版'):'')+'</div></div>':'')+
+    '</div><div class="panel topgap"><h2>最近提交</h2>'+r.history.map(h=>'<div class="entry"><code>'+esc(h.slice(0,12))+'</code>'+esc(h.slice(41))+'</div>').join('')+'</div>'
+}
+function jobs(){
+  return '<div class="panel"><div class="space"><h2>发布演练 · '+model.repository.head.slice(0,12)+'</h2><div class="row">'+
+    button('run','公有云演练','public-lab',true)+button('run','专有云演练','apsara-lab')+'</div></div>'+
+    '<p>同一主分支提交与目标复用作业。只生成模拟交付记录。</p>'+
+    model.jobs.map(j=>'<div class="entry"><span><b>'+esc(j.sample)+'</b><small>'+esc(j.hub)+' · Git '+esc(j.revision?.slice(0,12)??'待观测')+
+    '</small></span><span>'+esc(j.gitops?.sync??'等待')+' / '+esc(j.gitops?.health??'未知')+
+    '<small>作业 '+esc(j.job.slice(0,16))+'</small></span>'+badge(j.phase,j.phase==='Succeeded')+'</div>').join('')+'</div>'
+}
+function backups(){
+  return '<section class="panel"><div class="space"><h2>租户元数据备份</h2>'+button('backup','创建备份','',true)+
+    '</div><p>仅备份本租户 PostgreSQL。批准恢复后，将在新库校验数据指纹，原库保持运行。Git 仓库和业务卷单独管理。</p>'+
+    (model.backups.map(b=>'<div class="entry"><div><b>'+esc(b.id)+'</b><small>'+new Date(b.created*1000).toLocaleString()+
+    ' · '+b.bytes+' B · SHA-256 '+esc(b.sha256.slice(0,16))+'</small></div>'+badge(states[b.state],b.state==='Verified')+
+    '<div class="row">'+(['Ready','Rejected'].includes(b.state)?button('request-restore','申请恢复验证',b.id):
+    b.state==='Requested'?button('verify-restore','批准并验证',b.id,true)+button('reject-restore','驳回',b.id):'')+'</div></div>').join('')||
+    '<div class="feedback">本项目还没有备份。</div>')+'</section>'
+}
+function render(){
+  $('signin').hidden=true
+  $('console').hidden=false
+  $('console').innerHTML='<div class="shell"><aside><div class="brandmark">AEVP　/　PORTAL</div><nav>'+
+    Object.entries(tabs).map(([k,t])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+t+'</button>').join('')+
+    '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
+    '<div class="row">'+badge(model.account+' / '+roles[model.role],true)+'<button id="logout">退出</button></div></header>'+
+    '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · 现场未实测</p></div>'+
+    '<button data-refresh>刷新数据</button></div>'+({overview,repository,jobs,backups})[tab]()+'</article></main></div>'
+}
+async function request(action='workspace',data){
+  if(busy)return
+  busy=true
+  $('notice').textContent='正在处理…'
+  clearTimeout(timer)
+  try {
+    const response=await fetch('/api/v1/'+action,{method:data?'POST':'GET',cache:'no-store',
+      headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(data)})
+    if(response.status===401){logout();return notify('令牌无效或已过期，请重新登录。')}
+    if(!response.ok)return notify(response.status===409?'状态已改变、配置相同或校验未通过，请刷新核对。':'请求被拒绝或服务不可用。')
+    model=await response.json()
+    render()
+    $('notice').textContent=''
+  }catch{notify('连接失败，请确认本机演练服务正在运行。')}
+  finally{busy=false}
+}
+$('login').onclick=()=>{
+  key=$('key').value.trim()
+  $('key').value=''
+  request()
+}
+$('console').onclick=e=>{
+  if(busy)return
+  const b=e.target.closest('button')
+  if(!b)return
+  if(b.id==='logout')return logout()
+  if(b.hasAttribute('data-refresh'))return request()
+  if(b.dataset.tab){tab=b.dataset.tab;return render()}
+  const {action,value}=b.dataset, {head,proposal}=model.repository
+  const payload={propose:()=>({head,replicas:Number($('replicas').value)}),rollback:()=>({head}),
+    approve:()=>({head,proposal}),reject:()=>({head,proposal}),run:()=>({head,sample:value}),backup:()=>({})}
+  request(action,payload[action]?payload[action]():{id:value})
+}

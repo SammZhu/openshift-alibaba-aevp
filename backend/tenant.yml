@@ -1,0 +1,15 @@
+---
+- name: Check tenant database
+  ansible.builtin.command:
+    argv: ["{{ pg_bin }}/psql", -XAt, -d, postgres, -c, "SELECT 1 FROM pg_database WHERE datname='{{ tenant_database }}'"]
+  register: found
+  changed_when: false
+- name: Create tenant database
+  ansible.builtin.command:
+    argv: ["{{ pg_bin }}/createdb", "{{ tenant_database }}"]
+  when: found.stdout != '1'
+- name: Apply migrations inside the tenant database
+  ansible.builtin.include_tasks: ../persistence/operation.yml
+  vars:
+    operation: migrate
+    db_name: "{{ tenant_database }}"

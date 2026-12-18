@@ -4,7 +4,30 @@
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。ACM 负责多集群管理与应用放置，AEVP 编排工程评估和验收。
 
-**P0 离线原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。默认使用内置样例，也可导入脱敏的本地演练记录，无需登录。请勿提供凭据或客户资料。另提供独立的 Operator 离线模拟器。页面与模拟器共享 ACM 解析逻辑，均不连接真实 Hub、作业执行器或云 API。演练报告始终保留实机结论 `NOT_TESTED`。
+**单文件原型**　下载[整个仓库](https://github.com/SammZhu/openshift-alibaba-aevp/archive/refs/heads/main.zip)后解压，直接在浏览器打开根目录的 [index.html](index.html)。页面可单独复制，刷新会重置。默认使用内置样例，也可导入脱敏的本地演练记录，无需登录。请勿提供凭据或客户资料。另提供独立的 Operator 离线模拟器。页面与模拟器共享 ACM 解析逻辑，均不连接真实 Hub、作业执行器或云 API。演练报告始终保留实机结论 `NOT_TESTED`。
+
+## 新入口 · 本机项目控制台
+
+需要服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行。只供可信的单机开发环境使用。
+
+使用普通用户和 Python 3.11–3.13、Node.js 22 或 24、Git 及完整的 PostgreSQL 16 工具。首次准备依赖需要包源，pg_config 应来自含 initdb 的安装。
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-ci.txt
+export AEVP_PG_BIN="$(pg_config --bindir)"
+ansible-playbook -i localhost, portal.yml
+```
+
+在本机浏览器打开 `http://127.0.0.1:8765/`，从本机 `artifacts/web/sessions.json` 选择演练租户和角色的临时令牌登录。请勿共享该文件。服务最长运行一小时。在另一个终端从仓库根目录停止服务。
+
+```sh
+source .venv/bin/activate
+ansible-playbook -i localhost, portal.yml -e portal_action=stop
+```
+
+[角色分工、应用提案与恢复操作](docs/OPERATIONS.md#项目控制台) · [API Server 集成测试](docs/OPERATIONS.md#临时-kubernetes-api-server)
 
 ## 五分钟体验
 
@@ -17,7 +40,7 @@
 
 ## Operator 离线演练
 
-[六份 v1alpha1 CRD](config/crd) 包括 Assessment → InstallationPlan → ValidationRun → EvidenceReport，以及 ApplicationDelivery 和 ApplicationRelease。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。页面不直接调用模拟器。
+[六份 v1alpha1 CRD](config/crd) 包括 Assessment → InstallationPlan → ValidationRun → EvidenceReport，以及 ApplicationDelivery 和 ApplicationRelease。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。单文件页面不直接调用模拟器。本机项目控制台通过 API 调用模拟协调器。
 
 在仓库根目录使用 Python 3.11–3.13 和 Node.js 22 或 24。首次安装依赖需要包源，准备好后可离线运行。
 
@@ -66,3 +89,16 @@ ansible-playbook -i localhost, verify.yml
 ```
 
 验证会运行两套 Operator 样例及故障注入测试。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
+
+## 增量回归
+
+激活虚拟环境，准备 PostgreSQL 工具路径和 Google Chrome，安装 OpenSSL 3 与 tar。Kubernetes 测试还需首次下载并校验预编译组件，之后可离线重放。
+
+```sh
+export AEVP_PG_BIN="$(pg_config --bindir)"
+ansible-playbook -i localhost, portal.yml -e portal_action=test
+ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
+ansible-playbook -i localhost, verify-apiserver.yml
+```
+
+CI 分别验证临时 Kubernetes API Server，以及租户服务、数据库重启、备份恢复、Operator、单文件页面和 Chrome。所有云端验收仍为 NOT_TESTED。

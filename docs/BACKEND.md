@@ -1,0 +1,36 @@
+# 本机项目控制台与后端 API
+
+[启动与演练](OPERATIONS.md#项目控制台) · [元数据模型](PERSISTENCE.md) · [Operator](OPERATOR.md)
+
+## 数据流与信任边界
+
+[portal.yml](../portal.yml) 复用 PostgreSQL 管理任务，按工作区建库、执行迁移并运行一个只绑定 127.0.0.1 的 HTTP 服务。浏览器通过同源 API 查询作业、发布版本和事件，后端调用相同的 Operator 协调器。原来的单文件页面仍独立运行，安装草稿没有同步到服务。
+
+服务为 north、south 两个固定演练租户各创建一个数据库、一个 Git 仓库和独立备份目录。每个租户都在自己的副本内重放 retail / retail-demo 样例。相同的集群名、命名空间或请求键不能用于跨库选择目标。服务端从令牌确定工作区，只返回该库的摘要，禁止客户端指定数据库名、仓库路径、命令、租户或归档位置。服务端串行处理请求。没有外部云凭据。
+
+这是单机开发模式。所有演练身份由同一操作系统用户持有，后端数据库连接共用本机实验管理员，租户边界在应用层执行。临时访问令牌通过本机 HTTP 使用，保存在页面内存中。退出按钮清空页面内存，已签发的令牌仍可在本次服务有效期内使用。不要暴露端口、转发服务或上传 sessions.json。上线前需 OIDC、TLS、独立数据库权限、凭据轮换与撤权、审计、防重放和独立审批人验证。
+
+## 接口
+
+路径均以 `/api/v1/` 开头。请求使用 `Authorization: Bearer <本机临时令牌>`，写请求使用 application/json，限制 1024 字节。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。
+
+| 方法与路径 | 角色 | 输入及结果 |
+| --- | --- | --- |
+| GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要 |
+| POST propose | engineer | head 和 1–10 的整数 replicas。两侧 overlay 一同生成本地 proposal 分支 |
+| POST rollback | engineer | head。以前一提交的 overlay 生成新提交，原历史保留 |
+| POST approve / reject | reviewer | head 和 proposal 两个完整 SHA。复核通过时快进到主分支，驳回时移除提案 |
+| POST run | engineer | head 和 sample。对 public-lab 或 apsara-lab 执行批准版本的模拟协调 |
+| POST backup | engineer | 空对象。运行 Ansible 备份本租户的数据库 |
+| POST request-restore | engineer | id。可对 Ready 或 Rejected 记录发起恢复申请 |
+| POST verify-restore / reject-restore | reviewer | id。只处理 Requested 记录，验证还原或驳回 |
+
+## Git 和恢复
+
+本地仓库由后端创建，无远程地址。配置变更限定为 storefront 两侧副本数，同时只允许一个提案。差异供复核，发布使用主分支完整 SHA，目标与提交共同决定幂等请求。作业保存提交和模拟的 GitOps 状态。镜像、ACM、Argo CD 与仓库 URL 仍使用合成输入。实际修改的是本地 Git 仓库，没有向 GitHub、ACR 或集群发布应用。
+
+备份通过 [作用域检查](../backend/archive.yml) 调用已有的 [备份任务](../persistence/backup.yml)。归档和清单在操作系统受限目录，浏览器没有下载原始归档的端点。恢复创建独立数据库并验证指纹。Verified 表示副本核对通过，不会接管原库。失败保留 Failed 和本地诊断。若服务在 Verifying 中断，需由操作员检查副本并重新申请新的备份。Git、会话、备份索引和业务 PVC 不在 pg_dump 范围内。
+
+## 回归与限制
+
+[集成测试](../integration/portal.py) 独立启动回环端口，覆盖越权、错误租户、陈旧提交、配置回退、重复发布、审批顺序、损坏归档、过期令牌和浏览器角色界面。API Server 集成是另一套隔离测试。它使用实际 etcd 与 kube-apiserver，覆盖 CRD 准入、状态写回及读写授权。没有部署常驻 Operator，也没有配置生产 ACM 或真实客户 IAM。

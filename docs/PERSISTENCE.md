@@ -2,9 +2,9 @@
 
 [操作指南](OPERATIONS.md#持久化与恢复) · [Operator 状态机](OPERATOR.md) · [总体设计](DESIGN.md)
 
-## 两个独立入口
+## 命令行入口
 
-[simulate.yml](../simulate.yml) 是无数据库的单会话回放。[metadata.yml](../metadata.yml) 使用本机 PostgreSQL，复用同一控制器、CRD 校验和双 Hub 合成快照。每次 Playbook 调用结束都会停止私有实例，数据留在本地。没有常驻 API、真实授权、云资源操作或生产凭据。
+[simulate.yml](../simulate.yml) 是无数据库的单会话回放。[metadata.yml](../metadata.yml) 使用本机 PostgreSQL，复用同一控制器、CRD 校验和双 Hub 合成快照。每次 Playbook 调用结束都会停止私有实例，数据留在本地。这两个命令行入口没有常驻 API、云资源操作或生产凭据。
 
 ## 数据权威与幂等
 
@@ -36,14 +36,14 @@ sequenceDiagram
     C->>P: 确认派单，更新交付与验收状态
 ```
 
-模拟接收端和控制器使用同一数据库的不同表。该实验能验证本地事务约束、接收方去重与回执丢失。接入 AAP 后必须具备按幂等键查询外部作业的能力。无法确认结果时应阻塞并人工对账。模拟时钟沿用固定回放时间，真实经过的时间不会自动消耗审批有效期。仅支持 retail / retail-demo，未实现多租户授权。
+模拟接收端和控制器使用同一数据库的不同表。该实验能验证本地事务约束、接收方去重与回执丢失。接入 AAP 后必须具备按幂等键查询外部作业的能力。无法确认结果时应阻塞并人工对账。模拟时钟沿用固定回放时间，真实经过的时间不会自动消耗审批有效期。命令行样例使用 retail / retail-demo。[本机项目控制台](BACKEND.md) 将各租户的同名样例放在不同数据库中，并按会话分配权限。
 
 ## GitOps 契约
 
 - ApplicationDelivery 绑定项目、租户、应用、仓库与 Placement。ApplicationRelease 引用运行和交付，固定 Git 提交与镜像摘要。两者进入审批摘要。样例使用 [storefront](../gitops/storefront.json) 和保留域名，不包含真实 Git 凭据。
 - [共享适配器](../src/gitops.js) 复核 ACM 读取层给出的决策、治理和身份。按每个通过核验的目标生成单成员 List generator，冻结已批准范围。ApplicationSet 采用 create-update 和 preserveResourcesOnDeletion 作为演练配置。不会向集群应用这些清单，也不创建 Git PR。
 - 对照项目、Hub、集群 UID、决策、仓库路径、目的命名空间和期望版本。只有 Synced 且版本相符时才采用健康值。版本漂移保持 Running，允许下一次观测。Degraded 产生失败终态，Healthy 产生模拟成功。现场结论始终是 NOT_TESTED。
-- Portal 的「应用交付」随当前拓扑选择切换。「作业与恢复」只读导入本地导出文件，独立于页面草稿。导入只检查格式和样例范围，不证明来源真实性，不能授权作业。
+- 单文件 Portal 的「应用交付」随当前拓扑选择切换。「作业与恢复」只读导入本地导出文件，独立于页面草稿。导入只检查格式和样例范围，不证明来源真实性，不能授权作业。
 
 ## 备份与恢复边界
 

@@ -1,0 +1,28 @@
+---
+- name: Create or verify one scoped Portal archive using the running private server
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    pg_bin: "{{ lookup('env','AEVP_PG_BIN') }}"
+    ledger: "{{ playbook_dir }}/../persistence/ledger.py"
+    archive: "{{ playbook_dir }}/../artifacts/{{ portal_lab }}/{{ account }}/{{ request_key }}.dump"
+    operator_sample: public-lab
+    observation: healthy
+    socket_dir:
+      path: "{{ lookup('env','PGHOST') }}"
+  tasks:
+    - name: Require a known tenant, database and synthetic archive
+      ansible.builtin.assert:
+        that:
+          - portal_lab in ['web', 'web-test']
+          - account in ['north','south']
+          - request_key is match('^[a-f0-9]{24}$')
+          - metadata_action in ['backup','restore']
+          - socket_dir.path.startswith('/tmp/aevp-')
+    - name: Choose source database
+      ansible.builtin.set_fact:
+        db_name: "{{ 'aevp_a1' if account == 'north' else 'aevp_b2' }}"
+    - name: Use the existing backup and isolated restore contract
+      ansible.builtin.include_tasks: ../persistence/backup.yml

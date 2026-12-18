@@ -1,0 +1,126 @@
+"""Run authenticated HTTP requests and Chrome against a temporary loopback listener."""
+import json
+import os
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+from server import create
+
+os.umask(0o077)
+lab = Path(sys.argv[1])
+server = create(lab, 0)
+keys = json.loads((lab / "sessions.json").read_text())
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+
+
+def request(action="workspace", role="viewer", data=None, status=200, account="north", origin=None):
+    headers = {"Content-Type": "application/json"}
+    if role:
+        headers["Authorization"] = "Bearer " + keys[account][role]
+    if origin:
+        headers["Origin"] = origin
+    req = urllib.request.Request(server.origin + "/api/v1/" + action,
+                                 None if data is None else json.dumps(data).encode(), headers)
+    try:
+        response = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=110)
+    except urllib.error.HTTPError as exc:
+        response = exc
+    with response:
+        assert response.code == status, (action, response.code, status)
+        return json.load(response)
+
+
+def tests():
+    request(role=None, status=401)
+    request(origin="https://example.invalid", status=403)
+    request("workspace?account=south", status=404)
+    request("backup", "viewer", {}, 403)
+    request("backup", "reviewer", {}, 403)
+    request("backup", "engineer", {"account": "south"}, 400)
+    request("request-restore", "engineer", {"id": "../path"}, 400)
+    south = request(account="south")
+    start = request()["repository"]
+    head = start["head"]
+    if start["proposal"]:
+        request("reject", "reviewer", {"head":head, "proposal": start["proposal"]})
+    replicas = 4 if "to 4" not in start["history"][0] else 5
+    # Return to baseline after each run so the same commands are repeatable.
+    for n in (replicas, 3, 6):
+        try:
+            view = request("propose", "engineer", {"head":head, "replicas":n})
+            break
+        except AssertionError as exc:
+            if "409" not in str(exc):
+                raise
+    else:
+        raise AssertionError("no valid proposal")
+    repo = view["repository"]
+    assert "replicas" in repo["diff"] and head == repo["head"]
+    review = {"head":head, "proposal":repo["proposal"]}
+    request("approve", "engineer", review, 403)
+    request("approve", "reviewer", {**review, "head":"wrong"}, 409)
+    request("approve", "reviewer", review, 409, "south")
+    new = request("approve", "reviewer", review)["repository"]["head"]
+    assert new == review["proposal"]
+    args = {"head":new, "sample":"public-lab"}
+    request("run", "engineer", {**args, "head":head}, 409)
+    request("run", "engineer", args)
+    jobs = request("run", "engineer", args)["jobs"]
+    assert len([j for j in jobs if j["revision"] == new and j["phase"] == "Succeeded"]) == 1
+    assert request(account="south") == south
+    proposal = request("rollback", "engineer", {"head":new})["repository"]["proposal"]
+    request("approve", "reviewer", {"head":new, "proposal":proposal})
+    ident = request("backup", "engineer", {})["backups"]
+    item = next(i for i in ident if i["state"] == "Ready")
+    backup = {"id":item["id"]}
+    request("request-restore", "engineer", backup, 404, "south")
+    request("verify-restore", "reviewer", backup, 409)
+    request("request-restore", "engineer", backup)
+    request("verify-restore", "engineer", backup, 403)
+    restored = request("verify-restore", "reviewer", backup)
+    assert any(b["id"] == backup["id"] and b["state"] == "Verified" for b in restored["backups"])
+    assert restored["jobs"] == jobs and request(account="south") == south
+    request("verify-restore", "reviewer", backup, 409)
+    wrong = request("backup", "engineer", {})["backups"]
+    tamper = next(row["id"] for row in wrong if row["state"] == "Ready")
+    request("request-restore", "engineer", {"id": tamper})
+    (lab / "north" / (tamper + ".dump")).write_bytes(b"invalid archive")
+    request("verify-restore", "reviewer", {"id": tamper}, 409)
+    assert any(b["id"] == tamper and b["state"] == "Failed" for b in request()["backups"])
+    assert request()["jobs"] == jobs
+    print("PASS: tenant databases, scoped roles, version review, rollback, replay and isolated restore")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(server.origin)
+        for role in ("viewer","engineer","reviewer"):
+            page.locator("#key").fill(keys["north"][role])
+            page.locator("#login").click()
+            page.locator("[data-tab=repository]").click()
+            assert page.locator("[data-action=propose]").count() == int(role=="engineer")
+            page.locator("[data-tab=backups]").click()
+            page.get_by_text("已验证", exact=True).first.wait_for()
+            assert page.locator("[data-action=backup]").count() == int(role=="engineer")
+            page.locator("#logout").click()
+            assert not page.locator("#key").input_value()
+        browser.close()
+    server.expires = 0
+    request(status=401)
+    print("PASS: portal role controls, backup history, logout and expiry")
+
+
+try:
+    tests()
+finally:
+    server.shutdown()
+    server.server_close()
+    (lab / "sessions.json").unlink(missing_ok=True)

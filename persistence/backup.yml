@@ -11,7 +11,7 @@
         that: not previous.stat.exists
     - name: Dump metadata in a single consistent snapshot
       ansible.builtin.command:
-        argv: ["{{ pg_bin }}/pg_dump", --format=custom, --no-owner, --no-acl, -f, "{{ archive }}", aevp]
+        argv: ["{{ pg_bin }}/pg_dump", --format=custom, --no-owner, --no-acl, -f, "{{ archive }}", "{{ db_name }}"]
     - name: Compute archive checksum
       ansible.builtin.stat:
         path: "{{ archive }}"
@@ -45,7 +45,7 @@
           - manifest.sha256 == dump.stat.checksum
     - name: Select a fresh restore destination
       ansible.builtin.set_fact:
-        db_name: "aevp_{{ (socket_dir.path | hash('sha256'))[:16] }}"
+        db_name: "aevp_{{ ((socket_dir.path ~ (restore_nonce | default(''))) | hash('sha256'))[:16] }}"
     - name: Create an empty database
       ansible.builtin.command:
         argv: ["{{ pg_bin }}/createdb", "{{ db_name }}"]
