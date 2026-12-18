@@ -4,7 +4,8 @@ const https = require('node:https')
 const http = require('node:http')
 const fs = require('node:fs')
 const {isDeepStrictEqual} = require('node:util')
-const {decision, platform, intent, delivery} = require('./platform.cjs')
+const {ensure, observation, external} = require('./ledger.cjs')
+const {platform, intent, delivery} = require('./platform.cjs')
 const {election} = require('./election.cjs')
 const {reconcile, update, digest} = require('./controller.cjs')
 const {demoScope} = require('../src/acm.js')
@@ -47,11 +48,16 @@ async function approvals(api, namespace) {
   try {
     const map = await api('/api/v1/namespaces/' + namespace + '/configmaps/aevp-approvals')
     if (map.metadata.deletionTimestamp) return {}
-    return map.data || {}
+    return map
   } catch (err) {
     if (err.code !== 404) throw err
     return {}
   }
+}
+
+function jobFields(run) {
+  const {planDigest,jobID,approvalRef,requestUID} = run.status || {}
+  return {planDigest,jobID,approvalRef,requestUID}
 }
 
 async function sync(api, namespace, guard = async () => {}) {
@@ -76,22 +82,45 @@ async function sync(api, namespace, guard = async () => {}) {
   }))
   const [assessments, plans, runs, reports] = collections
   const [deliveries, releases] = collections.slice(9)
-  const records = await approvals(api, namespace)
-  // Only status changes go back, with the UID and resourceVersion seen in this cycle.
+  const map = await approvals(api, namespace)
+  const records = map.data || {}
+  const observed = new Map()
+  async function audit(obj, planDigest) {
+    const record = observation(map, obj, planDigest, Date.parse(now))
+    if (record.spec.result !== 'Pending' || obj.status?.phase === 'Running') {
+      await ensure(api, base + 'approvalrecords', record, guard)
+    }
+    observed.set(obj, record)
+    return record
+  }
+  async function confirm(obj) {
+    const record = observed.get(obj)
+    const fresh = await approvals(api, namespace)
+    if (!record || record.spec.result !== 'Approve' ||
+        observation(fresh, obj, record.spec.planDigest, Date.now()).metadata.name !== record.metadata.name) {
+      throw new Error('approval changed')
+    }
+    await guard()
+  }
   const previous = new Map(collections.flatMap(c => Array.from(c.values(), o => [o, o.status])))
   const now = new Date().toISOString()
   platform(collections.slice(4, 9), records, now)
+  for (const init of collections[8].values()) {
+    if (!['Complete','Rejected'].includes(previous.get(init)?.phase) && init.status.phase !== 'Blocked') {
+      await audit(init, init.spec.planDigest)
+    }
+  }
   for (const run of runs.values()) {
     const plan = plans.get(run.spec.planRef)
     const assessment = assessments.get(plan?.spec.assessmentRef)
     const terminal = ['Cancelled','Succeeded','Failed'].includes(run.status?.phase)
     if (run.spec.cancel && !terminal) {
-      update(run, now, 'Cancelled', 'CancellationRequested')
+      update(run, now, 'Cancelled', 'CancellationRequested', jobFields(run))
       continue
     }
     if (!plan || !assessment) {
       if (run.status?.phase === 'Running') update(run, now, 'Cancelled', 'DependencyLost',
-        {jobID:run.status.jobID, planDigest:run.status.planDigest})
+        jobFields(run))
       else if (!terminal) update(run, now, 'Blocked', 'MissingDependency')
       continue
     }
@@ -101,25 +130,35 @@ async function sync(api, namespace, guard = async () => {}) {
     if (probe.status.phase === 'AwaitingApproval') {
       const links = intent(run, deliveries, releases)
       run.currentDigest = links.length ? digest([probe.status.planDigest, links]) : probe.status.planDigest
+      if (run.spec.executor) run.currentDigest = digest([run.currentDigest,run.spec.executor])
     }
     if (terminal) continue
     if (!run.currentDigest) {
       if (run.status?.phase === 'Running') update(run, now, 'Cancelled', 'AdmissionLost',
-        {jobID:run.status.jobID, planDigest:run.status.planDigest})
+        jobFields(run))
       else update(run, now, 'Blocked', 'AdmissionDenied')
       continue
     }
     const fields = {planDigest:run.currentDigest}
-    const result = decision(records, run, run.currentDigest, Date.parse(now))
+    const record = await audit(run, run.currentDigest)
+    const result = record.spec.result
     if (!run.status) update(run, now, 'Pending', 'RunCreated', fields)
     else if (run.status.phase === 'Running') {
       const valid = result === 'Approve' && run.status.planDigest === run.currentDigest &&
         run.status.jobID === digest([namespace,run.metadata.uid,run.currentDigest])
-      update(run, now, valid ? 'Succeeded' : 'Cancelled', valid ? 'SimulationCompleted' : 'ApprovalLost',
-        {planDigest:run.status.planDigest, jobID:run.status.jobID})
+      if (valid && run.spec.executor) {
+        await external(api, base, run, record, records[run.metadata.uid], now, async () => {
+          const page = await api(base + 'validationruns?fieldSelector=metadata.name%3D' + encodeURIComponent(run.metadata.name))
+          const latest = page.items[0]?.metadata
+          if (latest?.uid !== run.metadata.uid || latest.resourceVersion !== run.metadata.resourceVersion ||
+              latest.deletionTimestamp) throw new Error('run changed')
+          await confirm(run)
+        })
+      } else update(run, now, valid ? 'Succeeded' : 'Cancelled', valid ? 'SimulationCompleted' : 'ApprovalLost',
+        jobFields(run))
     } else if (result === 'Approve') {
       update(run, now, 'Running', 'SimulationStarted',
-        {...fields, jobID:digest([namespace,run.metadata.uid,run.currentDigest])})
+        {...fields, approvalRef:record.metadata.name, jobID:digest([namespace,run.metadata.uid,run.currentDigest])})
     } else if (['Reject','Revoke'].includes(result)) {
       update(run, now, 'Cancelled', 'Approval' + result, fields)
     } else update(run, now, 'AwaitingApproval', 'Approval' + result, fields)
@@ -151,10 +190,7 @@ async function sync(api, namespace, guard = async () => {}) {
       const {name, uid, resourceVersion} = obj.metadata
       await guard()
       if (['Running','Succeeded','Complete'].includes(obj.status.phase)) {
-        const fresh = await approvals(api, namespace)
-        const planDigest = obj.status.planDigest || obj.spec.planDigest
-        if (decision(fresh, obj, planDigest, Date.now()) !== 'Approve') throw new Error('approval changed')
-        await guard()
+        await confirm(obj)
       }
       await api(base + types[i] + '/' + encodeURIComponent(name) + '/status',
         {apiVersion: group, kind: obj.kind, metadata: {name, namespace, uid, resourceVersion}, status: obj.status})

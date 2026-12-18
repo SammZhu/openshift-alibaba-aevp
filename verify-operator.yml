@@ -35,13 +35,13 @@
         state: directory
         mode: '0755'
       loop: [metadata, manifests]
-    - name: Select only the resources reconciled by the manager
+    - name: Select the managed resources and internal ledgers
       ansible.builtin.set_fact:
-        crds: "{{ crds | default([]) + [lookup('file', 'config/crd/' ~ item ~ '.yaml') | from_yaml] }}"
-      loop: [assessments, installationplans, validationruns, evidencereports, aevpplatforms, platformintegrations, credentialbindings, platformhealthchecks, platforminitializations, applicationdeliveries, applicationreleases]
+        crds: "{{ crds | default([]) + [lookup('file', ('packaging/records/' if item in ['approvalrecords','executionrequests'] else 'config/crd/') ~ item ~ '.yaml') | from_yaml] }}"
+      loop: [assessments, installationplans, validationruns, evidencereports, aevpplatforms, platformintegrations, credentialbindings, platformhealthchecks, platforminitializations, applicationdeliveries, applicationreleases, approvalrecords, executionrequests]
     - name: Copy exact canonical CRDs
       ansible.builtin.copy:
-        src: "config/crd/{{ item.spec.names.plural }}.yaml"
+        src: "{{ 'packaging/records' if item.spec.names.plural in ['approvalrecords','executionrequests'] else 'config/crd' }}/{{ item.spec.names.plural }}.yaml"
         dest: "{{ output }}/bundle/manifests/{{ item.metadata.name }}.crd.yaml"
         mode: '0644'
       loop: "{{ crds }}"

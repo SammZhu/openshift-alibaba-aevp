@@ -9,6 +9,7 @@ metadata:
     description: Simulate an assessment and review a cancellation report without cloud credentials.
     repository: https://github.com/SammZhu/openshift-alibaba-aevp
     support: SammZhu
+    operators.operatorframework.io/internal-objects: '["approvalrecords.aevp.sammzhu.github.io","executionrequests.aevp.sammzhu.github.io"]'
     alm-examples: |
       {{ examples | to_nice_json | indent(6) }}
 spec:
@@ -44,7 +45,7 @@ spec:
         version: v1alpha1
         kind: {{ obj.spec.names.kind }}
         displayName: {{ obj.spec.names.kind }}
-        description: Simulation only. Set aevp.sammzhu.github.io/managed to true to opt in.
+        description: {{ 'Internal immutable simulation ledger.' if obj.spec.names.kind in ['ApprovalRecord','ExecutionRequest'] else 'Simulation only. Set aevp.sammzhu.github.io/managed to true to opt in.' }}
 {% endfor %}
   relatedImages:
     - name: manager
@@ -72,6 +73,9 @@ spec:
               resources: [leases]
               resourceNames: [aevp-operator]
               verbs: [get, update]
+            - apiGroups: [aevp.sammzhu.github.io]
+              resources: [approvalrecords, executionrequests]
+              verbs: [get, create]
       deployments:
         - name: aevp-operator
           spec:

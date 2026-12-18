@@ -111,3 +111,45 @@ test('approval is scoped to identity, plan, kind and a bounded wall-clock window
   }
   assert.equal(decision({id:'{'}, target, 'digest', 0), 'Invalid')
 })
+
+const {ensure, observation} = require('../operator/ledger.cjs')
+
+test('lost POST response, duplicate, competing creator and a replaced request', async () => {
+  const expected = {metadata:{name:'job',namespace:'lab'}, spec:{runUID:'bound'},
+    apiVersion:'example/v1',kind:'ExecutionRequest'}
+  const stored = {...expected, metadata:{...expected.metadata,uid:'first'}}
+  let state, posts = 0
+  const api = async (path, data, method) => {
+    if (method === 'POST') {
+      posts++
+      state = stored
+      throw Object.assign(new Error('interrupted'), {code:posts === 1 ? 504 : 409})
+    }
+    if (!state) throw Object.assign(new Error(), {code:404})
+    return state
+  }
+  const save = uid => ensure(api, '/queue', expected, async () => {}, uid)
+  await assert.rejects(save(), {code:504})
+  assert.equal(await save(), stored)
+  assert.equal(posts, 1)
+  state = null
+  await assert.rejects(save('first'), {code:404})
+  await assert.rejects(ensure(api, '/queue', expected, async () => { throw new Error('lease lost') }))
+  assert.equal(posts, 1)
+  assert.equal(await save(), stored)
+  assert.equal(posts, 2)
+  await assert.rejects(save('replaced'), /identity/)
+  state = {...stored,spec:{runUID:'foreign'}}
+  await assert.rejects(save(), /identity/)
+})
+
+test('observation stores only bounded identity, digests and outcome, with stable replay', () => {
+  const map = {metadata:{uid:'map',resourceVersion:'1'},data:{target:'unsafe raw text'}}
+  const target = {metadata:{namespace:'lab',uid:'target'},kind:'ValidationRun'}
+  const record = observation(map, target, 'digest', 0)
+  assert.equal(record.spec.result,'Invalid')
+  assert.ok(!JSON.stringify(record).includes('unsafe raw text'))
+  assert.deepEqual(observation(map, target, 'digest', 20), record)
+  map.metadata.resourceVersion = '2'
+  assert.notEqual(observation(map, target, 'digest', 20).metadata.name, record.metadata.name)
+})

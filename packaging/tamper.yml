@@ -1,0 +1,17 @@
+---
+- name: Append harmless whitespace to change the digest without breaking the format
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", -c, "import sys; open(sys.argv[1], 'ab').write(b' ')", "{{ scratch.path }}/{{ corrupt }}"]
+- name: Reject changed content even when the signed statement is unchanged
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/integration/oci.py", bundle,
+           "{{ build_record.bundleId }}", --verify]
+    chdir: "{{ scratch.path }}"
+  register: damaged
+  failed_when: damaged.rc == 0 or 'signed artifact mismatch' not in damaged.stderr
+  changed_when: false
+- name: Restore only the temporary copy for the next assertion
+  ansible.builtin.copy:
+    src: "{{ output }}/{{ corrupt }}"
+    dest: "{{ scratch.path }}/{{ corrupt }}"
+    mode: '0600'

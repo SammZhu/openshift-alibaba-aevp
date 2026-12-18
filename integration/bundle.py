@@ -8,6 +8,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = "aevp.sammzhu.github.io"
 KINDS = ["assessments","installationplans","validationruns","evidencereports","aevpplatforms","platformintegrations","credentialbindings","platformhealthchecks","platforminitializations","applicationdeliveries","applicationreleases"]
+INTERNAL = ["approvalrecords", "executionrequests"]
 
 
 def require(condition, hint):
@@ -28,7 +29,8 @@ def check(csv, image):
         dict(apiGroups=[GROUP], resources=[p+"/status" for p in KINDS], verbs=["update"]),
         dict(apiGroups=[""], resources=["configmaps"], resourceNames=["aevp-approvals"], verbs=["get"]),
         dict(apiGroups=["coordination.k8s.io"], resources=["leases"], verbs=["create"]),
-        dict(apiGroups=["coordination.k8s.io"], resources=["leases"], resourceNames=["aevp-operator"], verbs=["get","update"])
+        dict(apiGroups=["coordination.k8s.io"], resources=["leases"], resourceNames=["aevp-operator"], verbs=["get","update"]),
+        dict(apiGroups=[GROUP], resources=INTERNAL, verbs=["get","create"])
     ]}], "RBAC drift")
     deployment, = install["deployments"]
     require(deployment["spec"]["replicas"] == 2 and deployment["spec"]["strategy"]["type"] == "RollingUpdate", "replica policy")
@@ -48,25 +50,29 @@ def check(csv, image):
 def verify(bundle, image):
     require({p.relative_to(bundle).as_posix() for p in bundle.rglob("*") if not p.is_dir()} ==
             {"manifests/aevp-operator.clusterserviceversion.yaml", "metadata/annotations.yaml"} |
-            {f"manifests/{k}.{GROUP}.crd.yaml" for k in KINDS}, "unexpected or missing bundle file")
+            {f"manifests/{k}.{GROUP}.crd.yaml" for k in KINDS + INTERNAL}, "unexpected or missing bundle file")
     require(not any(p.is_symlink() for p in bundle.rglob("*")), "unsafe link")
     csv = yaml.safe_load((bundle / "manifests/aevp-operator.clusterserviceversion.yaml").read_text())
     check(csv, image)
     examples = json.loads(csv["metadata"]["annotations"]["alm-examples"])
     owned = csv["spec"]["customresourcedefinitions"]["owned"]
-    require(len(owned) == len(KINDS) and {o["kind"] for o in examples} == {o["kind"] for o in owned},
+    require(len(owned) == len(KINDS + INTERNAL) and
+            json.loads(csv["metadata"]["annotations"]["operators.operatorframework.io/internal-objects"]) ==
+            [k+"."+GROUP for k in INTERNAL] and
+            {o["kind"] for o in examples} == {o["kind"] for o in owned[:len(KINDS)]},
             "incomplete owned resources")
-    for kind, descriptor in zip(KINDS, owned):
+    for kind, descriptor in zip(KINDS + INTERNAL, owned):
         name = f"{kind}.{GROUP}"
         raw = (bundle / f"manifests/{name}.crd.yaml").read_bytes()
-        require(raw == (ROOT / f"config/crd/{kind}.yaml").read_bytes(), "CRD mismatch")
+        folder = "packaging/records" if kind in INTERNAL else "config/crd"
+        require(raw == (ROOT / folder / f"{kind}.yaml").read_bytes(), "CRD mismatch")
         spec = yaml.safe_load(raw)["spec"]
-        require(spec["scope"] == "Namespaced" and "status" in spec["versions"][0]["subresources"], "unsafe CRD")
+        require(spec["scope"] == "Namespaced" and ("status" in spec["versions"][0].get("subresources", {})) == (kind != "approvalrecords"), "unsafe CRD")
         require(descriptor["name"] == name and spec["names"]["kind"] == descriptor["kind"], "kind")
     for obj in examples:
         require(obj["spec"]["mode"] == "Simulation" and obj["metadata"]["labels"][GROUP+"/managed"] == "true"
                 and "namespace" not in obj["metadata"] and "status" not in obj, "unsafe example")
-    for change in ["cluster", "secret", "privileged", "host", "tag", "approval", "lease", "replicas"]:
+    for change in ["cluster", "secret", "privileged", "host", "tag", "approval", "lease", "ledger", "replicas"]:
         bad = copy.deepcopy(csv)
         install = bad["spec"]["install"]["spec"]
         pod = install["deployments"][0]["spec"]["template"]["spec"]
@@ -82,6 +88,8 @@ def verify(bundle, image):
             install["permissions"][0]["rules"][2]["verbs"].append("update")
         if change == "lease":
             del install["permissions"][0]["rules"][4]["resourceNames"]
+        if change == "ledger":
+            install["permissions"][0]["rules"][5]["verbs"].append("delete")
         if change == "replicas":
             install["deployments"][0]["spec"]["replicas"] = 1
         if change == "tag":
@@ -91,7 +99,7 @@ def verify(bundle, image):
         except ValueError:
             continue
         raise AssertionError(change)
-    print("PASS: exact namespaced permissions, Pod security, CRD and image consistency, eight negative cases")
+    print("PASS: exact namespaced permissions, Pod security, CRD and image consistency, nine negative cases")
 
 
 if __name__ == "__main__":

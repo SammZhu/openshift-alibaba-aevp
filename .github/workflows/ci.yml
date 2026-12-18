@@ -74,6 +74,8 @@ jobs:
           fi
       - name: Build and check both local images with no registry push
         run: ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e build_images=true
+      - name: Sign and verify local OCI images and SBOMs with disposable keys
+        run: ansible-playbook -i localhost, verify-supply-chain.yml -e download_assets=true
       - name: Validate review inputs and reject an unreviewed digest
         run: |
           ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
@@ -85,11 +87,14 @@ jobs:
           grep 'Both distinct registry digests' rejected.log
           ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e operator_bundle=example.invalid/aevp/bundle@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       - name: Retain local evidence without uploading images or credentials
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: operator-offline-checks
           path: |
             artifacts/operator/readiness.json
+            artifacts/operator/supply-chain/*.json
+            artifacts/operator/supply-chain/*.sig
+            artifacts/operator/supply-chain/public.pem
             artifacts/operator-candidate/certification-plan.json
             artifacts/operator-candidate/bundle
           if-no-files-found: error

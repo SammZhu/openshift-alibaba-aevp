@@ -1,0 +1,33 @@
+---
+- name: Make an unrelated test key in the private scratch directory
+  ansible.builtin.command:
+    argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:2048', -out, "{{ scratch.path }}/wrong.key"]
+  no_log: true
+- name: Derive the unrelated public key
+  ansible.builtin.command:
+    argv: [openssl, pkey, -in, "{{ scratch.path }}/wrong.key", -pubout, -out, "{{ scratch.path }}/wrong.pem"]
+- name: Reject a signature under a different key
+  ansible.builtin.command:
+    argv: [openssl, dgst, -sha256, -verify, "{{ scratch.path }}/wrong.pem",
+           -signature, manager.sig, manager.json]
+    chdir: "{{ evidence }}"
+  register: wrong
+  changed_when: false
+  failed_when: wrong.rc != 1
+- name: Isolate copies of the small metadata image and its SBOMs for corruption tests
+  ansible.builtin.file:
+    path: "{{ scratch.path }}/{{ item }}"
+    state: directory
+    mode: '0700'
+  loop: [archives, supply-chain]
+- name: Copy test inputs without changing original evidence
+  ansible.builtin.copy:
+    src: "{{ output }}/{{ item }}"
+    dest: "{{ scratch.path }}/{{ item }}"
+    mode: '0600'
+  loop: [archives/bundle.tar, supply-chain/bundle.json, supply-chain/bundle.spdx.json, supply-chain/bundle.cdx.json]
+- name: Exercise digest mismatch detection
+  ansible.builtin.include_tasks: tamper.yml
+  loop: [supply-chain/bundle.cdx.json, supply-chain/bundle.spdx.json, archives/bundle.tar]
+  loop_control:
+    loop_var: corrupt

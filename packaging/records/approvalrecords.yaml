@@ -1,0 +1,30 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: approvalrecords.aevp.sammzhu.github.io
+spec:
+  group: aevp.sammzhu.github.io
+  scope: Namespaced
+  names: {kind: ApprovalRecord, plural: approvalrecords, singular: approvalrecord}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              x-kubernetes-validations:
+                - rule: self == oldSelf
+              required: [targetKind, targetUID, planDigest, sourceUID, sourceVersion, entryHash, result]
+              properties:
+                targetKind: {type: string, enum: [ValidationRun, PlatformInitialization]}
+                targetUID: {type: string, minLength: 1, maxLength: 128}
+                planDigest: {type: string, pattern: '^[0-9a-f]{64}$'}
+                sourceUID: {type: string, minLength: 1, maxLength: 128}
+                sourceVersion: {type: string, minLength: 1, maxLength: 128}
+                entryHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+                result: {type: string, enum: [Approve, Reject, Revoke, Invalid, Expired, Pending]}

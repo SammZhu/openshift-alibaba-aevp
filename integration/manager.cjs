@@ -12,7 +12,14 @@ async function run() {
     clock = 31000
   }
   if (!await candidate.acquire()) return -1
-  return sync(api, namespace, candidate.guard)
+  async function interrupted(path, data, method) {
+    const result = await api(path, data, method)
+    if (method === 'POST' && path.endsWith('/executionrequests')) {
+      throw Object.assign(new Error('lost acknowledgement'), {code:504})
+    }
+    return result
+  }
+  return sync(mode === 'drop' ? interrupted : api, namespace, candidate.guard)
 }
 run().then(writes => console.log(writes))
   .catch(err => {console.error(err.code || 'failed'); process.exitCode = 1})
