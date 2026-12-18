@@ -41,7 +41,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 ### 运行形态切换
 
-部署配置和运行形态可独立选择。Standalone 是默认值，直接运行本机进程，用 PostgreSQL 保存状态，不启动 Kubernetes。Operator 复用同一服务并在本机启动临时 etcd 与 kube-apiserver，按请求协调平台 CR 和 status。临时实例不连接用户集群。Podman 使用 [UBI 10 Portal 与 Red Hat PostgreSQL 16 双容器部署及离线检查](STANDALONE.md#镜像基线与认证准备)。另有[独立常驻控制器](OPERATOR-DELIVERY.md)，仅处理四类模拟资源。生产部署和自动迁移仍待交付。
+部署配置和运行形态可独立选择。Standalone 是默认值，直接运行本机进程，用 PostgreSQL 保存状态，不启动 Kubernetes。Operator 复用同一服务并在本机启动临时 etcd 与 kube-apiserver，按请求协调平台 CR 和 status。临时实例不连接用户集群。Podman 使用 [UBI 10 Portal 与 Red Hat PostgreSQL 16 双容器部署及离线检查](STANDALONE.md#镜像基线与认证准备)。另有[独立常驻控制器](OPERATOR-DELIVERY.md)，处理 11 类模拟资源，使用独立审批和 Lease 选主。生产部署和自动迁移仍待交付。
 
 先按上节停止服务，确认原终端已结束。使用相同的 Python 环境和 AEVP_PG_BIN。按[临时 Kubernetes API Server](#临时-kubernetes-api-server)准备固定版本的 envtest 包、OpenSSL 3 和 tar。已缓存时不用联网。以下命令只选一种运行，切换前正常停止。
 
@@ -127,6 +127,15 @@ ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e t
 ```
 
 无 Podman 时去掉 build_images。断网复验需预置工具并省略 download_assets 与 build_images。核对 SDK 成功、API 权限拒绝、重启与报告 UID 检查。首次使用前阅读[权限与运行行为](OPERATOR-DELIVERY.md#权限与运行行为)，不要把 localhost 开发标签用于远端安装。
+
+按上文生成 Bundle 后，可复现公开 CI 的审批及认证准备检查。以下参数只用于离线演练。
+
+```sh
+ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
+ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e operator_bundle=example.invalid/aevp/bundle@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+```
+
+确认输出只包含模拟目标的审批条目，检查 `artifacts/operator-candidate/certification-plan.json` 中 13 份文件摘要及 NOT_SUBMITTED。审批人通过独立 Role 更新配置，控制器不能代签。见[审批与接管](OPERATOR-DELIVERY.md#审批与接管)及[认证证据](OPERATOR-DELIVERY.md#认证证据)。
 
 ## Operator 离线演练
 

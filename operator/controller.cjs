@@ -22,7 +22,7 @@ function digest(value) {
 function update(obj, now, phase, reason, fields = {}) {
   const observedGeneration = obj.metadata.generation
   const old = obj.status?.conditions[0]
-  const ready = ['Ready', 'Available', 'Succeeded'].includes(phase) ? 'True' : 'False'
+  const ready = ['Ready', 'Available', 'Succeeded', 'Complete', 'Healthy'].includes(phase) ? 'True' : 'False'
   const lastTransitionTime = old?.status === ready ? old.lastTransitionTime : now
   obj.status = {phase, observedGeneration, ...fields, conditions: [{
     type: 'Ready', status: ready, observedGeneration, lastTransitionTime,

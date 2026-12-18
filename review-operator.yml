@@ -1,0 +1,36 @@
+---
+- name: Prepare one reviewer decision for an offline simulation without touching a cluster
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Validate a snapshot of the exact managed target
+      ansible.builtin.assert:
+        that:
+          - review_action in ['Approve','Reject','Revoke']
+          - target.apiVersion == 'aevp.sammzhu.github.io/v1alpha1'
+          - target.kind in ['ValidationRun','PlatformInitialization']
+          - target.spec.mode == 'Simulation'
+          - target.metadata.labels['aevp.sammzhu.github.io/managed'] == 'true'
+          - target.metadata.deletionTimestamp is not defined
+          - target.metadata.namespace is match('^[a-z0-9][-a-z0-9]{0,62}$')
+          - target.metadata.uid is match('^[a-z0-9-]{1,128}$')
+          - target.status.observedGeneration == target.metadata.generation
+          - target.status.phase == 'AwaitingApproval' or (review_action == 'Revoke' and target.status.phase == 'Running')
+          - review_digest is match('^[0-9a-f]{64}$')
+          - review_digest == (target.status.planDigest if target.kind == 'ValidationRun' else target.spec.planDigest)
+    - name: Capture the review time
+      ansible.builtin.set_fact:
+        issued: "{{ lookup('pipe','date +%s') | int }}"
+    - name: Return only the ConfigMap data entry for independent reviewer update
+      vars:
+        decision:
+          namespace: "{{ target.metadata.namespace }}"
+          kind: "{{ target.kind }}"
+          uid: "{{ target.metadata.uid }}"
+          planDigest: "{{ review_digest }}"
+          decision: "{{ review_action }}"
+          issuedAt: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(issued | int, utc=true) }}"
+          expiresAt: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(issued | int + 600, utc=true) }}"
+      ansible.builtin.debug:
+        msg: "{{ {target.metadata.uid: decision | to_json} }}"

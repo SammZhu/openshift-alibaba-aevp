@@ -7,7 +7,11 @@ const {serve, sync} = require('../operator/manager.cjs')
 test('readiness follows a successful sync, liveness is independent and shutdown closes the port', async () => {
   let release
   const gate = new Promise(resolve => { release = resolve })
-  const api = async () => {
+  const api = async (path, lease) => {
+    if (path.includes("/leases")) {
+      if (!lease) throw Object.assign(new Error(), {code:404})
+      return {...lease,metadata:{uid:"lease"}}
+    }
     await gate
     return {items: [], metadata: {}}
   }
@@ -32,6 +36,7 @@ test('only labelled, non-deleting objects from the local namespace can reach sta
   const accepted = {namespace:'example', labels:label, name:'sample', generation:1, uid:'first', resourceVersion:'14'}
   const writes = []
   const api = async (path, data) => {
+    if (path.includes("/configmaps/")) return {metadata:{}}
     if (data) return writes.push([path, data])
     const url = new URL(path, 'https://example.invalid')
     assert.equal(url.searchParams.get('labelSelector'), 'aevp.sammzhu.github.io/managed=true')
@@ -51,4 +56,58 @@ test('only labelled, non-deleting objects from the local namespace can reach sta
   assert.equal(writes[0][1].metadata.uid, 'first')
   await assert.rejects(sync(api, '../other'))
   await assert.rejects(sync(async () => { throw new Error('denied') }, 'example'))
+})
+
+const {election} = require('../operator/election.cjs')
+const {decision} = require('../operator/platform.cjs')
+
+test('renewal resets observation, conflicts lose, old leaders fail closed', async () => {
+  let time = 0, lease, conflict = false, revision = 0
+  const api = async (path, data) => {
+    if (data) {
+      if (conflict) throw Object.assign(new Error(), {code:409})
+      lease = structuredClone(data)
+      lease.metadata.uid = 'only'
+      lease.metadata.resourceVersion = String(++revision)
+    }
+    if (!lease) throw Object.assign(new Error(), {code:404})
+    return structuredClone(lease)
+  }
+  const first = election(api, 'lab', 'a', () => time)
+  const next = election(api, 'lab', 'b', () => time)
+  assert.ok(await first.acquire())
+  assert.equal(await next.acquire(), false)
+  time = 16000
+  assert.ok(await first.acquire())
+  assert.equal(await next.acquire(), false)
+  time = 31000
+  assert.equal(await next.acquire(), false)
+  await first.guard()
+  time = 35000
+  await assert.rejects(first.guard())
+  time = 47000
+  conflict = true
+  assert.equal(await next.acquire(), false)
+  await assert.rejects(next.guard())
+  conflict = false
+  assert.ok(await next.acquire())
+  assert.equal(lease.spec.leaseTransitions, 1)
+  lease.spec.holderIdentity = 'other'
+  await assert.rejects(next.guard())
+  lease.metadata.labels = {}
+  await assert.rejects(first.acquire())
+})
+
+test('approval is scoped to identity, plan, kind and a bounded wall-clock window', () => {
+  const target = {kind:'ValidationRun', metadata:{uid:'id',namespace:'lab'}}
+  const valid = {kind:target.kind, uid:'id', namespace:'lab', planDigest:'digest', decision:'Approve',
+    issuedAt:new Date(0).toISOString(), expiresAt:new Date(60000).toISOString()}
+  const check = change => decision({id:JSON.stringify({...valid,...change})}, target, 'digest', 30000)
+  assert.equal(check({}), 'Approve')
+  for (const change of [{namespace:'other'},{uid:'old'},{kind:'PlatformInitialization'},
+      {planDigest:'old'},{expiresAt:new Date(1000000).toISOString()},
+      {issuedAt:new Date(31000).toISOString()},{expiresAt:'never'},{decision:'Auto'}]) {
+    assert.notEqual(check(change), 'Approve')
+  }
+  assert.equal(decision({id:'{'}, target, 'digest', 0), 'Invalid')
 })

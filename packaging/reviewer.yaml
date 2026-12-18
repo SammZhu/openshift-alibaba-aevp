@@ -1,0 +1,12 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aevp-reviewer
+rules:
+  - apiGroups: ['']
+    resources: [configmaps]
+    resourceNames: [aevp-approvals]
+    verbs: [get, update]
+  - apiGroups: [aevp.sammzhu.github.io]
+    resources: [validationruns, installationplans, assessments, applicationdeliveries, applicationreleases, aevpplatforms, platformintegrations, credentialbindings, platformhealthchecks, platforminitializations]
+    verbs: [get, list]

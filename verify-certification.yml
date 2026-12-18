@@ -1,0 +1,76 @@
+---
+- name: Prepare offline certification evidence for a pair of digest-pinned images
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ref: '^[a-z0-9][a-z0-9.-]*[.][a-z0-9-]+(:[0-9]+)?/([a-z0-9][a-z0-9._-]*/)*[a-z0-9][a-z0-9._-]*@sha256:[a-f0-9]{64}$'
+  tasks:
+    - name: Reject missing, mutable and conflicting inputs before preparing evidence
+      ansible.builtin.assert:
+        that:
+          - operator_image | default('') is match(ref)
+          - operator_bundle | default('') is match(ref)
+          - operator_image.split('@')[1] != operator_bundle.split('@')[1]
+          - not build_images | default(false) | bool
+          - not prepare_only | default(false) | bool
+          - not run_container_preflight | default(false) | bool or not operator_image.split('/')[0].endswith('.invalid')
+        fail_msg: Both distinct registry digests are required.
+- name: Render and validate the exact candidate CSV
+  ansible.builtin.import_playbook: verify-operator.yml
+- name: Record auditable preparation results without submitting to Red Hat
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    root: "{{ playbook_dir }}/artifacts/operator-candidate"
+  tasks:
+    - name: Collect SHA-256 hashes of all bundle files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop: "{{ query('fileglob', root ~ '/bundle/manifests/*.yaml', root ~ '/bundle/metadata/*.yaml') | sort }}"
+      register: files
+    - name: Store portable paths with each digest
+      ansible.builtin.set_fact:
+        hashes: "{{ hashes | default({}) | combine({item.item | replace(root ~ '/', ''): item.stat.checksum}) }}"
+      loop: "{{ files.results }}"
+      loop_control:
+        label: "{{ item.item | basename }}"
+    - name: Confirm all eleven CRDs plus CSV and annotations were collected
+      ansible.builtin.assert:
+        that: hashes | length == 13
+    - name: Record the development checks and outstanding external gates
+      ansible.builtin.copy:
+        dest: "{{ root }}/certification-plan.json"
+        mode: '0600'
+        content: >-
+          {{ {'operator':operator_image, 'bundle':operator_bundle, 'files':hashes,
+              'sdk':'1.42.3', 'localBundleValidation':'PASS', 'registryContent':'NOT_VERIFIED',
+              'containerPreflight':'NOT_RUN', 'operatorPreflight':'NOT_RUN',
+              'certification':'NOT_SUBMITTED', 'pending':['product license', 'partner identity',
+              'signature and SBOM', 'OpenShift installation, upgrade and uninstall'],
+              'plannedChecks':[['preflight','check','container',operator_image],
+                               ['preflight','check','operator',operator_bundle]]} | to_nice_json }}
+    - name: Execute the container check only on an explicitly enabled preparation host
+      when: run_container_preflight | default(false) | bool
+      block:
+        - name: Allocate a fresh directory for local results
+          ansible.builtin.tempfile:
+            state: directory
+            path: "{{ root }}"
+            prefix: preflight-
+          register: results
+        - name: Check the supplied runtime digest with no submission or cluster credentials
+          ansible.builtin.command:
+            argv: [env, -i, "PATH={{ lookup('env','PATH') }}", "HOME={{ results.path }}",
+                   preflight, check, container, "{{ operator_image }}"]
+            chdir: "{{ results.path }}"
+          register: container_check
+        - name: Mark only completion of the local CLI command
+          ansible.builtin.copy:
+            dest: "{{ root }}/certification-plan.json"
+            mode: '0600'
+            content: >-
+              {{ (lookup('file',root ~ '/certification-plan.json') | from_json)
+                | combine({'containerPreflight':'CLI_EXIT_0','resultDirectory':results.path | basename}) | to_nice_json }}

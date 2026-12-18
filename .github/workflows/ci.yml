@@ -74,8 +74,26 @@ jobs:
           fi
       - name: Build and check both local images with no registry push
         run: ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e build_images=true
-      - name: Check digest rendering in a distinct validation tree
-        run: ansible-playbook -i localhost, verify-operator.yml -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - name: Validate review inputs and reject an unreviewed digest
+        run: |
+          ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml
+          if ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml -e review_digest=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc > review.log 2>&1; then exit 1; fi
+          grep 'review_digest ==' review.log
+      - name: Prepare offline certification evidence and reject mutable image names
+        run: |
+          if ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/manager:latest > rejected.log 2>&1; then exit 1; fi
+          grep 'Both distinct registry digests' rejected.log
+          ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e operator_bundle=example.invalid/aevp/bundle@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      - name: Retain local evidence without uploading images or credentials
+        uses: actions/upload-artifact@v4
+        with:
+          name: operator-offline-checks
+          path: |
+            artifacts/operator/readiness.json
+            artifacts/operator-candidate/certification-plan.json
+            artifacts/operator-candidate/bundle
+          if-no-files-found: error
+          retention-days: 7
   apiserver:
     name: Kubernetes API admission and RBAC
     runs-on: ubuntu-24.04
