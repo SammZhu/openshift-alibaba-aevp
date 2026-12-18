@@ -2,6 +2,53 @@
 
 解压后打开仓库根目录的 [index.html](../index.html) 即可使用。页面自带脚本、样式和目录快照，无需服务器、网络、账号或安装依赖。请用支持 JavaScript 的浏览器打开。刷新会重置样例与历史，保留记录请先导出 JSON 或打印。
 
+## 项目控制台
+
+本机服务和单文件向导使用不同的入口。项目控制台提供后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者不会交换浏览器草稿。
+
+从仓库根目录以普通用户运行。准备 Python 3.11–3.13、Node.js 22 或 24、Git、PostgreSQL 16 完整工具。首次安装依赖需包源。若 pg_config 不在 PATH 中，将 AEVP_PG_BIN 设置为 PostgreSQL bin 的绝对路径。
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-ci.txt
+export AEVP_PG_BIN="$(pg_config --bindir)"
+ansible-playbook -i localhost, portal.yml
+```
+
+1. 等待终端显示连接说明并出现 artifacts/web/sessions.json。打开 `http://127.0.0.1:8765/`。如端口占用，可在启动命令末尾追加 `-e portal_port=8877` 并同步更改浏览器地址。
+2. 仅在本机查看 sessions.json。选择 north 或 south 下的一个令牌。每个令牌固定绑定一个角色和租户，最长一小时有效。不要粘贴到聊天、命令行或地址栏。
+3. 以 engineer 进入「GitOps 仓库」，将副本调至与当前配置不同的值并生成提案。切换同租户 reviewer，核对两侧差异后批准或驳回。刷新时若版本已变，重新查看差异。可通过「提议回退一版」生成反向变更，仍需复核。
+4. 工程师进入「作业与发布」选择公有云或专有云演练。重复选择同一提交和目标时检查作业 ID 不变。切换 viewer 查看结果，确认没有变更按钮。切换另一租户后检查记录隔离。
+5. 工程师在「备份管理」创建备份并申请恢复验证。复核员批准后，在独立数据库中还原并比对指纹。Verified 只代表副本通过检查。原库继续使用。此操作不备份 Git、应用 PVC 或云数据。后端串行处理，备份期间请等待完成。
+6. 退出登录清除当前页面身份。服务端令牌到期或服务停止后失效。另开终端，从仓库根目录执行以下命令正常关闭，等待原终端出现回顾摘要。
+
+```sh
+source .venv/bin/activate
+ansible-playbook -i localhost, portal.yml -e portal_action=stop
+```
+
+数据库、Git 和备份保存在 artifacts/web，服务正常停止时移除临时令牌文件。若意外中断，先检查 postgres.log 和进程归属。请勿将端口转发给其他用户。详细权限和错误码见[接口说明](BACKEND.md)。
+
+### 项目控制台测试
+
+沿用已配置 AEVP_PG_BIN 的终端，另需安装 Google Chrome。测试使用独立的 artifacts/web-test，不会向用户的 GitHub 仓库发布变更。
+
+```sh
+ansible-playbook -i localhost, portal.yml -e portal_action=test
+```
+
+## 临时 Kubernetes API Server
+
+在已激活的虚拟环境中准备 Node.js、OpenSSL 3 和 tar。预置支持 macOS ARM64、Linux AMD64。首条命令从 Kubernetes SIG controller-tools 下载固定的 1.33.0 发行包，第二条命令只使用已缓存的包。
+
+```sh
+ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
+ansible-playbook -i localhost, verify-apiserver.yml
+```
+
+断网环境可提前将对应的 envtest-v1.33.0-darwin-arm64.tar.gz 或 envtest-v1.33.0-linux-amd64.tar.gz 放到 .ansible/envtest/，只执行第二条。每次先核对 SHA-512。临时 etcd 和 API Server 仅监听本机随机回环端口，使用独立证书和临时目录，不读取现有 kubeconfig。验证六类 CRD、状态子资源、CEL、取消方向、资源版本冲突、跨命名空间 RBAC 以及 Apsara 模拟协调。成功时 Ansible 报告 failed=0。测试结束后关闭临时进程。
+
 ## 建议演示路径
 
 1. 进入「多云拓扑」。初始为共享 Hub，选中 public-lab 和 apsara-lab，各两个 Worker。可切换双 Hub、按集群集或标签查看。六个集群均为样例。AWS 仅供纳管展示。

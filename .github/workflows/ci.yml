@@ -8,6 +8,22 @@ permissions:
   contents: read
 
 jobs:
+  apiserver:
+    name: Kubernetes API admission and RBAC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements-ci.txt
+      - run: ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
   offline:
     name: Operator, ACM, installation plans and Chrome
     runs-on: ubuntu-24.04
@@ -28,6 +44,8 @@ jobs:
         run: |
           echo "AEVP_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
           test -x "$(pg_config --bindir)/initdb"
+      - name: Exercise tenant API, local Git review and Portal restore workflows
+        run: ansible-playbook -i localhost, portal.yml -e portal_action=test
       - name: Replay PostgreSQL restarts, concurrent dispatch and isolated recovery
         run: ansible-playbook -i localhost, verify-metadata.yml
       - name: Run the Ansible verification entry point

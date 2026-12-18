@@ -59,9 +59,9 @@ def event(db, uid, name, phase):
                (*SCOPE, uid, name, phase))
 
 
-def prepare(db, validators, sample, key):
+def prepare(db, validators, sample, key, revision=None):
     docs = load_sample(validators, sample)
-    state = invoke(validators, docs=docs, action="prepare", key=key)["state"]
+    state = invoke(validators, docs=docs, action="prepare", key=key, revision=revision)["state"]
     require(state["run"]["status"]["phase"] == "Running", "unapproved target")
     uid = state["run"]["metadata"]["uid"]
     job = state.pop("job")

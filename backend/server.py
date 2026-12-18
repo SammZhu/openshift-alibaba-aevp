@@ -1,0 +1,233 @@
+"""Loopback-only AEVP demo API. Explicit static paths, short-lived server-issued identities."""
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+from repository import Conflict, Repository
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "persistence"))
+from ledger import advance, connect, contracts, prepare, projection  # noqa: E402
+
+DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
+PERMISSIONS = {
+    "viewer": [],
+    "engineer": ["propose", "rollback", "run", "backup", "request-restore"],
+    "reviewer": ["approve", "reject", "verify-restore", "reject-restore"],
+}
+
+
+class Invalid(Exception):
+    pass
+
+
+def check(condition):
+    if not condition:
+        raise Invalid()
+
+
+def write(path, data):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, indent=2))
+    temp.chmod(0o600)
+    temp.replace(path)
+
+
+class Workspace:
+    def __init__(self, lab, account):
+        self.lab, self.account = lab, account
+        self.folder = lab / account
+        self.folder.mkdir(mode=0o700, exist_ok=True)
+        self.repository = Repository(self.folder / "git")
+        self.database = DATABASES[account]
+
+    def archive(self, action, key):
+        cli = Path(sys.executable).parent / "ansible-playbook"
+        params = dict(portal_lab=self.lab.name, account=self.account, metadata_action=action,
+                      request_key=key, restore_nonce=secrets.token_hex(12))
+        completed = subprocess.run([cli, "-i", "localhost,", "backend/archive.yml", "-e", json.dumps(params)],
+                       cwd=ROOT, timeout=100, capture_output=True, text=True)
+        if completed.returncode:
+            (self.folder / "archive-error.log").write_text(completed.stdout + completed.stderr)
+            raise Conflict()
+
+    def snapshot(self, role):
+        with connect(self.database) as db:
+            jobs = projection(db)["jobs"]
+            releases = db.execute("""
+                SELECT job_id,release->'spec'->>'revision' FROM releases
+                JOIN jobs USING(job_id) WHERE tenant='retail' AND namespace='retail-demo'
+                """).fetchall()
+            events = db.execute("""
+                SELECT event,phase,recorded_at FROM events
+                WHERE tenant='retail' AND namespace='retail-demo' ORDER BY id DESC LIMIT 12
+                """).fetchall()
+        revisions = dict(releases)
+        for job in jobs:
+            job["revision"] = revisions.get(job["job"])
+        archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
+        archives.sort(key=lambda row: row["created"], reverse=True)
+        return dict(account=self.account, role=role, permissions=PERMISSIONS[role],
+                    repository=self.repository.view(), jobs=jobs, backups=archives,
+                    events=[[e, p, t.isoformat()] for e, p, t in events],
+                    verdict="NOT_TESTED", liveEvidence=False)
+
+    def handle(self, action, data, validators):
+        repo = self.repository
+        fields = {"propose": {"head", "replicas"}, "rollback": {"head"},
+                  "approve": {"head", "proposal"}, "reject": {"head", "proposal"},
+                  "run": {"head", "sample"}, "backup": set()}
+        check(set(data) == fields.get(action, {"id"}))
+        if action in ("propose", "rollback"):
+            replicas = data.get("replicas")
+            if action == "propose":
+                check(type(replicas) is int and 1 <= replicas <= 10)
+            repo.propose(data["head"], replicas)
+        elif action in ("approve", "reject"):
+            repo.review(data["head"], data["proposal"], action == "approve")
+        elif action == "run":
+            sample = data["sample"]
+            check(sample in ("public-lab", "apsara-lab"))
+            revision = repo.head()
+            if revision != data["head"]:
+                raise Conflict()
+            key = "git-" + revision[:24]
+            with connect(self.database) as db:
+                prepare(db, validators, sample, key, revision=revision)
+            for event in ("dispatch", "observe"):
+                with connect(self.database) as db:
+                    advance(db, validators, sample, key, event)
+        elif action == "backup":
+            key = "b" + secrets.token_hex(12)[:23]
+            self.archive("backup", key)
+            manifest = json.loads((self.folder / (key+".dump.json")).read_text())
+            write(self.folder / (key+".record"), dict(id=key, created=int(time.time()),
+                  state="Ready", sha256=manifest["sha256"], bytes=(self.folder / (key+".dump")).stat().st_size))
+        else:
+            key = data["id"]
+            check(isinstance(key, str) and re.fullmatch("[0-9a-f]{24}", key))
+            path = self.folder / (key+".record")
+            if not path.is_file():
+                raise FileNotFoundError()
+            record = json.loads(path.read_text())
+            if action == "request-restore":
+                if record["state"] not in ("Ready", "Rejected"):
+                    raise Conflict()
+                record["state"] = "Requested"
+            else:
+                if record["state"] != "Requested":
+                    raise Conflict()
+                if action == "reject-restore":
+                    record["state"] = "Rejected"
+                else:
+                    record["state"] = "Verifying"
+                    write(path, record)
+                    try:
+                        self.archive("restore", key)
+                    except (OSError, subprocess.SubprocessError, Conflict):
+                        record["state"] = "Failed"
+                        write(path, record)
+                        raise Conflict()
+                    record["state"] = "Verified"
+            write(path, record)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+
+    def reply(self, code, content, mime="application/json"):
+        body = content if isinstance(content, bytes) else json.dumps(content).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def process(self):
+        server = self.server
+        if self.headers.get("Host") != server.host or self.headers.get("Origin", server.origin) != server.origin:
+            return self.reply(403, {"error": "origin"})
+        assets = {"/": ("backend/portal.html", "text/html; charset=utf-8"),
+                  "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
+                  "/theme.css": ("src/theme.css", "text/css; charset=utf-8"),
+                  "/console.css": ("backend/console.css", "text/css; charset=utf-8")}
+        if self.command == "GET" and self.path in assets:
+            path, mime = assets[self.path]
+            return self.reply(200, (ROOT/path).read_bytes(), mime)
+        token = self.headers.get("Authorization", "")
+        principal = server.identities.get(token)
+        if not principal or time.monotonic() >= server.expires:
+            return self.reply(401, {"error": "session"})
+        account, role = principal
+        workspace = server.spaces[account]
+        if self.command == "POST":
+            action = self.path.removeprefix("/api/v1/")
+            if not self.path.startswith("/api/v1/") or action not in PERMISSIONS[role]:
+                return self.reply(403, {"error": "permission"})
+            size = int(self.headers.get("Content-Length", "0"))
+            check(0 < size <= 1024 and self.headers.get_content_type() == "application/json")
+            data = json.loads(self.rfile.read(size))
+            check(isinstance(data, dict))
+            workspace.handle(action, data, server.validators)
+        elif self.path != "/api/v1/workspace":
+            return self.reply(404, {"error": "path"})
+        self.reply(200, workspace.snapshot(role))
+
+    def do_GET(self):
+        try:
+            self.process()
+        except (Invalid, ValueError, TypeError):
+            self.reply(400, {"error": "invalid"})
+        except FileNotFoundError:
+            self.reply(404, {"error": "missing"})
+        except Conflict:
+            self.reply(409, {"error": "conflict"})
+        except Exception as error:
+            print("Service error:", type(error).__name__, file=sys.stderr)
+            self.reply(500, {"error": "internal"})
+
+    do_POST = do_GET
+
+
+def create(lab, port):
+    server = HTTPServer(("127.0.0.1", port), Handler)
+    server.timeout = 0.5
+    server.host = "127.0.0.1:" + str(server.server_port)
+    server.origin = "http://" + server.host
+    server.validators = contracts()
+    server.spaces = {name: Workspace(lab, name) for name in DATABASES}
+    keys = {name: {role: secrets.token_urlsafe(32) for role in PERMISSIONS} for name in DATABASES}
+    server.identities = {"Bearer "+value: (name, role)
+                         for name, group in keys.items() for role, value in group.items()}
+    server.expires = time.monotonic() + 3600
+    write(lab / "sessions.json", keys)
+    return server
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    lab = Path(sys.argv[1])
+    sentinel = lab / "stop"
+    sentinel.unlink(missing_ok=True)
+    with create(lab, int(sys.argv[2])) as server:
+        try:
+            while not sentinel.exists() and time.monotonic() < server.expires:
+                server.handle_request()
+        finally:
+            (lab / "sessions.json").unlink(missing_ok=True)
+            sentinel.unlink(missing_ok=True)

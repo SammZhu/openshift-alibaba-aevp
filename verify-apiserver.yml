@@ -1,0 +1,48 @@
+---
+- name: Validate AEVP against a disposable Kubernetes API server
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    cache: "{{ playbook_dir }}/.ansible/envtest"
+    platform: "{{ lookup('pipe','uname -s') | lower }}-{{ 'arm64' if lookup('pipe','uname -m') in ['aarch64','arm64'] else 'amd64' }}"
+    assets: "{{ cache }}/controller-tools/envtest"
+    archive: "envtest-v1.33.0-{{ platform }}.tar.gz"
+    checksums:
+      darwin-arm64: 623dc02432905e58738c5611b8b0808437762755003dbaee266ded27dfe9a37d5a75ed6578ac4fbb261c7cd19c0199a7428de77b40b2f881912a4468c4d98d61
+      linux-amd64: 2cb7f5468ed7cea1492f971b715bcc27069e824cf7d5927b7f127f1e8c75cf086eea050543cdb5f79faee0a2bf775f160adf27443aa7ee845d962d04e9d43ac9
+  tasks:
+    - name: Prepare asset directory
+      ansible.builtin.file:
+        path: "{{ cache }}"
+        state: directory
+        mode: '0700'
+    - name: Download pinned Kubernetes SIG test assets on explicit request
+      when: download_assets | default(false) | bool
+      ansible.builtin.get_url:
+        url: "https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-v1.33.0/{{ archive }}"
+        dest: "{{ cache }}/{{ archive }}"
+        checksum: "sha512:{{ checksums[platform] }}"
+        mode: '0600'
+    - name: Verify cached archive for offline replay
+      ansible.builtin.stat:
+        path: "{{ cache }}/{{ archive }}"
+        checksum_algorithm: sha512
+      register: bundle
+    - name: Require an exact archive match
+      ansible.builtin.assert:
+        that: bundle.stat.exists and bundle.stat.checksum == checksums[platform]
+        fail_msg: "Prepare the supported envtest archive first with -e download_assets=true."
+    - name: Extract the checked test distribution
+      ansible.builtin.command:
+        argv: [tar, -xzf, "{{ cache }}/{{ archive }}", -C, "{{ cache }}"]
+      changed_when: false
+    - name: Run admission, status, resource version and authorization assertions
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/apiserver.py, "{{ assets }}"]
+        chdir: "{{ playbook_dir }}"
+      register: control_plane
+      changed_when: false
+    - name: Show the integration result
+      ansible.builtin.debug:
+        var: control_plane.stdout_lines
