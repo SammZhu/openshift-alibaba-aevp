@@ -8,7 +8,7 @@
 
 ## 新入口 · 本机项目控制台
 
-需要服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行。只供可信的单机开发环境使用。
+需要平台初始化、服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行。只供可信的单机开发环境使用。
 
 使用普通用户和 Python 3.11–3.13、Node.js 22 或 24、Git 及完整的 PostgreSQL 16 工具。首次准备依赖需要包源，pg_config 应来自含 initdb 的安装。
 
@@ -27,6 +27,8 @@ source .venv/bin/activate
 ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
+在「平台初始化」选择企业版、社区版或逐项混用 ACM / OCM、OpenShift GitOps / Argo CD、AAP / AWX。工程师发现组件，复核员核对版本、能力及资源归属，工程师执行获批计划。缺少商业组件时可用社区版预设。全部请求只访问本机模拟服务，不安装软件，也不需要真实产品或密钥。详见[初始化向导、兼容性与恢复](docs/PLATFORM.md)。
+
 [角色分工、应用提案与恢复操作](docs/OPERATIONS.md#项目控制台) · [API Server 集成测试](docs/OPERATIONS.md#临时-kubernetes-api-server)
 
 ## 五分钟体验
@@ -40,7 +42,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 ## Operator 离线演练
 
-[六份 v1alpha1 CRD](config/crd) 包括 Assessment → InstallationPlan → ValidationRun → EvidenceReport，以及 ApplicationDelivery 和 ApplicationRelease。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。单文件页面不直接调用模拟器。本机项目控制台通过 API 调用模拟协调器。
+[11 类 v1alpha1 CRD](config/crd) 中，5 类描述平台、集成、凭据引用、健康检查和初始化，6 类用于业务流程，包括 Assessment → InstallationPlan → ValidationRun → EvidenceReport，以及 ApplicationDelivery 和 ApplicationRelease。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。单文件页面不直接调用模拟器。本机项目控制台通过 API 调用模拟协调器。
 
 在仓库根目录使用 Python 3.11–3.13 和 Node.js 22 或 24。首次安装依赖需要包源，准备好后可离线运行。
 
@@ -86,9 +88,10 @@ ansible-playbook -i localhost, verify-metadata.yml
 
 ```sh
 ansible-playbook -i localhost, verify.yml
+ansible-playbook -i localhost, verify-platform.yml
 ```
 
-验证会运行两套 Operator 样例及故障注入测试。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
+前者运行两套 Operator 样例及故障注入测试。后者在回环地址启动临时 Mock Server，检查八种平台组合、权限边界和重试保护，无需安装 PostgreSQL 服务。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
 
 ## 增量回归
 

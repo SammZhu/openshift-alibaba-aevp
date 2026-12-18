@@ -70,12 +70,33 @@ def verify(admin, viewer, processes):
                          for c in request(admin, path)["status"]["conditions"]), processes)
     docs = list(yaml.safe_load_all((ROOT / "config/samples/public-lab.yaml").read_text()))
     docs.extend(json.loads((ROOT / "gitops/storefront.json").read_text()).values())
-    assert len(plurals) == len(docs) == 6
+    sys.path.insert(0, str(ROOT / "backend"))
+    sys.path.insert(0, str(ROOT / "operator"))
+    from bootstrap import run, documents, PROVIDERS
+    from contract import contracts
+    record = {}
+    validators = contracts()
+    selection = {c: dict(provider=pair[1], strategy="Install") for c, pair in PROVIDERS.items()}
+    run(record, "retail", "discover", {"selection": selection, "scenario": "empty"}, validators)
+    for action in ("accept-plan", "initialize"):
+        run(record, "retail", action, {"digest": record["plan"]["digest"]}, validators)
+    docs.extend(documents("retail", record["plan"]))
+    assert len(plurals) == len(set(d["kind"] for d in docs)) == 11
     for doc in docs:
         collection = PREFIX + plurals[doc["kind"]]
         wait(lambda: "items" in request(admin, collection), processes)
+        status = doc.pop("status", None)
         obj = request(admin, collection, "POST", doc, 201)
         path = collection + "/" + obj["metadata"]["name"]
+        if status:
+            obj["status"] = status
+            obj = request(admin, path+"/status", "PUT", obj)
+            assert obj["status"]["phase"] == status["phase"]
+        if doc["kind"] == "PlatformIntegration":
+            wrong = json.loads(json.dumps(doc))
+            wrong["metadata"]["name"] = "wrong-" + doc["spec"]["component"]
+            wrong["spec"]["provider"] = "AWX" if doc["spec"]["component"] == "fleet" else "ACM"
+            request(admin, collection, "POST", wrong, 422)
         if doc["kind"] == "ValidationRun":
             original = obj.copy()
             obj["spec"] = {**obj["spec"], "cancel": True}
@@ -86,7 +107,8 @@ def verify(admin, viewer, processes):
             request(admin, path, "PUT", updated, 422)
         else:
             key = {"Assessment": "tenant", "InstallationPlan": "workers", "EvidenceReport": "runRef",
-                   "ApplicationDelivery": "project", "ApplicationRelease": "runRef"}[doc["kind"]]
+                   "ApplicationDelivery": "project", "ApplicationRelease": "runRef",
+                   "AEVPPlatform": "tenant"}.get(doc["kind"], "platformRef")
             obj["spec"][key] = 3 if key == "workers" else "replaced"
             request(admin, path, "PUT", obj, 422)
     # Exercise the real reconciler with server-assigned UIDs and generations.
@@ -128,7 +150,7 @@ def verify(admin, viewer, processes):
     wait(lambda: request(viewer, run)["metadata"]["name"] == "public-lab", processes)
     request(viewer, run + "/status", "PUT", saved, 403)
     request(viewer, run.replace("retail-demo", "default"), expected=403)
-    print("PASS: six CRDs, Apsara reconcile, CEL, status isolation, 409 conflict, namespace RBAC and viewer denial")
+    print("PASS: eleven CRDs and platform statuses, Apsara reconcile, CEL, status isolation, 409 conflict, namespace RBAC and viewer denial")
 
 
 def stop(process):

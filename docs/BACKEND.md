@@ -16,11 +16,14 @@
 
 | 方法与路径 | 角色 | 输入及结果 |
 | --- | --- | --- |
-| GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要 |
+| GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态 |
+| POST discover | engineer | selection 和 scenario，重新生成[初始化计划](PLATFORM.md) |
+| POST accept-plan / reject-plan | reviewer | digest，复核当前租户唯一待审计划 |
+| POST initialize | engineer | digest，执行已批准计划、恢复中断或核对已完成结果 |
 | POST propose | engineer | head 和 1–10 的整数 replicas。两侧 overlay 一同生成本地 proposal 分支 |
 | POST rollback | engineer | head。以前一提交的 overlay 生成新提交，原历史保留 |
 | POST approve / reject | reviewer | head 和 proposal 两个完整 SHA。复核通过时快进到主分支，驳回时移除提案 |
-| POST run | engineer | head 和 sample。对 public-lab 或 apsara-lab 执行批准版本的模拟协调 |
+| POST run | engineer | head 和 sample。已有平台计划时复查交付条件和资源身份，通过后对 public-lab 或 apsara-lab 执行批准版本的模拟协调 |
 | POST backup | engineer | 空对象。运行 Ansible 备份本租户的数据库 |
 | POST request-restore | engineer | id。可对 Ready 或 Rejected 记录发起恢复申请 |
 | POST verify-restore / reject-restore | reviewer | id。只处理 Requested 记录，验证还原或驳回 |

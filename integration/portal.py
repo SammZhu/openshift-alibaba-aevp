@@ -47,6 +47,28 @@ def tests():
     request("backup", "engineer", {"account": "south"}, 400)
     request("request-restore", "engineer", {"id": "../path"}, 400)
     south = request(account="south")
+    components = {"fleet":"OCM", "delivery":"ArgoCD", "automation":"AWX"}
+    spec = {"scenario": "interrupt", "selection": {
+            name: {"provider": provider, "strategy": "Install"} for name, provider in components.items()}}
+    request("discover", "viewer", spec, 403)
+    request("discover", "engineer", {**spec, "credential":"raw"}, 400)
+    old = request("discover", "engineer", spec)["platform"]["plan"]
+    plan = request("discover", "engineer", spec)["platform"]["plan"]
+    review = {"digest": plan["digest"]}
+    request("accept-plan", "reviewer", {"digest": old["digest"]}, 409)
+    request("accept-plan", "engineer", review, 403)
+    request("accept-plan", "reviewer", review, 409, "south")
+    request("initialize", "engineer", review, 409)
+    request("run", "engineer", {"head":request()["repository"]["head"], "sample":"apsara-lab"}, 409)
+    request("accept-plan", "reviewer", review)
+    partial = request("initialize", "engineer", review)["platform"]
+    assert partial["plan"]["phase"] == "Failed" and partial["plan"]["completed"] == ["fleet"]
+    complete = request("initialize", "engineer", review)["platform"]
+    assert not partial["deliveryEnabled"] and complete["deliveryEnabled"]
+    assert complete["creates"] == 3 and complete["plan"]["phase"] == "Complete"
+    assert request("initialize", "engineer", review)["platform"] == complete
+    assert request(account="south") == south
+    print("PASS: scoped plan approvals, durable checkpoint, recovery and no duplicate creates")
     start = request()["repository"]
     head = start["head"]
     if start["proposal"]:
@@ -105,6 +127,17 @@ def tests():
         for role in ("viewer","engineer","reviewer"):
             page.locator("#key").fill(keys["north"][role])
             page.locator("#login").click()
+            page.locator("[data-tab=platform]").click()
+            assert page.locator("[data-action=discover]").count() == int(role=="engineer")
+            if role == "engineer":
+                page.locator("[data-value=community]").click()
+                assert page.locator("#provider-automation").input_value() == "AWX"
+                page.locator("#scenario").select_option("unsupported")
+                page.locator("[data-action=discover]").click()
+                page.get_by_text("不在样例版本范围", exact=True).first.wait_for()
+                page.locator("[data-tab=jobs]").click()
+                page.get_by_text("请完成平台初始化", exact=False).wait_for()
+                assert not page.locator("[data-action=run]").count()
             page.locator("[data-tab=repository]").click()
             assert page.locator("[data-action=propose]").count() == int(role=="engineer")
             page.locator("[data-tab=backups]").click()
@@ -112,6 +145,21 @@ def tests():
             assert page.locator("[data-action=backup]").count() == int(role=="engineer")
             page.locator("#logout").click()
             assert not page.locator("#key").input_value()
+        # Review and execute a read-only community plan using the actual role controls.
+        for role, action, result in (("engineer", "discover", "待复核"),
+                                     ("reviewer", "accept-plan", "已批准"),
+                                     ("engineer", "initialize", "演练完成")):
+            page.locator("#key").fill(keys["north"][role])
+            page.locator("#login").click()
+            page.locator("[data-tab=platform]").click()
+            if action == "discover":
+                page.locator("#scenario").select_option("ready")
+                for c in components:
+                    page.locator("#strategy-"+c).select_option("Existing")
+            page.locator(f"[data-action={action}]").click()
+            page.get_by_text(result, exact=True).first.wait_for()
+            page.get_by_text("资源归属 · 当前租户 north", exact=False).first.wait_for()
+            page.locator("#logout").click()
         browser.close()
     server.expires = 0
     request(status=401)

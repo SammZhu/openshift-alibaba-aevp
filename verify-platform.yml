@@ -1,0 +1,15 @@
+---
+- name: Validate platform discovery and restart protection without a cloud or cluster
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Exercise eight provider combinations and negative scenarios via loopback Mock Server
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/platform_check.py]
+        chdir: "{{ playbook_dir }}"
+      register: bootstrap_checks
+      changed_when: false
+    - name: Show integration results
+      ansible.builtin.debug:
+        var: bootstrap_checks.stderr_lines

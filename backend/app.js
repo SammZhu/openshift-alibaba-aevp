@@ -2,7 +2,7 @@
 let key='', model=null, tab='overview', busy=false, timer
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const tabs={overview:'项目概览',repository:'GitOps 仓库',jobs:'作业与发布',backups:'备份管理'}
+const tabs={overview:'项目概览',platform:'平台初始化',repository:'GitOps 仓库',jobs:'作业与发布',backups:'备份管理'}
 const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
 const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
 function notify(message){
@@ -52,7 +52,9 @@ function repository(){
 }
 function jobs(){
   return '<div class="panel"><div class="space"><h2>发布演练 · '+model.repository.head.slice(0,12)+'</h2><div class="row">'+
-    button('run','公有云演练','public-lab',true)+button('run','专有云演练','apsara-lab')+'</div></div>'+
+    (model.platform.deliveryEnabled?
+      button('run','公有云演练','public-lab',true)+button('run','专有云演练','apsara-lab'):
+      '<span class="issue">请完成平台初始化，并接入多集群管理和应用交付组件。</span>')+'</div></div>'+
     '<p>同一主分支提交与目标复用作业。只生成模拟交付记录。</p>'+
     model.jobs.map(j=>'<div class="entry"><span><b>'+esc(j.sample)+'</b><small>'+esc(j.hub)+' · Git '+esc(j.revision?.slice(0,12)??'待观测')+
     '</small></span><span>'+esc(j.gitops?.sync??'等待')+' / '+esc(j.gitops?.health??'未知')+
@@ -75,7 +77,7 @@ function render(){
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
     '<div class="row">'+badge(model.account+' / '+roles[model.role],true)+'<button id="logout">退出</button></div></header>'+
     '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>'+({overview,repository,jobs,backups})[tab]()+'</article></main></div>'
+    '<button data-refresh>刷新数据</button></div>'+({overview,platform,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
 async function request(action='workspace',data){
   if(busy)return
@@ -106,6 +108,9 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action==='discover')return request(action,wizardInput())
+  if(['initialize','accept-plan','reject-plan'].includes(action))return request(action,{digest:value})
+  if(action==='preset')return preset(value)
   const payload={propose:()=>({head,replicas:Number($('replicas').value)}),rollback:()=>({head}),
     approve:()=>({head,proposal}),reject:()=>({head,proposal}),run:()=>({head,sample:value}),backup:()=>({})}
   request(action,payload[action]?payload[action]():{id:value})
