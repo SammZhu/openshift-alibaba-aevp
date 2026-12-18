@@ -16,3 +16,14 @@
     - name: Show the integration result
       ansible.builtin.debug:
         var: control_plane.stdout_lines
+    - name: Verify manager against the CSV Role and real projected token API
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/manager.py, "{{ assets }}", "{{ playbook_dir }}/artifacts/operator/bundle"]
+        chdir: "{{ playbook_dir }}"
+      register: manager_check
+      changed_when: false
+      when: test_manager | default(false) | bool
+    - name: Show manager integration results
+      ansible.builtin.debug:
+        var: manager_check.stdout_lines
+      when: test_manager | default(false) | bool

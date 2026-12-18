@@ -38,7 +38,7 @@ ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
 
 Ansible 检查 Portal 的 UBI 10 标识、标签、UID/GID 1001、工具和许可证样本，确认数据库服务端未内嵌。独立数据库检查平台摘要、产品标签和 postgres 版本。部署使用原镜像的 initdb 与 postgres 入口，按 UID 26 启动，禁用网络和 TCP，不走默认口令初始化脚本。只允许通过专用卷上的 Unix 套接字访问，Portal 只读挂载套接字卷，不挂载数据库目录。两个容器通过 keep-id 映射到同一宿主普通用户。套接字使用本地 trust，Portal 的实验角色具备库管理权限，仅供可信的单机实验。
 
-更新时从 Red Hat 目录核对同一清单的各平台摘要，更新锁文件，重新 pull-db、verify，并在新实例回归。固定摘要不会自动更新。开发检查不能替代 [Red Hat 认证](https://docs.redhat.com/en/documentation/red_hat_software_certification/2026/html-single/red_hat_openshift_software_certification_policy_guide/index)。Portal 的 /licenses 收录 Python 依赖许可并链接 RPM 许可目录，发布前仍需明确项目许可、伙伴信息、唯一标签，交付 Operator、Bundle 并执行 Preflight。
+更新时从 Red Hat 目录核对同一清单的各平台摘要，更新锁文件，重新 pull-db、verify，并在新实例回归。固定摘要不会自动更新。开发检查不能替代 [Red Hat 认证](https://docs.redhat.com/en/documentation/red_hat_software_certification/2026/html-single/red_hat_openshift_software_certification_policy_guide/index)。Portal 的 /licenses 收录 Python 依赖许可并链接 RPM 许可目录，发布前仍需明确项目许可、伙伴信息、唯一标签，按[独立 Operator 指南](OPERATOR-DELIVERY.md)准备发行镜像、Bundle 和 Preflight。
 
 ## 隔离环境交付
 

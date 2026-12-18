@@ -131,14 +131,14 @@ function reconcileRun(store, afterSubmit) {
   update(run, now, state, 'Job' + state, {jobID: id, planDigest})
 }
 
-// Only schema-checked, locally generated fixtures enter this function.
+// Callers validate the simulation contract and supply the single permitted namespace.
 // An absent report never triggers deletion or cancellation of other objects.
-function reconcile(store, afterSubmit) {
+function reconcile(store, afterSubmit, namespace = demoScope.namespace) {
   const {assessment, plan, run, report, now} = store
   for (const [kind, obj] of Object.entries({Assessment: assessment, InstallationPlan: plan,
     ValidationRun: run, ...(report && {EvidenceReport: report})})) {
     if (obj.kind !== kind || obj.apiVersion !== api || obj.spec.mode !== 'Simulation' ||
-        obj.metadata.namespace !== demoScope.namespace || !obj.metadata.uid) {
+        obj.metadata.namespace !== namespace || !obj.metadata.uid) {
       throw new Error('Unsupported object or namespace')
     }
   }
@@ -163,4 +163,4 @@ function reconcile(store, afterSubmit) {
   })
 }
 
-module.exports = {reconcile, settle, digest, directTarget}
+module.exports = {reconcile, settle, digest, directTarget, update}
