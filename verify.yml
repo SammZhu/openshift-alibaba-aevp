@@ -71,3 +71,17 @@
       when: browser_test | default(false) | bool
       ansible.builtin.debug:
         var: browser_result.stdout_lines
+
+- name: Verify the public lifecycle
+  ansible.builtin.import_playbook: simulate.yml
+  vars:
+    operator_sample: public-lab
+    operator_regression: true
+    operator_scenario: success
+
+- name: Verify the private lifecycle and revocation
+  ansible.builtin.import_playbook: simulate.yml
+  vars:
+    operator_sample: apsara-lab
+    operator_regression: true
+    operator_scenario: expire

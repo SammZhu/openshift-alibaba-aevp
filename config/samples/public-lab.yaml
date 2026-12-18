@@ -1,0 +1,44 @@
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: Assessment
+metadata:
+  namespace: retail-demo
+  name: public-lab
+spec:
+  mode: Simulation
+  tenant: retail
+  target:
+    hub: hub-main
+    name: public-lab
+    uid: demo-hub-main-public-lab
+    clusterID: sample-public-lab
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: InstallationPlan
+metadata:
+  namespace: retail-demo
+  name: public-lab
+spec:
+  mode: Simulation
+  assessmentRef: public-lab
+  catalogRevision: a88301c806e1f3fc21fd3d132b3f039624a9ec9a
+  installationMethod: Assisted
+  workers: 2
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: ValidationRun
+metadata:
+  namespace: retail-demo
+  name: public-lab
+spec:
+  mode: Simulation
+  planRef: public-lab
+  cancel: false
+---
+apiVersion: aevp.sammzhu.github.io/v1alpha1
+kind: EvidenceReport
+metadata:
+  namespace: retail-demo
+  name: public-lab
+spec:
+  mode: Simulation
+  runRef: public-lab

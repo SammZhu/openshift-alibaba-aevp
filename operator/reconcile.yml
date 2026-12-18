@@ -1,0 +1,20 @@
+---
+- name: Reconcile one event against the simulated API and executor ledger
+  ansible.builtin.command:
+    argv: [node, operator/step.cjs, "{{ operator_event }}"]
+    stdin: "{{ operator_state | to_json }}"
+    chdir: "{{ playbook_dir }}"
+  changed_when: false
+  register: reconcile_result
+
+- name: Retain simulated objects for the next process
+  ansible.builtin.set_fact:
+    operator_state: "{{ reconcile_result.stdout | from_json }}"
+
+- name: Record resource statuses separately from the approval and executor ledger
+  ansible.builtin.set_fact:
+    operator_trace: "{{ operator_trace + [[operator_state.assessment, operator_state.plan, operator_state.run, operator_state.report]] }}"
+
+- name: Show current phase and reason
+  ansible.builtin.debug:
+    msg: "{{ operator_event }} → {{ operator_state.run.status.phase }} / {{ operator_state.run.status.conditions[0].reason }}"

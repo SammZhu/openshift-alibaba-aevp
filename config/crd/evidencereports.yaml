@@ -1,0 +1,137 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: evidencereports.aevp.sammzhu.github.io
+spec:
+  group: aevp.sammzhu.github.io
+  scope: Namespaced
+  names:
+    kind: EvidenceReport
+    plural: evidencereports
+    singular: evidencereport
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Phase
+      type: string
+      jsonPath: .status.phase
+    - name: Reason
+      type: string
+      jsonPath: .status.conditions[0].reason
+    schema:
+      openAPIV3Schema:
+        type: object
+        required:
+        - spec
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            required:
+            - mode
+            - runRef
+            properties:
+              mode:
+                type: string
+                enum:
+                - Simulation
+              runRef:
+                type: string
+                maxLength: 63
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+            x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: Create a new resource for revisions. Cancellation is irreversible.
+          status:
+            type: object
+            required:
+            - phase
+            - observedGeneration
+            - conditions
+            - liveEvidence
+            - verdict
+            properties:
+              phase:
+                type: string
+                enum:
+                - Pending
+                - Available
+              observedGeneration:
+                type: integer
+                minimum: 0
+                format: int64
+              conditions:
+                type: array
+                x-kubernetes-list-type: map
+                x-kubernetes-list-map-keys:
+                - type
+                minItems: 1
+                items:
+                  type: object
+                  required:
+                  - type
+                  - status
+                  - observedGeneration
+                  - reason
+                  - lastTransitionTime
+                  - message
+                  properties:
+                    type:
+                      type: string
+                      enum:
+                      - Ready
+                    status:
+                      type: string
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                    observedGeneration:
+                      type: integer
+                      minimum: 0
+                      format: int64
+                    reason:
+                      type: string
+                      pattern: ^[A-Z][a-zA-Z0-9]+$
+                    lastTransitionTime:
+                      type: string
+                      format: date-time
+                    message:
+                      type: string
+                      maxLength: 256
+              runUID:
+                type: string
+                minLength: 1
+                maxLength: 128
+                pattern: ^[a-zA-Z0-9-]+$
+              outcome:
+                type: string
+                enum:
+                - Succeeded
+                - Failed
+                - Cancelled
+              liveEvidence:
+                type: boolean
+                enum:
+                - false
+              verdict:
+                type: string
+                enum:
+                - NOT_TESTED
+              planDigest:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              jobID:
+                type: string
+                minLength: 1
+                maxLength: 128
+                pattern: ^[a-zA-Z0-9-]+$

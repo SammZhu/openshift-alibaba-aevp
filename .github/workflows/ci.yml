@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   offline:
-    name: ACM, installation plans and Chrome
+    name: Operator, ACM, installation plans and Chrome
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

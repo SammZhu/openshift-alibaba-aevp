@@ -1,0 +1,78 @@
+---
+- name: Replay a namespaced AEVP Operator lifecycle offline
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    operator_sample: public-lab
+    operator_scenario: success
+    outcomes:
+      success: Succeeded
+      failure: Failed
+      cancel: Cancelled
+      expire: Cancelled
+  tasks:
+    - name: Accept only bundled simulation cases
+      ansible.builtin.assert:
+        that:
+          - operator_sample in ['public-lab', 'apsara-lab']
+          - operator_scenario in outcomes
+    - name: Check CRDs and admit four synthetic objects
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", operator/contract.py, sample, "{{ operator_sample }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: admitted
+    - name: Initialize a fresh offline session
+      ansible.builtin.set_fact:
+        operator_state: "{{ admitted.stdout | from_json }}"
+        operator_trace: []
+    - name: Restart the mock controller for each lifecycle event
+      ansible.builtin.include_tasks: operator/reconcile.yml
+      loop:
+        - reconcile
+        - reconcile
+        - approve
+        - reconcile
+        - "{{ operator_scenario }}"
+        - reconcile
+      loop_control:
+        loop_var: operator_event
+    - name: Validate every returned status against its CRD
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", operator/contract.py, trace]
+        stdin: "{{ operator_trace | to_json }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Verify job identity across restart and terminal report immutability
+      ansible.builtin.assert:
+        that:
+          - operator_trace[0][2].status.phase == 'Pending'
+          - operator_trace[1][2].status.phase == 'AwaitingApproval'
+          - operator_trace[2][2].status.phase == 'Running'
+          - operator_trace[2] == operator_trace[3]
+          - operator_trace[4] == operator_trace[5]
+          - operator_state.run.status.jobID == operator_trace[2][2].status.jobID
+          - operator_state.report.status.jobID == operator_state.run.status.jobID
+          - operator_state.report.status.runUID == operator_state.run.metadata.uid
+          - operator_state.report.status.outcome == outcomes[operator_scenario]
+          - operator_state.report.status.verdict == 'NOT_TESTED'
+          - not operator_state.report.status.liveEvidence
+        quiet: true
+    - name: Show synthetic EvidenceReport
+      ansible.builtin.debug:
+        var: operator_state.report
+    - name: Exercise fault injection and reconciliation invariants
+      when: operator_regression | default(false) | bool
+      ansible.builtin.command:
+        argv: [node, tests/operator.test.cjs]
+        stdin: "{{ admitted.stdout | from_json | to_json }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: operator_checks
+
+    - name: Show Operator test summary
+      when: operator_regression | default(false) | bool
+      ansible.builtin.debug:
+        msg: "{{ operator_checks.stdout_lines[-8:] }}"
