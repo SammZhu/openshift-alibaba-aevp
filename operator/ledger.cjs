@@ -32,8 +32,8 @@ async function ensure(api, collection, expected, beforeCreate, expectedUID) {
 function observation(map, obj, planDigest, now) {
   const {namespace, uid} = obj.metadata
   const data = map.data || {}
-  const result = decision(data, obj, planDigest, now)
-  const spec = {targetKind:obj.kind, targetUID:uid, planDigest, result,
+  const result = decision(map.authenticated || (data[uid] ? {[uid]:'invalid'} : {}), obj, planDigest, now)
+  const spec = {targetKind:obj.kind, targetUID:uid, planDigest, result, ...map.identities?.[uid],
     sourceUID:map.metadata?.uid || 'absent', sourceVersion:map.metadata?.resourceVersion || 'absent',
     entryHash:digest(data[uid] ?? null)}
   return {apiVersion:obj.apiVersion, kind:'ApprovalRecord', spec,
@@ -58,7 +58,7 @@ async function external(api, base, run, audit, entry, now, guard) {
   }
   const request = {apiVersion:run.apiVersion, kind:'ExecutionRequest',
     metadata:{namespace,name:'job-' + digest([namespace,uid])},
-    spec:{mode:'Simulation',runUID:uid,jobID,planDigest,approval:approvalRef,
+    spec:{mode:'Simulation',runName:run.metadata.name,runUID:uid,jobID,planDigest,approval:approvalRef,
       expiresAt:new Date(JSON.parse(entry).expiresAt).toISOString()}}
   const saved = await ensure(api, base + 'executionrequests', request, guard, requestUID)
   fields.requestUID = saved.metadata.uid

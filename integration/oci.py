@@ -67,8 +67,14 @@ def statement(image, image_id):
 if __name__ == "__main__":
     role, identity = sys.argv[1:3]
     content = json.dumps(statement(role, identity), sort_keys=True)
-    if sys.argv[3:] == ["--verify"]:
+    if sys.argv[3:] in (["--verify"], ["--manifest"]):
         signed = Path("supply-chain", role + ".json").read_text()
         require(signed.rstrip("\n") == content, "signed artifact mismatch")
+        if sys.argv[3:] == ["--manifest"]:
+            with tarfile.open(Path("archives",role+".tar")) as tar:
+                digest = json.loads(content)["manifest"].split(":")[1]
+                raw = tar.extractfile("blobs/sha256/"+digest).read()
+                require(hashlib.sha256(raw).hexdigest() == digest, "manifest drift")
+                Path("release", role+".manifest.json").write_bytes(raw)
     else:
         print(content)

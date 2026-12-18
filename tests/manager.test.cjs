@@ -153,3 +153,22 @@ test('observation stores only bounded identity, digests and outcome, with stable
   map.metadata.resourceVersion = '2'
   assert.notEqual(observation(map, target, 'digest', 20).metadata.name, record.metadata.name)
 })
+
+test('signed decisions bind the administrator-selected public key, reviewer, source and action', () => {
+  const {sign,generateKeyPairSync} = require('node:crypto')
+  const {identity,payload} = require('../operator/reviewer.cjs')
+  const {publicKey,privateKey} = generateKeyPairSync('rsa',{modulusLength:3072})
+  const pem = publicKey.export({type:'spki',format:'pem'})
+  const review = {reviewer:'reader',sourceUID:'source',namespace:'lab',kind:'ValidationRun',
+    uid:'uid',planDigest:'digest',decision:'Approve',issuedAt:'start',expiresAt:'end'}
+  const trusted = {reader:pem, other:pem}
+  const verify = (changes={}, source='source', keys=trusted) =>
+    identity(JSON.stringify({...review,...changes}),source,keys)
+  assert.equal(verify(),undefined)
+  review.signature = sign('sha256',payload(review),privateKey).toString('base64')
+  assert.equal(verify().reviewer,'reader')
+  for (const change of [{reviewer:'other'},{decision:'Revoke'},{uid:'replaced'},{namespace:'other'},
+    {planDigest:'replaced'},{expiresAt:'later'},{extra:'unexpected'}]) assert.equal(verify(change),undefined)
+  assert.equal(verify({},'replaced'),undefined)
+  assert.equal(verify({},'source',{}),undefined)
+})

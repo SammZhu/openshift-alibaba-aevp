@@ -1,0 +1,39 @@
+---
+- name: Allocate private signing workspace outside archive
+  ansible.builtin.tempfile:
+    state: directory
+  register: seal
+- name: Seal one offline audit snapshot
+  block:
+    - name: Create a separate test archive identity
+      ansible.builtin.command:
+        argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:3072', -out, "{{ seal.path }}/archive.key"]
+      no_log: true
+    - name: Export only the archive public key
+      ansible.builtin.command:
+        argv: [openssl, pkey, -in, "{{ seal.path }}/archive.key", -pubout, -out, "{{ audit_dir.path }}/archive.pem"]
+    - name: Sign the independent API audit snapshot
+      ansible.builtin.command:
+        argv: [openssl, dgst, -sha256, -sign, "{{ seal.path }}/archive.key", -out, audit.sig, audit.json]
+        chdir: "{{ audit_dir.path }}"
+    - name: Verify the archive after control plane shutdown
+      ansible.builtin.command:
+        argv: [openssl, dgst, -sha256, -verify, archive.pem, -signature, audit.sig, audit.json]
+        chdir: "{{ audit_dir.path }}"
+      changed_when: false
+    - name: Reject a substituted record
+      ansible.builtin.command:
+        argv: [openssl, dgst, -sha256, -verify, archive.pem, -signature, audit.sig]
+        chdir: "{{ audit_dir.path }}"
+        stdin: '{"observations":[]}'
+      register: altered
+      failed_when: altered.rc != 1
+      changed_when: false
+    - name: Report snapshot location
+      ansible.builtin.debug:
+        msg: "Verified independent offline audit at {{ audit_dir.path }}"
+  always:
+    - name: Remove the temporary test signer
+      ansible.builtin.file:
+        path: "{{ seal.path }}"
+        state: absent

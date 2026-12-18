@@ -74,16 +74,21 @@ ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e bu
 ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e test_manager=true
 ```
 
-[独立 UBI 控制器与 OLM Bundle](docs/OPERATOR-DELIVERY.md) 覆盖全部 11 类标记的模拟资源。两个副本通过 Lease 选主，独立审批人可同意、驳回或撤销。另有两类内部 CRD 保存审批观察记录与外部模拟执行请求。可选的 ExternalSimulation 模式要求匹配的回执才能成功。结果仅代表合成演练，不触发云端操作。输出在 `artifacts/operator/`。没有 Podman 时省略 build_images 仍可验证 Bundle。正式镜像、OpenShift 现场验收与 Red Hat 认证尚未完成。
+[独立 UBI 控制器与 OLM Bundle](docs/OPERATOR-DELIVERY.md) 覆盖全部 11 类标记的模拟资源。两个副本通过 Lease 选主，审核人通过登记公钥签名同意、驳回或撤销。**从 #9 升级须先配置 aevp-reviewers 并重新审批，未签名条目失效。**另有两类内部 CRD 保存审批观察记录与外部模拟执行请求。可选的 ExternalSimulation 模式要求匹配的回执才能成功。结果仅代表合成演练，不触发云端操作。输出在 `artifacts/operator/`。没有 Podman 时省略 build_images 仍可验证 Bundle。正式镜像、OpenShift 现场验收与 Red Hat 认证尚未完成。
 
-已构建两个镜像时，可用 OpenSSL 3 和 tar 生成[本地 OCI 分离签名和 SBOM](docs/OPERATOR-DELIVERY.md#镜像签名与-sbom)。首次下载 Syft 需要网络，默认使用一次性密钥。第二条使用随包公钥自检，正式复核需独立取得可信公钥。
+带 test_manager 的回归包含 [AAP 回环对账](docs/OPERATOR-DELIVERY.md#aap-离线对账)和[实名审批与独立归档](docs/OPERATOR-DELIVERY.md#实名审批与独立归档)。归档可在控制面退出后单独验签，审批人、API 提交人和归档密钥分开核对。未接入企业身份源或真实 AAP。
+
+已构建两个镜像时，可用 OpenSSL 3 和 tar 生成[本地 OCI 分离签名和 SBOM](docs/OPERATOR-DELIVERY.md#镜像签名与-sbom)。首次下载 Syft 和 Cosign 需要网络，默认使用一次性密钥。第二条使用随包公钥自检，正式复核需独立取得可信公钥。
 
 ```sh
 ansible-playbook -i localhost, verify-supply-chain.yml -e download_assets=true
 ansible-playbook -i localhost, verify-supply-chain.yml -e verify_only=true -e "trusted_public_key=$PWD/artifacts/operator/supply-chain/public.pem"
+ansible-playbook -i localhost, verify-release.yml -e download_assets=true
 ```
 
-首次准备完成后，还可以生成模拟审批条目并检查认证证据。以下使用占位摘要，默认不连接镜像仓库、不提交认证。
+第三条[演练发行签名](docs/OPERATOR-DELIVERY.md#发行签名演练)，核对两份 OCI 清单和 SPDX 证明。注册表发布保持关闭。
+
+首次准备完成后，还可以用不受信的一次性密钥生成模拟审批条目并检查认证证据。以下使用占位摘要，默认不连接镜像仓库、不提交认证。
 
 ```sh
 ansible-playbook -i localhost, review-operator.yml -e @tests/review.yml

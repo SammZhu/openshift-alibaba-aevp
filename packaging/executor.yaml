@@ -7,5 +7,8 @@ rules:
     resources: [executionrequests]
     verbs: [get, list]
   - apiGroups: [aevp.sammzhu.github.io]
+    resources: [validationruns]
+    verbs: [get]
+  - apiGroups: [aevp.sammzhu.github.io]
     resources: [executionrequests/status]
     verbs: [update]

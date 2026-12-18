@@ -25,6 +25,7 @@ spec:
               required: [mode, runUID, jobID, planDigest, approval, expiresAt]
               properties:
                 mode: {type: string, enum: [Simulation]}
+                runName: {type: string, maxLength: 253}
                 runUID: {type: string, minLength: 1, maxLength: 128}
                 jobID: {type: string, pattern: '^[0-9a-f]{64}$'}
                 planDigest: {type: string, pattern: '^[0-9a-f]{64}$'}

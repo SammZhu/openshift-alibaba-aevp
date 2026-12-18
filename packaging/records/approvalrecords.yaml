@@ -21,6 +21,8 @@ spec:
                 - rule: self == oldSelf
               required: [targetKind, targetUID, planDigest, sourceUID, sourceVersion, entryHash, result]
               properties:
+                reviewer: {type: string, maxLength: 127}
+                keyHash: {type: string, pattern: '^[0-9a-f]{64}$'}
                 targetKind: {type: string, enum: [ValidationRun, PlatformInitialization]}
                 targetUID: {type: string, minLength: 1, maxLength: 128}
                 planDigest: {type: string, pattern: '^[0-9a-f]{64}$'}

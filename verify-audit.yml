@@ -1,0 +1,16 @@
+---
+- name: Recheck an audit snapshot with an independently selected key
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require explicit absolute paths
+      ansible.builtin.assert:
+        that:
+          - audit_path | default('') is match('^/')
+          - trusted_public_key | default('') is match('^/')
+    - name: Verify the detached signature without any Kubernetes access
+      ansible.builtin.command:
+        argv: [openssl, dgst, -sha256, -verify, "{{ trusted_public_key }}", -signature, audit.sig, audit.json]
+        chdir: "{{ audit_path }}"
+      changed_when: false

@@ -1,0 +1,40 @@
+---
+- name: Check the previous local build signature and SBOM hashes
+  ansible.builtin.include_tasks: verify-signature.yml
+- name: Extract the exact verified OCI manifest bytes
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/integration/oci.py", "{{ image }}",
+           "{{ build_record[image ~ 'Id'] }}", --manifest]
+    chdir: "{{ output }}"
+- name: Exercise Cosign signature and SPDX attestation
+  ansible.builtin.command:
+    argv: "{{ [cosign, item.action] + signing_flags + item.options + ['--bundle', image ~ item.suffix, image ~ '.manifest.json'] }}"
+    chdir: "{{ release }}"
+  loop:
+    - action: sign-blob
+      options: []
+      suffix: .sigstore.json
+    - action: attest-blob
+      options: [--type, spdxjson, --predicate, "{{ evidence }}/{{ image }}.spdx.json"]
+      suffix: .spdx.sigstore.json
+- name: Verify the subject digest and signed predicate using the new public key
+  ansible.builtin.command:
+    argv: "{{ [cosign, item.action] + verification_flags + item.options + ['--bundle', image ~ item.suffix, image ~ '.manifest.json'] }}"
+    chdir: "{{ release }}"
+  loop:
+    - action: verify-blob
+      options: []
+      suffix: .sigstore.json
+    - action: verify-blob-attestation
+      options: [--type, spdxjson]
+      suffix: .spdx.sigstore.json
+  changed_when: false
+- name: Compare the signed predicate to the exact scanned SPDX and OCI subject
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/integration/release.py", "{{ image }}"]
+    chdir: "{{ output }}"
+  register: verified
+  changed_when: false
+- name: Record the digest required for a future registry comparison
+  ansible.builtin.set_fact:
+    subjects: "{{ subjects | default({}) | combine({image: verified.stdout}) }}"
