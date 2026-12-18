@@ -8,6 +8,36 @@ permissions:
   contents: read
 
 jobs:
+  standalone:
+    name: Rootless Podman build and restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ansible-core==2.18.20
+      - name: Prepare the container engine
+        run: |
+          if ! command -v podman; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman --version
+      - run: ansible-playbook -i localhost, standalone.yml -e standalone_action=build
+      - name: Exercise OCI transfer and reject a mismatched digest
+        run: |
+          ansible-playbook -i localhost, standalone.yml -e standalone_action=export
+          if ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e standalone_sha256=invalid; then exit 1; fi
+          digest="$(sha256sum artifacts/standalone.oci | cut -d' ' -f1)"
+          ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e standalone_sha256="$digest"
+      - run: ansible-playbook -i localhost, verify-standalone.yml
+      - name: Show container startup diagnostics on failure
+        if: failure()
+        run: podman logs --tail 30 aevp-check-smoke
   apiserver:
     name: Kubernetes API admission and RBAC
     runs-on: ubuntu-24.04

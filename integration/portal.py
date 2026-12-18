@@ -3,6 +3,8 @@ import json
 import os
 import sys
 import threading
+import time
+import secrets
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -11,7 +13,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
-from server import create, runtime
+from server import create, runtime, execution
+from bootstrap import digest
 
 os.umask(0o077)
 lab = Path(sys.argv[1])
@@ -40,6 +43,80 @@ def request(action="workspace", role="viewer", data=None, status=200, account="n
         return json.load(response)
 
 
+def wait_for(account, predicate, seconds=60):
+    deadline = time.monotonic()+seconds
+    while time.monotonic() < deadline:
+        view = request(account=account)
+        if predicate(view):
+            return view
+        time.sleep(0.2)
+    raise AssertionError([(t["kind"], t["phase"], t["logs"][-1]) for t in view["queue"][:4]])
+
+
+def finished(view):
+    return not any(t["phase"] in ("Queued", "Running", "Cancelling") for t in view["queue"])
+
+
+def recovery_checks():
+    from ledger import connect
+    from repository import Conflict
+    # Roll back the fault injection before letting the queue poll again.
+    space = server.spaces["north"]
+    with space.worker.lock, connect(space.database) as db, db.transaction(force_rollback=True):
+        for phase,expected in (("Running","Failed"), ("Cancelling","Cancelled"), ("Queued","Queued")):
+            key = secrets.token_hex(12)
+            execution.enqueue(db, "Review", "public-lab", key, {})
+            ident = db.execute("SELECT id FROM executions WHERE request_key=%s", (key,)).fetchone()[0]
+            execution.log(db, ident, phase, "restart test")
+            execution.recover(db)
+            assert db.execute("SELECT phase FROM executions WHERE id=%s", (ident,)).fetchone()[0] == expected
+        db.execute("UPDATE registrations SET uid='other-identity' WHERE name='public-lab'")
+        try:
+            execution.registration.register(db, "north", "public-lab")
+            raise AssertionError("cluster identity was overwritten")
+        except Conflict:
+            pass
+    assert execution.run_play("Review", {}, lambda:False, timeout=0) == "Timed out"
+    print("PASS: interrupted worker recovery, UID protection and execution deadline")
+
+
+def queue_checks():
+    name = {"name":"public-lab"}
+    request("register", "viewer", name, 403)
+    request("register", "engineer", {**name, "server":"https://example.invalid"}, 400)
+    request("register", "engineer", {"name":"../unsafe"}, 400)
+    first = request("register", "engineer", name)
+    assert first["registry"]["clusters"][0]["source"] == "Fixture"
+    assert len(request("register", "engineer", name)["registry"]["clusters"]) == 1
+    payload = dict(**name,key=secrets.token_hex(12))
+    request("review-cluster", "engineer", payload, 409, "south")
+    request("review-cluster", "engineer", {**payload, "playbook":"invalid"}, 400)
+    regular = execution.PLAYS["Review"]
+    execution.PLAYS["Review"] = ROOT / "integration/wait.yml"
+    queued = request("review-cluster", "engineer", payload)["queue"][0]
+    ref = {"id":queued["id"]}
+    request("cancel", "viewer", ref, 403)
+    request("cancel", "engineer", ref, 404, "south")
+    request("review-cluster", "engineer", payload)
+    running = wait_for("north", lambda v: v["queue"][0]["phase"] == "Running")
+    assert running["queue"][0]["id"] == ref["id"]
+    waiting = request("review-cluster", "engineer", dict(**name,key=secrets.token_hex(12)))["queue"][0]
+    assert waiting["phase"] == "Queued"
+    request("cancel", "engineer", {"id":waiting["id"]})
+    request("backup", "engineer", {}, 409)
+    request("cancel", "engineer", ref)
+    done = wait_for("north", finished)
+    assert all(t["phase"] == "Cancelled" for t in done["queue"][:2])
+    execution.PLAYS["Review"] = regular
+    request("retry", "engineer", ref)
+    done = wait_for("north", finished)
+    task, = [t for t in done["queue"] if t["id"] == ref["id"]]
+    assert task["phase"] == "Succeeded" and "Explicit retry" in str(task["logs"])
+    request("cancel", "engineer", ref, 409)
+    assert not request(account="south")["registry"]["clusters"]
+    print("PASS: scoped registration, queue deduplication, active and queued cancellation, retry and logs")
+
+
 def tests():
     request(role=None, status=401)
     request(origin="https://example.invalid", status=403)
@@ -48,6 +125,8 @@ def tests():
     request("backup", "reviewer", {}, 403)
     request("backup", "engineer", {"account": "south"}, 400)
     request("request-restore", "engineer", {"id": "../path"}, 400)
+    queue_checks()
+    recovery_checks()
     assert request()["platform"]["runtime"] == sys.argv[3]
     lite = {"profile": "Lite"}
     request("discover", "viewer", lite, 403, "south")
@@ -86,10 +165,12 @@ def tests():
     for sample in ("public-lab", "apsara-lab"):
         payload = dict(head=revision, sample=sample)
         request("run", "engineer", {**payload, "route":{}}, 400, "south")
-        first = request("run", "engineer", payload, account="south")["jobs"]
+        request("run", "engineer", payload, account="south")
+        first = wait_for("south", finished)["jobs"]
         again = request("run", "engineer", payload, account="south")["jobs"]
         assert first == again
-        job, = [j for j in first if j["sample"] == sample and j["route"].get("plan") == setup["plan"]["digest"]]
+        job, = [j for j in first if j["sample"] == sample and j["route"].get("plan") == setup["plan"]["digest"]
+                and j["request"] == "git-" + digest(["south", j["route"]])[:24]]
         assert job["phase"] == "Succeeded" and job["hub"] == "direct" and not job["gitops"]
         assert job["route"]["automation"] == "Local" and job["route"]["delivery"] == "Manual"
         assert job["route"]["replicas"] == 2 and job["revision"] == revision
@@ -105,7 +186,8 @@ def tests():
         request("accept-plan", "reviewer", ref)
         request("initialize", "engineer", ref)
         args = {"head":request()["repository"]["head"], "sample":"apsara-lab"}
-        results = request("run", "engineer", args)["jobs"]
+        request("run", "engineer", args)
+        results = wait_for("north", finished)["jobs"]
         job, = [j for j in results if j["route"].get("plan") == plan["digest"]]
         assert job["phase"] == "Succeeded" and bool(job["gitops"]) == (component == "delivery")
         assert (job["hub"] == "direct") == (component == "delivery")
@@ -196,6 +278,13 @@ def tests():
         for role in ("viewer","engineer","reviewer"):
             page.locator("#key").fill(keys["north"][role])
             page.locator("#login").click()
+            page.locator("nav [data-tab=clusters]").click()
+            assert page.locator("[data-action=register]").count() == int(role=="engineer")
+            page.get_by_text("离线样例", exact=True).first.wait_for()
+            page.locator("nav [data-tab=queue]").click()
+            page.locator("details summary").first.click()
+            page.get_by_text("UTC", exact=False).first.wait_for()
+            assert bool(page.locator("[data-action=retry]").count()) == (role == "engineer")
             page.locator("nav [data-tab=platform]").click()
             assert page.locator("[data-action=discover]").count() == int(role=="engineer")
             if role == "engineer":

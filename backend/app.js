@@ -2,7 +2,7 @@
 let key='', model=null, tab='overview', busy=false, timer
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const tabs={overview:'项目概览',quick:'快速开始',platform:'集成中心',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
+const tabs={overview:'项目概览',quick:'快速开始',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
 const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
 const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
 function notify(message){
@@ -50,12 +50,34 @@ function repository(){
       (r.history.length>1?button('rollback','提议回退一版'):'')+'</div></div>':'')+
     '</div><div class="panel topgap"><h2>最近提交</h2>'+r.history.map(h=>'<div class="entry"><code>'+esc(h.slice(0,12))+'</code>'+esc(h.slice(41))+'</div>').join('')+'</div>'
 }
+function clusters(){
+  const {profiles,clusters}=model.registry
+  return '<section class="panel"><h2>原生集群注册</h2><p>从本租户的预置连接中选择。Kubernetes 只读取版本与 kube-system 身份，样例不连接集群。</p>'+
+    (model.permissions.includes('register')?'<div class="entry"><label>连接别名 '+selectBox('cluster',profiles,profiles[0])+'</label>'+
+      button('register','注册或复查','',true)+'</div>':'')+
+    (clusters.map(c=>'<div class="entry"><div><b>'+esc(c.name)+'</b>　'+badge(c.source==='Fixture'?'离线样例':'只读 API',true)+
+      '<small>'+esc(c.version)+' · UID '+esc(c.uid)+'</small><small>最近成功读取 · '+new Date(c.checked).toLocaleString()+'</small></div>'+
+      button('review-cluster','加入检查队列',c.name)+'</div>').join('')||'<p>暂无已注册集群。</p>')+
+    '<small>只用于身份检查，不会成为安装或发布目标。历史记录不代表当前健康状态。</small></section>'
+}
+function queue(){
+  const labels={Queued:'排队中',Running:'执行中',Cancelling:'正在取消',Cancelled:'已取消',Failed:'失败',Succeeded:'完成'}
+  return '<section class="panel"><div class="space"><h2>本地 Ansible 任务</h2>'+
+    badge('活动 '+model.queue.filter(t=>['Running','Queued','Cancelling'].includes(t.phase)).length,true)+'</div>'+
+    '<p>每个租户串行执行。显示活动任务和近期记录，点「刷新数据」查看最新状态。</p>'+
+    (model.queue.map(t=>'<div class="entry"><div><b>'+esc(t.target)+' · '+(t.kind==='Review'?'只读检查':'发布校验')+
+      '</b><small>'+new Date(t.created).toLocaleString()+' · '+esc(t.id)+'</small></div><div class="row">'+badge(labels[t.phase],t.phase==='Succeeded')+
+      (['Queued','Running'].includes(t.phase)?button('cancel','取消任务',t.id):
+      ['Cancelled','Failed'].includes(t.phase)?button('retry','重试',t.id):'')+'</div>'+
+      '<details><summary>执行日志</summary><pre>'+esc(t.logs.join('\n'))+'</pre></details></div>').join('')||
+    '<p>暂无记录。请先注册样例集群并加入检查队列。</p>')+'</section>'
+}
 function jobs(){
   return '<div class="panel"><div class="space"><h2>发布演练 · '+model.repository.head.slice(0,12)+'</h2><div class="row">'+
     (model.platform.deliveryEnabled?
       button('run','公有云演练','public-lab',true)+button('run','专有云演练','apsara-lab'):
       '<span class="issue">请完成平台初始化，核对目标来源与交付能力。</span>')+'</div></div>'+
-    '<p>同一计划、主分支提交与目标复用作业。仅生成模拟记录。</p>'+
+    '<p>同一计划、主分支提交与目标复用作业。Local 异步执行，请到「执行队列」查看进度，完成后刷新此页。</p>'+
     model.jobs.map(j=>'<div class="entry"><span><b>'+esc(j.sample)+'</b><small>'+esc(j.hub)+' · Git '+esc(j.revision?.slice(0,12)??'待观测')+
     '</small></span><span>'+(j.route.delivery==='Manual'?'手动交付 · '+esc(j.route.replicas)+' 副本':esc(j.gitops?.sync??'等待')+' / '+esc(j.gitops?.health??'未知'))+
     '<small>'+esc([j.route.fleet,j.route.delivery,j.route.automation].filter(Boolean).join(' · '))+'</small>'+
@@ -78,7 +100,7 @@ function render(){
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
     '<div class="row">'+badge(model.account+' / '+roles[model.role],true)+'<button id="logout">退出</button></div></header>'+
     '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>'+({overview,quick,platform,repository,jobs,backups})[tab]()+'</article></main></div>'
+    '<button data-refresh>刷新数据</button></div>'+({overview,quick,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
 async function request(action='workspace',data,nextTab){
   if(busy)return
@@ -112,6 +134,11 @@ $('console').onclick=e=>{
   const {action,value}=b.dataset, {head,proposal}=model.repository
   if(action==='lite'){
     return request('discover',{profile:'Lite'},'platform')
+  }
+  if(action==='register')return request(action,{name:$('cluster').value})
+  if(action==='review-cluster'){
+    const key=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('')
+    return request(action,{name:value,key},'queue')
   }
   if(action==='discover')return request(action,wizardInput())
   if(['initialize','accept-plan','reject-plan'].includes(action))return request(action,{digest:value})

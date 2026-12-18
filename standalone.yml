@@ -1,0 +1,203 @@
+---
+- name: Manage AEVP Lite with rootless Podman on a single Linux host
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    action: "{{ standalone_action | default('deploy') }}"
+    instance: "{{ standalone_name | default('aevp-lite') }}"
+    port: "{{ standalone_port | default(8765) }}"
+    image: "{{ standalone_image | default('localhost/aevp-lite:dev') }}"
+    home_dir: "{{ (playbook_dir ~ '/.ansible/' if instance.startswith('aevp-check-') else lookup('env','HOME') ~ '/.local/share/') ~ instance }}"
+    bundle: "{{ playbook_dir }}/artifacts/standalone.oci"
+    owner: "io.aevp.managed=standalone-v1"
+  tasks:
+    - name: Validate action, instance and local image
+      ansible.builtin.assert:
+        that:
+          - action in ['build','export','import','deploy','status','stop','start']
+          - instance is match('^aevp-[a-z0-9-]{1,32}$')
+          - port | string is match('^[0-9]{4,5}$') and 1024 <= port|int <= 65535
+          - image is match('^localhost/[a-z0-9-]+:[a-zA-Z0-9._-]+$')
+          - home_dir.startswith('/')
+    - name: Check the active Podman engine
+      ansible.builtin.command:
+        argv: [podman, info, --format, json]
+      register: engine
+      changed_when: false
+    - name: Require a rootless engine
+      ansible.builtin.assert:
+        that: (engine.stdout | from_json).host.security.rootless | bool
+    - name: Build the execution image only on the preparation host
+      ansible.builtin.command:
+        argv: [podman, build, --layers, -t, "{{ image }}", "{{ playbook_dir }}"]
+      when: action == 'build'
+    - name: Prepare an offline archive without overwriting another export
+      when: action == 'export'
+      block:
+        - name: Inspect previous bundle
+          ansible.builtin.stat:
+            path: "{{ bundle }}"
+          register: old_bundle
+        - name: Require a free archive name
+          ansible.builtin.assert:
+            that: not old_bundle.stat.exists
+        - name: Create archive parent
+          ansible.builtin.file:
+            path: "{{ playbook_dir }}/artifacts"
+            state: directory
+        - name: Save a single local OCI image
+          ansible.builtin.command:
+            argv: [podman, save, --format, oci-archive, --output, "{{ bundle }}", "{{ image }}"]
+    - name: Calculate exact transfer digest
+      ansible.builtin.stat:
+        path: "{{ bundle }}"
+        checksum_algorithm: sha256
+      register: packed
+      when: action in ['export','import']
+    - name: Show the digest for separate verification
+      ansible.builtin.debug:
+        msg: "standalone_sha256={{ packed.stat.checksum }}"
+      when: action == 'export'
+    - name: Load an authenticated offline bundle
+      when: action == 'import'
+      block:
+        - name: Check the externally supplied digest before loading
+          ansible.builtin.assert:
+            that:
+              - packed.stat.exists and packed.stat.isreg
+              - packed.stat.checksum == standalone_sha256 | default('')
+        - name: Load the verified image without contacting a registry
+          ansible.builtin.command:
+            argv: [podman, load, --input, "{{ bundle }}"]
+        - name: Require the configured local image
+          ansible.builtin.command:
+            argv: [podman, image, exists, "{{ image }}"]
+          changed_when: false
+    - name: Finish image preparation
+      ansible.builtin.meta: end_play
+      when: action in ['build','export','import']
+    - name: Detect an existing instance
+      ansible.builtin.command:
+        argv: [podman, container, exists, "{{ instance }}"]
+      register: exists
+      failed_when: exists.rc not in [0,1]
+      changed_when: false
+    - name: Inspect the existing container
+      ansible.builtin.command:
+        argv: [podman, container, inspect, "{{ instance }}"]
+      register: details
+      when: exists.rc == 0
+      changed_when: false
+    - name: Resolve desired image locally without a pull
+      ansible.builtin.command:
+        argv: [podman, image, inspect, "{{ image }}"]
+      when: action == 'deploy'
+      register: desired
+      changed_when: false
+    - name: Refuse foreign resources and configuration drift
+      when: exists.rc == 0
+      vars:
+        container: "{{ (details.stdout | from_json)[0] }}"
+      ansible.builtin.assert:
+        that:
+          - container.Config.Labels.get('io.aevp.managed') == 'standalone-v1'
+          - container.Config.Labels.get('io.aevp.instance') == instance
+          - container.Config.Labels.get('io.aevp.port') == port | string
+          - container.Mounts | selectattr('Source','equalto',home_dir) | selectattr('Destination','equalto','/opt/aevp/artifacts') | list | length == 1
+          - action != 'deploy' or container.Image == (desired.stdout | from_json)[0].Id
+    - name: Track running state
+      ansible.builtin.set_fact:
+        running: "{{ exists.rc == 0 and (details.stdout | from_json)[0].State.Running }}"
+    - name: Require an existing instance for restart
+      ansible.builtin.assert:
+        that: exists.rc == 0
+      when: action == 'start'
+    - name: Create private storage
+      when: action == 'deploy' and exists.rc == 1
+      block:
+        - name: Inspect the destination without following symlinks
+          ansible.builtin.stat:
+            path: "{{ home_dir }}"
+            follow: false
+          register: storage
+        - name: Refuse an unowned directory
+          ansible.builtin.assert:
+            that: >-
+              not storage.stat.exists or
+              (storage.stat.isdir and not storage.stat.islnk and storage.stat.mode == '0700' and
+              lookup('file',home_dir ~ '/.aevp-instance',errors='ignore') == instance)
+        - name: Allocate an empty persistent directory
+          ansible.builtin.file:
+            state: directory
+            path: "{{ home_dir }}"
+            mode: '0700'
+        - name: Record managed storage for recoverable create failures
+          ansible.builtin.copy:
+            dest: "{{ home_dir }}/.aevp-instance"
+            content: "{{ instance }}"
+            mode: '0600'
+        - name: Create private non-root container with only a loopback published port
+          ansible.builtin.command:
+            argv:
+              - podman
+              - create
+              - --pull=never
+              - --image-volume=ignore
+              - --name
+              - "{{ instance }}"
+              - --label
+              - "{{ owner }}"
+              - --label
+              - "io.aevp.instance={{ instance }}"
+              - --label
+              - "io.aevp.port={{ port }}"
+              - --userns=keep-id:uid=999,gid=999
+              - --user=999:999
+              - --cap-drop=all
+              - --security-opt=no-new-privileges
+              - --read-only
+              - --tmpfs=/tmp:rw,nosuid,nodev,mode=1777
+              - --pids-limit=256
+              - --volume
+              - "{{ home_dir }}:/opt/aevp/artifacts:Z"
+              - --publish
+              - "127.0.0.1:{{ port }}:{{ port }}"
+              - "{{ image }}"
+              - -e
+              - "portal_port={{ port }}"
+    - name: Start without replacing the container or its data
+      ansible.builtin.command:
+        argv: [podman, start, "{{ instance }}"]
+      when: action in ['deploy','start'] and not running
+    - name: Wait for local Portal readiness
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ port }}/"
+        use_proxy: false
+        follow_redirects: none
+        timeout: 3
+      register: ready
+      retries: 45
+      delay: 2
+      until: ready.status == 200
+      when: action in ['deploy','start']
+    - name: Ask Portal to finish checks and close PostgreSQL
+      ansible.builtin.command:
+        argv: [podman, exec, "{{ instance }}", touch, /opt/aevp/artifacts/web/stop]
+      when: action == 'stop' and running
+    - name: Wait for clean shutdown
+      ansible.builtin.command:
+        argv: [podman, container, inspect, "{{ instance }}"]
+      register: stopped
+      until: not (stopped.stdout | from_json)[0].State.Running
+      retries: 60
+      delay: 2
+      changed_when: false
+      when: action == 'stop' and running
+    - name: Verify normal application exit
+      ansible.builtin.assert:
+        that: (stopped.stdout | from_json)[0].State.ExitCode == 0
+      when: action == 'stop' and running
+    - name: Report status without session keys
+      ansible.builtin.debug:
+        msg: "{{ instance }} · {{ 'running' if action in ['deploy','start'] or (action == 'status' and running) else ('absent' if exists.rc == 1 else 'stopped') }} · http://127.0.0.1:{{ port }}/ · {{ home_dir }}/web/sessions.json"

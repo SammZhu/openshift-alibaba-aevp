@@ -4,7 +4,18 @@
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。默认使用 Lite，公有云与 Apsara 的本地演练无需 ACM、GitOps、AAP 或它们的社区版本。
 
-## 默认入口 · Lite 项目控制台
+## Standalone 独立部署
+
+RHEL 管理机可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。第一条需联网构建，隔离主机按指南导入已核验的 OCI 归档后只运行第二条。
+
+```sh
+ansible-playbook -i localhost, standalone.yml -e standalone_action=build
+ansible-playbook -i localhost, standalone.yml
+```
+
+打开 `http://127.0.0.1:8765/`。容器方式临时登录令牌位于 `~/.local/share/aevp-lite/web/sessions.json`。使用 engineer 登录「集群注册」，选择样例并点击「注册或复查 → 加入检查队列」。从「执行队列」查看日志、取消和重试。可选的 Kubernetes 只读连接由管理员预置。详见[操作与权限](docs/OPERATIONS.md#集群注册和执行队列)。
+
+## 源码入口 · Lite 项目控制台
 
 需要平台初始化、服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行。只供可信的单机开发环境使用。
 
@@ -25,11 +36,11 @@ source .venv/bin/activate
 ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
-首次以 engineer 登录，点击「快速开始 → 启用 Lite」，再到「作业与发布」选择公有云或专有云。Lite 使用固定的直接集群清单、手动交付和本地 Ansible 校验。Git 提案仍需复核。没有实际连接云或集群，验收结论始终为 NOT_TESTED。
+首次以 engineer 登录，点击「快速开始 → 启用 Lite」，再到「作业与发布」选择公有云或专有云。Lite 使用固定的直接集群清单、手动交付和本地 Ansible 校验。Git 提案仍需复核。默认样例不连接云或集群，Local 发布通过队列异步执行，验收结论始终为 NOT_TESTED。
 
 「集成中心」可按需选择 ACM / OCM、OpenShift GitOps / Argo CD、AAP / AWX，或逐项保留原生能力。已有计划变更必须重新审批。探测失败将暂停发布，不能自动切回 Lite。详见[接入、能力与限制](docs/PLATFORM.md)。
 
-默认运行形态为 Standalone，无需 Kubernetes。也可在停止前一实例后，按[运行形态切换](docs/OPERATIONS.md#运行形态切换)使用 Operator 离线模式。两者共用项目数据，Operator 额外启动临时 API Server 并协调平台 CR。两种形态都未打包生产部署镜像。
+默认运行形态为 Standalone，无需 Kubernetes。也可在停止前一实例后，按[运行形态切换](docs/OPERATIONS.md#运行形态切换)使用 Operator 离线模式。两者共用项目数据，Operator 额外启动临时 API Server 并协调平台 CR。Standalone 提供独立开发镜像构建，未发布生产镜像。
 
 [角色分工、应用提案与恢复操作](docs/OPERATIONS.md#项目控制台) · [API Server 集成测试](docs/OPERATIONS.md#临时-kubernetes-api-server)
 

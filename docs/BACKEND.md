@@ -6,7 +6,7 @@
 
 [portal.yml](../portal.yml) 复用 PostgreSQL 管理任务，按工作区建库、执行迁移并运行一个只绑定 127.0.0.1 的 HTTP 服务。浏览器通过同源 API 查询作业、发布版本和事件，后端调用相同的 Operator 协调器。原来的单文件页面仍独立运行，安装草稿没有同步到服务。
 
-服务为 north、south 两个固定演练租户各创建一个数据库、一个 Git 仓库和独立备份目录。每个租户都在自己的副本内重放 retail / retail-demo 样例。相同的集群名、命名空间或请求键不能用于跨库选择目标。服务端从令牌确定工作区，只返回该库的摘要，禁止客户端指定数据库名、仓库路径、命令、租户或归档位置。服务端串行处理请求。没有外部云凭据。
+服务为 north、south 两个固定演练租户各创建一个数据库、一个 Git 仓库和独立备份目录。每个租户都在自己的副本内重放 retail / retail-demo 样例。相同的集群名、命名空间或请求键不能用于跨库选择目标。服务端从令牌确定工作区，只返回该库的摘要，禁止客户端指定数据库名、仓库路径、命令、租户或归档位置。HTTP 入口串行处理请求，每租户有一个后台线程执行本地任务。默认无外部访问。管理员可预置[只读 mTLS 连接](STANDALONE.md#可选只读连接)。容器内监听应用端口，仅向主机回环地址发布。
 
 这是单机开发模式。所有演练身份由同一操作系统用户持有，后端数据库连接共用本机实验管理员，租户边界在应用层执行。临时访问令牌通过本机 HTTP 使用，保存在页面内存中。退出按钮清空页面内存，已签发的令牌仍可在本次服务有效期内使用。不要暴露端口、转发服务或上传 sessions.json。上线前需 OIDC、TLS、独立数据库权限、凭据轮换与撤权、审计、防重放和独立审批人验证。
 
@@ -23,10 +23,15 @@
 | POST propose | engineer | head 和 1–10 的整数 replicas。两侧 overlay 一同生成本地 proposal 分支 |
 | POST rollback | engineer | head。以前一提交的 overlay 生成新提交，原历史保留 |
 | POST approve / reject | reviewer | head 和 proposal 两个完整 SHA。复核通过时快进到主分支，驳回时移除提案 |
-| POST run | engineer | head 和 sample。无计划时建立 Lite，复查交付条件和资源身份，通过后对 public-lab 或 apsara-lab 执行批准版本的模拟协调 |
+| POST register | engineer | name，限定为 registry.profiles 的别名。只读发现并核对现有身份 |
+| POST review-cluster | engineer | name、key。key 是 24 位小写十六进制幂等键，重复提交复用任务 |
+| POST cancel / retry | engineer | id，限本租户任务。重复取消已取消任务不产生额外操作 |
+| POST run | engineer | head 和 sample。无计划时建立 Lite，复查交付条件和资源身份，通过后对 public-lab 或 apsara-lab 执行批准版本的模拟协调。Local 异步入队，返回 workspace 供刷新 |
 | POST backup | engineer | 空对象。运行 Ansible 备份本租户的数据库 |
 | POST request-restore | engineer | id。可对 Ready 或 Rejected 记录发起恢复申请 |
 | POST verify-restore / reject-restore | reviewer | id。只处理 Requested 记录，验证还原或驳回 |
+
+GET workspace 同时返回 registry 和 queue。日志与任务可供三个角色查看。排队、取消、超时和显式重试见[操作说明](OPERATIONS.md#集群注册和执行队列)。
 
 ## 运行形态与能力
 

@@ -145,8 +145,9 @@ def fingerprint(db):
     rows = {}
     # Keep pre-002 archive fingerprints verifiable before applying migrations.
     tables = TABLES
-    if db.execute("SELECT to_regclass('public.bootstrap')").fetchone()[0]:
-        tables += ("bootstrap",)
+    for name in ("bootstrap", "registrations", "executions"):
+        if db.execute("SELECT to_regclass(%s)", ("public."+name,)).fetchone()[0]:
+            tables += (name,)
     for table in tables:
         rows[table] = sorted(r[0] for r in db.execute(
             f"SELECT to_jsonb(t)::text FROM {table} t"))

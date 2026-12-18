@@ -1,5 +1,7 @@
 """Check real admission, status writes and RBAC against an isolated API server."""
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -109,6 +111,41 @@ def verify(admin, viewer, processes):
     wait(lambda: request(viewer, run)["metadata"]["name"] == "public-lab", processes)
     request(viewer, run + "/status", "PUT", saved, 403)
     request(viewer, run.replace("retail-demo", "default"), expected=403)
+    import controlplane
+    import registration
+    from repository import Conflict
+    folder = viewer.profile_dir / "profiles" / "north" / "temporary"
+    folder.mkdir(parents=True)
+    os.environ["AEVP_PROFILES"] = str(folder.parents[1])
+    for src,dst in (("ca.pem","ca.pem"), ("viewer.pem","client.pem"), ("viewer.key","client.key")):
+        shutil.copyfile(viewer.profile_dir / src, folder / dst)
+    (folder / "client.key").chmod(0o600)
+    (folder / "server").write_text(controlplane.url)
+    try:
+        registration.probe("north", "temporary")
+        raise AssertionError("reader lacks namespace access")
+    except Conflict:
+        pass
+    rbac = "/apis/rbac.authorization.k8s.io/v1/"
+    request(admin, rbac+"clusterroles", "POST", {"metadata":{"name":"aevp-read"}, "rules":[
+        {"apiGroups":[""],"resources":["namespaces"],"resourceNames":["kube-system"],"verbs":["get"]},
+        {"nonResourceURLs":["/version"],"verbs":["get"]}]}, 201)
+    request(admin, rbac+"clusterrolebindings", "POST", {"metadata":{"name":"aevp-read"},
+            "roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"aevp-read"},
+            "subjects":[{"kind":"User","name":"reader","apiGroup":"rbac.authorization.k8s.io"}]}, 201)
+    wait(lambda: request(viewer, "/api/v1/namespaces/kube-system")["metadata"]["uid"], processes)
+    data = registration.probe("north", "temporary")
+    assert data["uid"] == request(admin, "/api/v1/namespaces/kube-system")["metadata"]["uid"]
+    assert data["version"].startswith("v1.33.") and data["source"] == "Kubernetes"
+    request(viewer, "/api/v1/namespaces", expected=403)
+    request(viewer, "/api/v1/namespaces/kube-system/secrets", expected=403)
+    (folder / "client.key").chmod(0o644)
+    try:
+        registration.probe("north", "temporary")
+        raise AssertionError("insecure permissions")
+    except Conflict:
+        pass
+    print("PASS: mTLS read-only registration, denied namespace list and Secret access")
     print("PASS: eleven CRDs and platform statuses, Apsara reconcile, CEL, status isolation, 409 conflict, namespace RBAC and viewer denial")
 
 

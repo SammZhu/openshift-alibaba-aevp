@@ -1,0 +1,47 @@
+---
+- name: Use only the local smoke tenant
+  no_log: true
+  vars:
+    api: "http://127.0.0.1:18769/api/v1/"
+    sessions: "{{ lookup('file',playbook_dir ~ '/.ansible/aevp-check-smoke/web/sessions.json') | from_json }}"
+    auth:
+      Authorization: "Bearer {{ sessions.north.engineer }}"
+  block:
+    - name: Register the sample
+      ansible.builtin.uri:
+        url: "{{ api }}register"
+        headers: "{{ auth }}"
+        method: POST
+        body_format: json
+        body: {name: public-lab}
+        use_proxy: false
+        follow_redirects: none
+      when: not read_only
+    - name: Run the Ansible check in the container
+      ansible.builtin.uri:
+        url: "{{ api }}review-cluster"
+        headers: "{{ auth }}"
+        method: POST
+        body_format: json
+        body: {name: public-lab, key: '1234567890abcdef12345678'}
+        use_proxy: false
+        follow_redirects: none
+      when: not read_only
+    - name: Check the durable result and redacted progress
+      ansible.builtin.uri:
+        url: "{{ api }}workspace"
+        headers: "{{ auth }}"
+        use_proxy: false
+        follow_redirects: none
+      register: check_task
+      until: check_task.json.queue[0].phase in ['Succeeded','Failed']
+      retries: 45
+      delay: 2
+    - name: Confirm one successful check across restarts
+      ansible.builtin.assert:
+        that:
+          - check_task.json.registry.clusters[0].name == 'public-lab'
+          - check_task.json.queue | length == 1
+          - check_task.json.queue[0].phase == 'Succeeded'
+          - check_task.json.queue[0].logs | length >= 3
+          - check_task.json.verdict == 'NOT_TESTED'

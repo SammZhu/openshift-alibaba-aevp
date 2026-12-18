@@ -120,6 +120,7 @@ def local_api(binary_dir):
                "--service-account-issuer=https://localhost", "--service-account-key-file=server.pem",
                "--service-account-signing-key-file=server.key", "--service-cluster-ip-range=10.100.0.0/16",
                "--disable-admission-plugins=ServiceAccount", "--anonymous-auth=false")
+        clients[2].profile_dir = Path(tmp)
         yield clients[1], clients[2], processes
 
 

@@ -1,0 +1,195 @@
+"""Per-tenant, single-consumer durable queue for fixed local playbooks."""
+import json
+import os
+import re
+import secrets
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+
+from psycopg.types.json import Jsonb
+from ledger import connect, prepare, advance
+import native
+import registration
+from repository import Conflict
+
+
+def log(db, ident, phase, message):
+    db.execute("""UPDATE executions SET phase=%s,updated_at=clock_timestamp(),
+                 logs=array_append(logs, to_char(clock_timestamp() AT TIME ZONE 'UTC','HH24:MI:SS') || ' UTC ' || %s)
+                 WHERE id=%s""", (phase, message, ident))
+
+
+def list_tasks(db):
+    return [dict(id=i, kind=k, target=t, phase=p, logs=lines, created=created.isoformat())
+            for i,k,t,p,lines,created in db.execute("""
+                SELECT id,kind,target,phase,logs,created_at FROM executions
+                ORDER BY (phase IN ('Queued','Running','Cancelling')) DESC,created_at DESC LIMIT 60""")]
+
+
+def enqueue(db, kind, target, key, payload):
+    old = db.execute("SELECT id,kind,target,payload FROM executions WHERE request_key=%s", (key,)).fetchone()
+    if old:
+        if (kind, target, payload) != old[1:]:
+            raise Conflict()
+        return
+    if db.execute("SELECT count(*) FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone()[0] >= 20:
+        raise Conflict()
+    ident = secrets.token_hex(12)
+    db.execute("""INSERT INTO executions(id,request_key,kind,target,payload,phase)
+                  VALUES (%s,%s,%s,%s,%s,'Queued')""", (ident,key,kind,target,Jsonb(payload)))
+    log(db, ident, "Queued", "Queued")
+
+
+def review(db, target, key):
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{24}", key):
+        raise ValueError("invalid request key")
+    row = db.execute("SELECT uid,source FROM registrations WHERE name=%s", (target,)).fetchone()
+    if not row:
+        raise Conflict()
+    enqueue(db, "Review", target, "check-"+key, dict(uid=row[0], source=row[1]))
+
+
+def retry(db, ident):
+    row = db.execute("SELECT phase,cardinality(logs) FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()
+    if not row:
+        raise FileNotFoundError()
+    if row[0] not in ("Cancelled","Failed") or row[1] >= 40:
+        raise Conflict()
+    if db.execute("SELECT count(*) FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone()[0] >= 20:
+        raise Conflict()
+    log(db, ident, "Queued", "Explicit retry")
+
+
+def cancel(db, ident):
+    row = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()
+    if not row:
+        raise FileNotFoundError()
+    if row[0] == "Queued":
+        log(db, ident, "Cancelled", "Cancelled before start")
+    elif row[0] == "Running":
+        log(db, ident, "Cancelling", "Cancellation requested")
+    elif row[0] not in ("Cancelling","Cancelled"):
+        raise Conflict()
+
+
+def terminate(child):
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+        child.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        child.wait()
+    except ProcessLookupError:
+        child.wait()
+
+
+PLAYS = {"Review": native.ROOT/"backend/review.yml", "Release": native.PLAY}
+
+
+def run_play(kind, fields, stopped, timeout=60):
+    play = PLAYS[kind]
+    # No caller-provided command, inventory, environment, callbacks or remote credentials.
+    with tempfile.TemporaryDirectory() as home:
+        env = dict(PATH=os.environ["PATH"], HOME=home, LANG="en_US.UTF-8" if os.uname().sysname == "Darwin" else "C.UTF-8",
+                   ANSIBLE_NOCOLOR="1", ANSIBLE_LOCAL_TEMP=home+"/tmp",
+                   ANSIBLE_REMOTE_TEMP=home+"/remote")
+        cmd = [native.RUNNER, "-i", "localhost,", play, "-e", json.dumps(fields)]
+        child = subprocess.Popen(cmd, env=env, cwd=home, start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic()+timeout
+        try:
+            while child.poll() is None:
+                if stopped():
+                    return "Cancelled"
+                if time.monotonic() >= deadline:
+                    return "Timed out"
+                time.sleep(0.15)
+            return "Passed" if child.returncode == 0 else "Playbook failed"
+        finally:
+            if child.poll() is None:
+                terminate(child)
+
+
+def recover(db):
+    for ident,phase in db.execute("SELECT id,phase FROM executions WHERE phase IN ('Running','Cancelling') FOR UPDATE"):
+        log(db, ident, "Cancelled" if phase == "Cancelling" else "Failed", "Interrupted on restart")
+
+
+class Worker(threading.Thread):
+    def __init__(self, space, validators):
+        super().__init__(daemon=True)
+        self.space, self.validators = space, validators
+        self.shutdown = threading.Event()
+        self.wake = threading.Event()
+        self.lock = threading.Lock()
+        with connect(space.database) as db:
+            recover(db)
+
+    def run(self):
+        while not self.shutdown.is_set():
+            self.wake.wait(timeout=2)
+            self.wake.clear()
+            while not self.shutdown.is_set():
+                try:
+                    with self.lock, connect(self.space.database) as db:
+                        row = db.execute("""SELECT id,kind,target,request_key,payload FROM executions
+                            WHERE phase='Queued' ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
+                        if not row:
+                            break
+                        log(db, row[0], "Running", "Checking identity and approved inputs")
+                    self.perform(*row)
+                except Exception as error:
+                    print("Queue unavailable:", type(error).__name__, flush=True)
+                    break
+
+    def cancelled(self, ident):
+        with connect(self.space.database) as db:
+            return self.shutdown.is_set() or db.execute(
+                "SELECT phase FROM executions WHERE id=%s", (ident,)).fetchone()[0] != "Running"
+
+    def perform(self, ident, kind, target, key, payload):
+        space = self.space
+        try:
+            if kind == "Review":
+                info = registration.probe(space.account, target)
+                if any(info[k] != payload[k] for k in ("uid","source")):
+                    raise Conflict()
+                args = dict(cluster_alias=target, cluster_uid=info["uid"], version=info["version"],
+                            source=info["source"], operation="ReadOnly")
+            else:
+                with self.lock, connect(space.database) as db:
+                    if space.route(db, target, payload["revision"], self.validators) != payload:
+                        raise Conflict()
+                args = dict(target=target, revision=payload["revision"], replicas=payload["replicas"])
+            with connect(space.database) as db:
+                if db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0] == "Running":
+                    log(db, ident, "Running", "Identity verified. Starting fixed Ansible check")
+            result = run_play(kind, args, lambda: self.cancelled(ident)) if not self.cancelled(ident) else "Cancelled"
+            with self.lock, connect(space.database) as db:
+                phase = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0]
+                if self.shutdown.is_set() or phase == "Cancelling":
+                    log(db, ident, "Cancelled", "Stopped before commit")
+                elif result != "Passed":
+                    log(db, ident, "Failed", result)
+                else:
+                    if kind == "Release":
+                        if space.route(db, target, payload["revision"], self.validators) != payload:
+                            raise Conflict()
+                        record_release(db, self.validators, target, key.removeprefix("release-"+target+"-"), payload)
+                    else:
+                        registration.register(db, space.account, target)
+                    log(db, ident, "Succeeded", "Ansible checks passed. No cluster writes")
+        except Exception as error:
+            with self.lock, connect(space.database) as db:
+                phase = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0]
+                log(db, ident, "Cancelled" if phase == "Cancelling" else "Failed",
+                    "Identity or plan changed" if isinstance(error, Conflict) else "Local execution error")
+
+
+def record_release(db, validators, sample, key, route):
+    prepare(db, validators, sample, key, revision=route["revision"], route=route)
+    for event in ("dispatch","observe"):
+        advance(db, validators, sample, key, event)

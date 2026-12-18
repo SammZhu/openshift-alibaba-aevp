@@ -1,0 +1,54 @@
+---
+- name: Deploy the prepared local image
+  ansible.builtin.import_playbook: standalone.yml
+  vars:
+    standalone_action: deploy
+    standalone_name: aevp-check-smoke
+    standalone_port: 18769
+- name: Confirm repeat deployment is idempotent
+  ansible.builtin.import_playbook: standalone.yml
+  vars:
+    standalone_action: deploy
+    standalone_name: aevp-check-smoke
+    standalone_port: 18769
+- name: Exercise the private Portal in the rootless container
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Confirm absence of an anonymous workspace
+      ansible.builtin.uri:
+        url: http://127.0.0.1:18769/api/v1/workspace
+        use_proxy: false
+        status_code: 401
+    - name: Register, enqueue and verify a read-only fixture
+      ansible.builtin.include_tasks: integration/container.yml
+      vars:
+        read_only: false
+- name: Stop cleanly before restarting
+  ansible.builtin.import_playbook: standalone.yml
+  vars:
+    standalone_action: stop
+    standalone_name: aevp-check-smoke
+    standalone_port: 18769
+- name: Reopen the same PostgreSQL data directory
+  ansible.builtin.import_playbook: standalone.yml
+  vars:
+    standalone_action: start
+    standalone_name: aevp-check-smoke
+    standalone_port: 18769
+- name: Confirm durable results without creating another task
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Verify existing registration and task history
+      ansible.builtin.include_tasks: integration/container.yml
+      vars:
+        read_only: true
+- name: Leave the isolated test instance stopped
+  ansible.builtin.import_playbook: standalone.yml
+  vars:
+    standalone_action: stop
+    standalone_name: aevp-check-smoke
+    standalone_port: 18769
