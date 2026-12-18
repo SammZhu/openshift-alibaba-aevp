@@ -127,9 +127,20 @@ if (typeof module !== 'undefined') module.exports = {readHub, demoScope}
 
 // Pure offline adapter shared by Node and the standalone page. No cluster client.
 function deliveryPlan(delivery, release, row, runName) {
+  if (!row || !row.decision || row.compliance !== 'Compliant' || row.state !== 0 ||
+      row.placement !== delivery.spec.placement) throw new Error('Placement denied')
+  return renderApplication(delivery,release,row,runName,{'aevp/decision':row.decision,'aevp/hub':row.hub,'aevp/uid':row.uid})
+}
+
+// Explicit list, without claiming a Placement or Policy observation.
+function directPlan(delivery, release, row, runName) {
+  if (!row || row.hub !== 'direct' || !row.uid) throw new Error('Direct release denied')
+  return renderApplication(delivery,release,row,runName,{'aevp/uid':row.uid,'aevp/source':'direct'})
+}
+
+function renderApplication(delivery, release, row, runName, annotations) {
   const d = delivery.spec, r = release.spec
-  if (!row || row.reasons.length || !row.decision || row.compliance !== 'Compliant' ||
-      row.state !== 0 || ![0,1].includes(row.cloud) || row.placement !== d.placement ||
+  if (row.reasons.length || ![0,1].includes(row.cloud) ||
       row.name !== runName || d.tenant !== row.tenant || d.project !== row.namespace ||
       delivery.metadata.namespace !== row.namespace || release.metadata.namespace !== row.namespace ||
       d.mode !== 'Simulation' || r.mode !== 'Simulation' || r.deliveryRef !== delivery.metadata.name ||
@@ -138,7 +149,6 @@ function deliveryPlan(delivery, release, row, runName) {
     throw new Error('GitOps target or release denied')
   }
   const name = d.application + '-' + row.name
-  const annotations = {'aevp/decision':row.decision,'aevp/hub':row.hub,'aevp/uid':row.uid}
   const spec = {project:d.project, destination:{name:row.name,namespace:row.namespace},
     source:{repoURL:d.repository,targetRevision:r.revision,path:'overlays/'+row.name,
       kustomize:{images:[d.application+'@'+r.imageDigest]}}}
@@ -179,7 +189,7 @@ function observeApplication(expected, actual) {
   return {phase,observedRevision,sync,health}
 }
 
-if (typeof module !== 'undefined') module.exports = {deliveryPlan, observeApplication}
+if (typeof module !== 'undefined') module.exports = {deliveryPlan, directPlan, observeApplication}
 
 // Only names, types and specimen choices. Protected inputs never accept arbitrary values.
 const schema={}, presets={}, labels={}

@@ -31,7 +31,7 @@
         fail_msg: "Check sample and action. Set AEVP_PG_BIN to an absolute PostgreSQL bin path."
     - name: Isolate portal and regression databases
       ansible.builtin.assert:
-        that: lab_name == ('web' if metadata_action == 'portal' else 'web-test')
+        that: lab_name == ('web' if metadata_action == 'portal' else 'web-test-' ~ (portal_runtime | default('Standalone') | lower))
       when: metadata_action in ['portal','api-test']
     - name: Prepare a private data directory
       ansible.builtin.file:

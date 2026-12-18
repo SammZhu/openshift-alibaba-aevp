@@ -42,7 +42,6 @@ spec:
             - component
             - provider
             - strategy
-            - credentialRef
             properties:
               mode:
                 type: string
@@ -67,6 +66,9 @@ spec:
                 - ArgoCD
                 - AAP
                 - AWX
+                - Direct
+                - Manual
+                - Local
               strategy:
                 type: string
                 enum:
@@ -75,6 +77,7 @@ spec:
                 - Install
                 - Disabled
                 - Mock
+                - Native
               credentialRef:
                 type: string
                 pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
@@ -82,10 +85,14 @@ spec:
             x-kubernetes-validations:
             - rule: self == oldSelf
               message: Create a new revision to change the spec.
-            - rule: (self.component == 'fleet' && self.provider in ['ACM', 'OCM']) || (self.component == 'delivery'
-                && self.provider in ['OpenShiftGitOps', 'ArgoCD']) || (self.component == 'automation' && self.provider
-                in ['AAP', 'AWX'])
+            - rule: (self.component == 'fleet' && self.provider in ['ACM', 'OCM', 'Direct']) || (self.component == 'delivery'
+                && self.provider in ['OpenShiftGitOps', 'ArgoCD', 'Manual']) || (self.component == 'automation' && self.provider
+                in ['AAP', 'AWX', 'Local'])
               message: Provider does not implement this component.
+            - rule: (self.strategy == 'Native') == (self.provider in ['Direct', 'Manual', 'Local'])
+              message: Native providers require the Native strategy.
+            - rule: (self.strategy == 'Native') != has(self.credentialRef)
+              message: Only remote providers use a credential reference.
           status:
             type: object
             required:

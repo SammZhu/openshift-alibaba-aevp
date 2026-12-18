@@ -6,7 +6,16 @@
   tasks:
     - name: Check supported operations
       ansible.builtin.assert:
-        that: portal_action | default('serve') in ['serve','test','stop']
+        that:
+          - portal_action | default('serve') in ['serve','test','stop']
+          - portal_runtime | default('Standalone') in ['Standalone','Operator']
+    - name: Verify the disposable Operator control plane before starting PostgreSQL
+      when: portal_runtime | default('Standalone') == 'Operator' and portal_action | default('serve') != 'stop'
+      block:
+        - name: Load pinned distribution details
+          ansible.builtin.include_vars: backend/envtest-vars.yml
+        - name: Prepare only the local test server
+          ansible.builtin.include_tasks: backend/envtest.yml
     - name: Request graceful shutdown of the interactive service
       ansible.builtin.copy:
         dest: "{{ playbook_dir }}/artifacts/web/stop"
@@ -19,4 +28,4 @@
   when: portal_action | default('serve') != 'stop'
   vars:
     metadata_action: "{{ 'api-test' if portal_action | default('serve') == 'test' else 'portal' }}"
-    lab_name: "{{ 'web-test' if portal_action | default('serve') == 'test' else 'web' }}"
+    lab_name: "{{ ('web-test-' ~ (portal_runtime | default('Standalone') | lower)) if portal_action | default('serve') == 'test' else 'web' }}"

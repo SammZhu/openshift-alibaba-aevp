@@ -7,9 +7,9 @@ from threading import Thread
 from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener
 
 
-PROVIDERS = {"fleet": ("ACM", "OCM"), "delivery": ("OpenShiftGitOps", "ArgoCD"),
-             "automation": ("AAP", "AWX")}
-STRATEGIES = ("Existing", "External", "Install", "Disabled", "Mock")
+PROVIDERS = {"fleet": ("ACM", "OCM", "Direct"), "delivery": ("OpenShiftGitOps", "ArgoCD", "Manual"),
+             "automation": ("AAP", "AWX", "Local")}
+STRATEGIES = ("Existing", "External", "Install", "Disabled", "Mock", "Native")
 SCENARIOS = ("ready", "empty", "foreign", "unsupported", "missing", "unhealthy", "interrupt")
 # Synthetic examples and accepted major.minor lines for this lab only.
 VERSIONS = {"ACM": "2.16.0", "OCM": "0.16.0", "OpenShiftGitOps": "1.18.0",
@@ -80,7 +80,7 @@ class MockHandler(BaseHTTPRequestHandler):
     def handle_request(self):
         s = self.server
         parts = self.path.split("/", 3)
-        if len(parts) != 4 or parts[1] != s.nonce or parts[2] not in PROVIDERS:
+        if len(parts) != 4 or parts[1] != s.nonce or parts[2] not in s.selection:
             return self.respond({}, 404)
         component, path = parts[2], "/" + parts[3]
         provider = s.selection[component]["provider"]
@@ -117,9 +117,13 @@ class MockHandler(BaseHTTPRequestHandler):
 
 @contextmanager
 def mock_server(selection, scenario, owner, inventory, uid):
+    remote = {c: opt for c, opt in selection.items() if opt["strategy"] not in ("Disabled", "Native")}
+    if not remote:
+        yield {}
+        return
     # Short-lived loopback fixture, accessible only via an ephemeral random route.
     with HTTPServer(("127.0.0.1", 0), MockHandler) as server:
-        server.selection, server.scenario = selection, scenario
+        server.selection, server.scenario = remote, scenario
         server.owner, server.inventory, server.uid = owner, inventory, uid
         server.nonce = secrets.token_hex(24)
         thread = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
@@ -127,7 +131,7 @@ def mock_server(selection, scenario, owner, inventory, uid):
         try:
             base = f"http://127.0.0.1:{server.server_port}/{server.nonce}/"
             yield {c: ADAPTERS[c](base+c, choice["provider"], c)
-                   for c, choice in selection.items() if choice["strategy"] != "Disabled"}
+                   for c, choice in remote.items()}
         finally:
             server.shutdown()
             thread.join()

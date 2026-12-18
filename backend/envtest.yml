@@ -1,0 +1,26 @@
+---
+- name: Prepare asset directory
+  ansible.builtin.file:
+    path: "{{ cache }}"
+    state: directory
+    mode: '0700'
+- name: Download pinned Kubernetes SIG test assets on explicit request
+  when: download_assets | default(false) | bool
+  ansible.builtin.get_url:
+    url: "https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-v1.33.0/{{ envtest_archive }}"
+    dest: "{{ cache }}/{{ envtest_archive }}"
+    checksum: "sha512:{{ checksums[platform] }}"
+    mode: '0600'
+- name: Verify cached archive for offline replay
+  ansible.builtin.stat:
+    path: "{{ cache }}/{{ envtest_archive }}"
+    checksum_algorithm: sha512
+  register: bundle
+- name: Require an exact archive match
+  ansible.builtin.assert:
+    that: bundle.stat.exists and bundle.stat.checksum == checksums[platform]
+    fail_msg: "Prepare the supported envtest archive first with -e download_assets=true."
+- name: Extract the checked test distribution
+  ansible.builtin.command:
+    argv: [tar, -xzf, "{{ cache }}/{{ envtest_archive }}", -C, "{{ cache }}"]
+  changed_when: false

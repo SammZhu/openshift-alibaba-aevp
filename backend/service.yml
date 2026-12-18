@@ -23,6 +23,7 @@
       - "{{ 'backend/server.py' if metadata_action == 'portal' else 'integration/portal.py' }}"
       - "{{ lab }}"
       - "{{ portal_port | default(8765) | int }}"
+      - "{{ portal_runtime | default('Standalone') }}"
     chdir: "{{ playbook_dir }}"
   environment:
     AEVP_PG_BIN: "{{ pg_bin }}"

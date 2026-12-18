@@ -33,7 +33,7 @@ flowchart LR
   O --> P
 ```
 
-这是目标架构。单文件页面从随包 JSON 构建只读视图，在内存中推演任务。[Operator 模拟器](OPERATOR.md) 独立运行，复用相同的 ACM 投影。[PostgreSQL 演练](PERSISTENCE.md) 保存作业与应用发布，单文件页面可导入其脱敏视图。[项目控制台](BACKEND.md) 直接读取租户库、管理本地 Git 提案和发起恢复验证。
+上图描述接入企业平台后的目标架构。单文件页面从随包 JSON 构建只读视图，在内存中推演任务。[Operator 模拟器](OPERATOR.md) 独立运行，复用相同的 ACM 投影。[PostgreSQL 演练](PERSISTENCE.md) 保存作业与应用发布，单文件页面可导入其脱敏视图。[项目控制台](BACKEND.md) 直接读取租户库、管理本地 Git 提案和发起恢复验证。
 
 - **ACM** 管理成员、分组、应用放置、治理和观测。Search 补充资源摘要。Observability 后续提供时序数据。注册前的安装草稿只能来自经授权的项目清单，不能假设待装集群已注册。
 - **AEVP Operator** 已在离线样例中协调 Assessment、InstallationPlan、ValidationRun、EvidenceReport。用 spec 固化目标引用和目录版本。计划摘要与模拟作业 ID 存于 status，status.conditions 记录状态原因。相同计划与审批只提交一次，重启后按作业 ID 对账。删除报告不得触发资源删除。
@@ -43,7 +43,7 @@ flowchart LR
 
 ## 平台初始化与集成
 
-[项目控制台的初始化向导](PLATFORM.md) 按多集群管理、应用交付、自动化执行分别选择提供方。AEVP 不捆绑这三套平台，优先只读接入。P0 通过本机 HTTP 模拟能力探测，以 PostgreSQL 保存计划、审批结果与模拟资源归属。交付前重新核对已完成的计划。现有 ACM 放置决策与应用交付样例继续使用离线数据，切换提供方不会连接真实 Hub 或改变样例来源。
+[项目控制台的初始化向导](PLATFORM.md) 按多集群管理、应用交付、自动化执行分别选择提供方。AEVP 不捆绑这三套平台，默认 Lite 使用直接清单、手动交付和固定的本地 Ansible 检查。P0 通过本机 HTTP 模拟可选外部能力探测，以 PostgreSQL 保存计划、审批结果与模拟资源归属。交付前重新核对已完成的计划。现有 ACM 放置决策与应用交付样例继续使用离线数据，选择 Direct 后使用独立库存，不依赖 Hub。选择 Manual 后不产生 GitOps 同步状态。切换提供方不连接真实平台。
 
 ## 两种混合云方式
 

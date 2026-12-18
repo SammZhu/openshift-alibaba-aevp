@@ -11,6 +11,8 @@ from pathlib import Path
 
 from repository import Conflict, Repository
 import bootstrap
+import native
+from controlplane import runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "persistence"))
@@ -41,12 +43,16 @@ def write(path, data):
 
 
 class Workspace:
-    def __init__(self, lab, account):
+    def __init__(self, lab, account, mirror):
+        self.mirror = mirror
         self.lab, self.account = lab, account
         self.folder = lab / account
         self.folder.mkdir(mode=0o700, exist_ok=True)
         self.repository = Repository(self.folder / "git")
         self.database = DATABASES[account]
+        if self.mirror:
+            with connect(self.database) as db:
+                self.mirror.reconcile(bootstrap.load(db, account)["resources"])
 
     def archive(self, action, key):
         cli = Path(sys.executable).parent / "ansible-playbook"
@@ -61,6 +67,7 @@ class Workspace:
     def snapshot(self, role):
         with connect(self.database) as db:
             platform = bootstrap.load(db, self.account)
+            platform["runtime"] = "Operator" if self.mirror else "Standalone"
             jobs = projection(db)["jobs"]
             releases = db.execute("""
                 SELECT job_id,release->'spec'->>'revision' FROM releases
@@ -70,9 +77,15 @@ class Workspace:
                 SELECT event,phase,recorded_at FROM events
                 WHERE tenant='retail' AND namespace='retail-demo' ORDER BY id DESC LIMIT 12
                 """).fetchall()
+            routes = dict(db.execute("""
+                SELECT job_id,snapshot->'route' FROM runs JOIN jobs USING(tenant,namespace,run_uid)
+                WHERE tenant='retail' AND namespace='retail-demo'
+                """))
         revisions = dict(releases)
         for job in jobs:
-            job["revision"] = revisions.get(job["job"])
+            route = routes.get(job["job"]) or {}
+            job["revision"] = route.get("revision") or revisions.get(job["job"])
+            job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
         return dict(platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
@@ -83,7 +96,9 @@ class Workspace:
     def handle(self, action, data, validators):
         if action in bootstrap.ACTIONS:
             with connect(self.database) as db:
-                bootstrap.execute(db, self.account, action, data, validators)
+                plan = bootstrap.execute(db, self.account, action, data, validators)
+                if self.mirror:
+                    self.mirror.reconcile(bootstrap.documents(self.account, plan))
             return
         repo = self.repository
         fields = {"propose": {"head", "replicas"}, "rollback": {"head"},
@@ -103,12 +118,23 @@ class Workspace:
             revision = repo.head()
             if revision != data["head"]:
                 raise Conflict()
-            key = "git-" + revision[:24]
             with connect(self.database) as db:
-                bootstrap.check_delivery(db, self.account, validators)
-                prepare(db, validators, sample, key, revision=revision)
-            for event in ("dispatch", "observe"):
-                with connect(self.database) as db:
+                plan = bootstrap.check_delivery(db, self.account, validators)
+                if self.mirror:
+                    self.mirror.reconcile(bootstrap.documents(self.account, plan))
+                route = {s["component"]: s["provider"] if s["strategy"] not in ("Disabled", "Mock")
+                         else s["strategy"] for s in plan["steps"]}
+                route.update(revision=revision, plan=plan["digest"])
+                if route["fleet"] == "Direct":
+                    route["uid"] = native.Direct.inventory()[sample]["uid"]
+                overlay = native.Manual.render(repo, sample, revision)
+                route["replicas"] = overlay["spec"]["replicas"]
+                route["manifest"] = bootstrap.digest(overlay)
+                key = "git-" + bootstrap.digest([self.account, route])[:24]
+                pending = prepare(db, validators, sample, key, revision=revision, route=route)
+                if pending and route["automation"] == "Local":
+                    native.Local.validate(sample, revision, route["replicas"])
+                for event in ("dispatch", "observe"):
                     advance(db, validators, sample, key, event)
         elif action == "backup":
             key = "b" + secrets.token_hex(12)[:23]
@@ -212,13 +238,13 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
-def create(lab, port):
+def create(lab, port, mirror=None):
     server = HTTPServer(("127.0.0.1", port), Handler)
     server.timeout = 0.5
     server.host = "127.0.0.1:" + str(server.server_port)
     server.origin = "http://" + server.host
     server.validators = contracts()
-    server.spaces = {name: Workspace(lab, name) for name in DATABASES}
+    server.spaces = {name: Workspace(lab, name, mirror) for name in DATABASES}
     keys = {name: {role: secrets.token_urlsafe(32) for role in PERMISSIONS} for name in DATABASES}
     server.identities = {"Bearer "+value: (name, role)
                          for name, group in keys.items() for role, value in group.items()}
@@ -232,7 +258,7 @@ if __name__ == "__main__":
     lab = Path(sys.argv[1])
     sentinel = lab / "stop"
     sentinel.unlink(missing_ok=True)
-    with create(lab, int(sys.argv[2])) as server:
+    with runtime(sys.argv[3]) as mirror, create(lab, int(sys.argv[2]), mirror) as server:
         try:
             while not sentinel.exists() and time.monotonic() < server.expires:
                 server.handle_request()

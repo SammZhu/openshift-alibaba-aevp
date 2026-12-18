@@ -1,6 +1,6 @@
 # AEVP 操作指南
 
-解压后打开仓库根目录的 [index.html](../index.html) 即可使用。页面自带脚本、样式和目录快照，无需服务器、网络、账号或安装依赖。请用支持 JavaScript 的浏览器打开。刷新会重置样例与历史，保留记录请先导出 JSON 或打印。
+默认 Lite 请从下一节的项目控制台启动。若只体验单文件安装原型，解压后打开仓库根目录的 [index.html](../index.html) 即可使用。页面自带脚本、样式和目录快照，无需服务器、网络、账号或安装依赖。请用支持 JavaScript 的浏览器打开。刷新会重置样例与历史，保留记录请先导出 JSON 或打印。
 
 ## 项目控制台
 
@@ -18,9 +18,9 @@ ansible-playbook -i localhost, portal.yml
 
 1. 等待终端显示连接说明并出现 artifacts/web/sessions.json。打开 `http://127.0.0.1:8765/`。如端口占用，可在启动命令末尾追加 `-e portal_port=8877` 并同步更改浏览器地址。
 2. 仅在本机查看 sessions.json。选择 north 或 south 下的一个令牌。每个令牌固定绑定一个角色和租户，最长一小时有效。不要粘贴到聊天、命令行或地址栏。
-3. 首次体验建议先按[平台初始化指南](PLATFORM.md)选择「社区版」和「已有客户实例」。由 engineer 发现、同租户 reviewer 批准、engineer 执行。没有创建计划时可直接体验原有 Git 演练。一旦生成计划，「作业与发布」就要求完成初始化并启用多集群管理和应用交付，两者不能仅预览。
-4. 以 engineer 进入「GitOps 仓库」，将副本调至与当前配置不同的值并生成提案。切换同租户 reviewer，核对两侧差异后批准或驳回。刷新时若版本已变，重新查看差异。可通过「提议回退一版」生成反向变更，仍需复核。
-5. 工程师进入「作业与发布」选择公有云或专有云演练。重复选择同一提交和目标时检查作业 ID 不变。切换 viewer 查看结果，确认没有变更按钮。切换另一租户后检查记录隔离。
+3. 首次登录选择 engineer，进入「快速开始 → 启用 Lite」。确认三项原生能力、6 个平台对象、零凭据绑定。无需额外配置组件。已有集成的租户改选 Lite 会暂停发布，需经同租户 reviewer 批准，再由工程师执行。可选增强见[集成中心指南](PLATFORM.md)。
+4. 以 engineer 进入「配置仓库」，将副本调至与当前配置不同的值并生成提案。切换同租户 reviewer，核对两侧差异后批准或驳回。刷新时若版本已变，重新查看差异。可通过「提议回退一版」生成反向变更，仍需复核。
+5. 工程师进入「作业与发布」选择公有云或专有云演练。同一计划下重复选择同一提交和目标时检查作业 ID 不变。Lite 应显示手动交付、副本数和 Local，无 GitOps 同步状态。切换 viewer 查看结果，确认没有变更按钮。切换另一租户后检查记录隔离。
 6. 工程师在「备份管理」创建备份并申请恢复验证。复核员批准后，在独立数据库中还原并比对指纹。Verified 只代表副本通过检查。原库继续使用。此操作不备份 Git、应用 PVC 或云数据。后端串行处理，备份期间请等待完成。
 7. 退出登录清除当前页面身份。服务端令牌到期或服务停止后失效。另开终端，从仓库根目录执行以下命令正常关闭，等待原终端出现回顾摘要。
 
@@ -31,9 +31,27 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 数据库、Git 和备份保存在 artifacts/web，服务正常停止时移除临时令牌文件。若意外中断，先检查 postgres.log 和进程归属。请勿将端口转发给其他用户。详细权限和错误码见[接口说明](BACKEND.md)。
 
+### 运行形态切换
+
+部署配置和运行形态可独立选择。Standalone 是默认值，直接运行本机进程，用 PostgreSQL 保存状态，不启动 Kubernetes。Operator 复用同一服务并在本机启动临时 etcd 与 kube-apiserver，按请求协调平台 CR 和 status。临时实例不连接用户集群。生产常驻控制器、Podman 安装包、镜像和自动迁移仍待交付。
+
+先按上节停止服务，确认原终端已结束。使用相同的 Python 环境和 AEVP_PG_BIN。按[临时 Kubernetes API Server](#临时-kubernetes-api-server)准备固定版本的 envtest 包、OpenSSL 3 和 tar。已缓存时不用联网。以下命令只选一种运行，切换前正常停止。
+
+```sh
+ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
+```
+
+返回默认形态时运行以下命令。
+
+```sh
+ansible-playbook -i localhost, portal.yml -e portal_runtime=Standalone
+```
+
+通过同一地址用新令牌登录，核对页头运行形态、计划摘要、作业和模拟创建计数。两种形态共用 artifacts/web，不允许并行操作该目录。Operator 停止后临时控制面销毁，重启时从 PostgreSQL 重建投影，Kubernetes UID 会更新。运行形态由启动命令固定，API 不接受客户端选择形态或上传 kubeconfig。
+
 ### 平台集成测试
 
-激活上面的虚拟环境后运行以下命令，仅需已安装的 Python 依赖和本机回环端口。预期八种组合通过，归属冲突、缺失能力和未验证版本均按预期阻断。详见[模拟版本范围与失败处理](PLATFORM.md)。
+激活上面的虚拟环境后运行以下命令，仅需已安装的 Python 依赖和本机回环端口。预期 27 种组合通过，归属冲突、缺失能力和未验证版本均按预期阻断。详见[模拟版本范围与失败处理](PLATFORM.md)。
 
 ```sh
 ansible-playbook -i localhost, verify-platform.yml
@@ -41,10 +59,11 @@ ansible-playbook -i localhost, verify-platform.yml
 
 ### 项目控制台测试
 
-沿用已配置 AEVP_PG_BIN 的终端，另需安装 Google Chrome。测试使用独立的 artifacts/web-test，不会向用户的 GitHub 仓库发布变更。
+沿用已配置 AEVP_PG_BIN 的终端，另需安装 Google Chrome。分别使用独立的 artifacts/web-test-standalone 与 artifacts/web-test-operator。第二条命令要求先按下节准备控制面缓存。测试不会向用户的 GitHub 仓库发布变更。
 
 ```sh
 ansible-playbook -i localhost, portal.yml -e portal_action=test
+ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator -e portal_action=test
 ```
 
 ## 临时 Kubernetes API Server

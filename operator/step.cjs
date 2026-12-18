@@ -13,7 +13,7 @@ function initialize(docs, request = "fixture-1") {
   return {assessment, plan, run, report, now: demoScope.asOf}
 }
 
-function step(state, action, snapshots = require('../fixtures/acm.json').isolated) {
+function step(state, action, snapshots = state.route?.fleet === 'Direct' ? [] : require('../fixtures/acm.json').isolated) {
   const {run, plan, job} = state
   switch (action) {
     case 'approve':

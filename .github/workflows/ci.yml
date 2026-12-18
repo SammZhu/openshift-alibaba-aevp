@@ -23,9 +23,13 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install -r requirements-ci.txt
-      - name: Verify enterprise, community and mixed profiles on a loopback Mock Server
+      - name: Verify Lite, enterprise, community and mixed profiles
         run: ansible-playbook -i localhost, verify-platform.yml
       - run: ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
+      - name: Exercise Operator mode with an isolated API server and tenant databases
+        run: |
+          export AEVP_PG_BIN="$(pg_config --bindir)"
+          ansible-playbook -i localhost, portal.yml -e portal_action=test -e portal_runtime=Operator
   offline:
     name: Operator, ACM, installation plans and Chrome
     runs-on: ubuntu-24.04
@@ -46,7 +50,7 @@ jobs:
         run: |
           echo "AEVP_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
           test -x "$(pg_config --bindir)/initdb"
-      - name: Exercise tenant API, local Git review and Portal restore workflows
+      - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows
         run: ansible-playbook -i localhost, portal.yml -e portal_action=test
       - name: Replay PostgreSQL restarts, concurrent dispatch and isolated recovery
         run: ansible-playbook -i localhost, verify-metadata.yml

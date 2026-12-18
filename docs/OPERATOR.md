@@ -4,7 +4,7 @@
 
 ## 当前边界
 
-单会话模式使用 [Ansible](../simulate.yml) 编排单次回放，依次校验资源、触发事件、启动新控制器进程、保存状态并验证报告。每次演练只有一条资源链和一个模拟作业。两个样例共用 [ACM 读取层](../src/acm.js) 和双 Hub 合成快照。单文件 Portal 仍在浏览器内独立推演任务。[项目控制台](BACKEND.md) 通过本机 API 调用模拟协调，临时 Kubernetes 集成测试单独启动。
+单会话模式使用 [Ansible](../simulate.yml) 编排单次回放，依次校验资源、触发事件、启动新控制器进程、保存状态并验证报告。每次演练只有一条资源链和一个模拟作业。两个样例共用 [ACM 读取层](../src/acm.js) 和双 Hub 合成快照。单文件 Portal 仍在浏览器内独立推演任务。[项目控制台](BACKEND.md) 通过本机 API 调用模拟协调，默认 Standalone 不启动 Kubernetes。选择 [Operator 离线形态](OPERATIONS.md#运行形态切换) 后，控制台将平台对象写入临时 API Server 并核对归属和状态。该模式是按请求协调的离线实现，未部署到客户集群。
 
 [11 类 CRD](../config/crd) 使用实验 API 组 `aevp.sammzhu.github.io/v1alpha1`。下表列出 6 类业务资源，命名空间样例为 retail-demo。另有 [5 类平台资源](PLATFORM.md) 使用 north-demo 或 south-demo，模式仅允许 Simulation。每份定义均有 status 子资源、Ready 条件、observedGeneration 及阶段和原因列。下表的 Ref 均为同命名空间名称。
 

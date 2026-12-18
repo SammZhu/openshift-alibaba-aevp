@@ -17,20 +17,24 @@
 | 方法与路径 | 角色 | 输入及结果 |
 | --- | --- | --- |
 | GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态 |
-| POST discover | engineer | selection 和 scenario，重新生成[初始化计划](PLATFORM.md) |
+| POST discover | engineer | 单字段 profile 取 Lite 快捷启用，或传入 selection 和 scenario，重新生成[初始化计划](PLATFORM.md) |
 | POST accept-plan / reject-plan | reviewer | digest，复核当前租户唯一待审计划 |
 | POST initialize | engineer | digest，执行已批准计划、恢复中断或核对已完成结果 |
 | POST propose | engineer | head 和 1–10 的整数 replicas。两侧 overlay 一同生成本地 proposal 分支 |
 | POST rollback | engineer | head。以前一提交的 overlay 生成新提交，原历史保留 |
 | POST approve / reject | reviewer | head 和 proposal 两个完整 SHA。复核通过时快进到主分支，驳回时移除提案 |
-| POST run | engineer | head 和 sample。已有平台计划时复查交付条件和资源身份，通过后对 public-lab 或 apsara-lab 执行批准版本的模拟协调 |
+| POST run | engineer | head 和 sample。无计划时建立 Lite，复查交付条件和资源身份，通过后对 public-lab 或 apsara-lab 执行批准版本的模拟协调 |
 | POST backup | engineer | 空对象。运行 Ansible 备份本租户的数据库 |
 | POST request-restore | engineer | id。可对 Ready 或 Rejected 记录发起恢复申请 |
 | POST verify-restore / reject-restore | reviewer | id。只处理 Requested 记录，验证还原或驳回 |
 
+## 运行形态与能力
+
+[启动形态](OPERATIONS.md#运行形态切换)固定为 Standalone 或 Operator。workspace 的 platform 包含 runtime、profile、capabilities、deliveryEnabled 及计划。前端隐藏不可用操作，后端独立校验目标、计划和能力。首次使用纯本地配置不需要平台审批，已有计划变更仍需复核。保留 Git 复核和租户权限。Operator 使用临时控制面的独立命名空间核对平台对象 spec 与 UID，重启后根据数据库重建。Standalone 无控制面依赖。
+
 ## Git 和恢复
 
-本地仓库由后端创建，无远程地址。配置变更限定为 storefront 两侧副本数，同时只允许一个提案。差异供复核，发布使用主分支完整 SHA，目标与提交共同决定幂等请求。作业保存提交和模拟的 GitOps 状态。镜像、ACM、Argo CD 与仓库 URL 仍使用合成输入。实际修改的是本地 Git 仓库，没有向 GitHub、ACR 或集群发布应用。
+本地仓库由后端创建，无远程地址。配置变更限定为 storefront 两侧副本数，同时只允许一个提案。差异供复核，发布使用主分支完整 SHA，租户、计划摘要、实际提供方、提交、渲染摘要和目标共同决定作业身份。作业保存 route，手动交付不产生 GitOps 同步状态。镜像、ACM、Argo CD 与仓库 URL 仍使用合成输入。实际修改的是本地 Git 仓库，没有向 GitHub、ACR 或集群发布应用。
 
 备份通过 [作用域检查](../backend/archive.yml) 调用已有的 [备份任务](../persistence/backup.yml)。归档和清单在操作系统受限目录，浏览器没有下载原始归档的端点。恢复创建独立数据库并验证指纹。Verified 表示副本核对通过，不会接管原库。失败保留 Failed 和本地诊断。若服务在 Verifying 中断，需由操作员检查副本并重新申请新的备份。Git、会话、备份索引和业务 PVC 不在 pg_dump 范围内。
 

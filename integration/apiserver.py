@@ -1,73 +1,18 @@
-"""Temporary loopback-only API server. Never resolve the caller's kubeconfig."""
-import contextlib
+"""Check real admission, status writes and RBAC against an isolated API server."""
 import json
-import socket
-import ssl
 import subprocess
 import sys
-import tempfile
-import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 import yaml
 
-BIN = Path(sys.argv[1])
 ROOT = Path(__file__).resolve().parents[1]
-GROUP = "aevp.sammzhu.github.io"
-PREFIX = f"/apis/{GROUP}/v1alpha1/namespaces/retail-demo/"
-
-
-def ports(count):
-    with contextlib.ExitStack() as stack:
-        sockets = [stack.enter_context(socket.socket()) for _ in range(count)]
-        for sock in sockets:
-            sock.bind(("127.0.0.1", 0))
-        return [sock.getsockname()[1] for sock in sockets]
-
-
-def request(client, path, method="GET", data=None, expected=200):
-    body = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url + path, body, {"Content-Type": "application/json"}, method=method)
-    try:
-        response = client.open(req, timeout=6)
-    except urllib.error.HTTPError as exc:
-        response = exc
-    with response:
-        raw = response.read()
-        if response.code != expected:
-            raise AssertionError((method, path, response.code, raw[:900]))
-        return json.loads(raw) if raw.startswith(b"{") else raw
-
-
-def wait(check, processes):
-    last = None
-    deadline = time.monotonic() + 35
-    while time.monotonic() < deadline:
-        if any(p.poll() is not None for p in processes):
-            raise RuntimeError("control plane exited")
-        try:
-            if check():
-                return
-        except (OSError, AssertionError) as exc:
-            last = exc
-        time.sleep(0.3)
-    raise TimeoutError("API server did not become ready") from last
+sys.path.insert(0, str(ROOT / "backend"))
+from controlplane import GROUP, PREFIX, install, local_api, request, wait
 
 
 def verify(admin, viewer, processes):
-    wait(lambda: request(admin, "/readyz").strip() == b"ok", processes)
-    request(admin, "/api/v1/namespaces", "POST", {"metadata": {"name": "retail-demo"}}, 201)
-    base = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions"
-    plurals = {}
-    for file in sorted((ROOT / "config/crd").glob("*.yaml")):
-        obj = yaml.safe_load(file.read_text())
-        plurals[obj["spec"]["names"]["kind"]] = file.stem
-        request(admin, base, "POST", obj, 201)
-        path = base + "/" + obj["metadata"]["name"]
-        wait(lambda: any(c["type"] == "Established" and c["status"] == "True"
-                         for c in request(admin, path)["status"]["conditions"]), processes)
+    plurals = install(admin, processes, ["retail-demo"])
     docs = list(yaml.safe_load_all((ROOT / "config/samples/public-lab.yaml").read_text()))
     docs.extend(json.loads((ROOT / "gitops/storefront.json").read_text()).values())
     sys.path.insert(0, str(ROOT / "backend"))
@@ -111,6 +56,20 @@ def verify(admin, viewer, processes):
                    "AEVPPlatform": "tenant"}.get(doc["kind"], "platformRef")
             obj["spec"][key] = 3 if key == "workers" else "replaced"
             request(admin, path, "PUT", obj, 422)
+    lite = {}
+    run(lite, "retail", "discover", {"profile":"Lite"}, validators)
+    for doc in documents("retail", lite["plan"]):
+        if doc["kind"] != "PlatformIntegration":
+            continue
+        path = PREFIX + plurals[doc["kind"]]
+        assert "credentialRef" not in doc["spec"]
+        request(admin, path, "POST", doc, 201)
+        doc["metadata"]["name"] += "-invalid"
+        doc["spec"]["credentialRef"] = "unexpected"
+        request(admin, path, "POST", doc, 422)
+        del doc["spec"]["credentialRef"]
+        doc["spec"]["strategy"] = "Install"
+        request(admin, path, "POST", doc, 422)
     # Exercise the real reconciler with server-assigned UIDs and generations.
     private = list(yaml.safe_load_all((ROOT / "config/samples/apsara-lab.yaml").read_text()))
     objects = [request(admin, PREFIX + plurals[d["kind"]], "POST", d, 201) for d in private]
@@ -153,55 +112,5 @@ def verify(admin, viewer, processes):
     print("PASS: eleven CRDs and platform statuses, Apsara reconcile, CEL, status isolation, 409 conflict, namespace RBAC and viewer denial")
 
 
-def stop(process):
-    process.terminate()
-    try:
-        process.wait(timeout=8)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-
-
-with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
-    log = stack.enter_context(open(Path(tmp)/"server.log", "w+"))
-    def openssl(*args):
-        subprocess.run(["openssl", *args], cwd=tmp, check=True, stderr=subprocess.DEVNULL)
-
-    openssl("req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048", "-keyout", "ca.key",
-            "-out", "ca.pem", "-days", "1", "-subj", "/CN=TestCA", "-addext", "basicConstraints=critical,CA:TRUE",
-            "-addext", "keyUsage=critical,keyCertSign,cRLSign")
-    Path(tmp, "ext").write_text("subjectAltName=IP:127.0.0.1\n")
-    clients = []
-    for name, subject in [("server", "/CN=localhost"), ("admin", "/CN=test/O=system:masters"),
-                          ("viewer", "/CN=reader")]:
-        openssl("req", "-new", "-nodes", "-newkey", "rsa:2048", "-keyout", name+".key",
-                "-out", name+".csr", "-subj", subject)
-        openssl("x509", "-req", "-in", name+".csr", "-CA", "ca.pem", "-CAkey", "ca.key",
-                "-CAcreateserial", "-days", "1", "-out", name+".pem", "-extfile", "ext")
-        ctx = ssl.create_default_context(cafile=str(Path(tmp, "ca.pem")))
-        ctx.load_cert_chain(Path(tmp, name+".pem"), Path(tmp, name+".key"))
-        clients.append(urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                       urllib.request.HTTPSHandler(context=ctx)))
-    port, etcd_port, peer_port = ports(3)
-    url = f"https://127.0.0.1:{port}"
-    db = f"http://127.0.0.1:{etcd_port}"
-    peer = f"http://127.0.0.1:{peer_port}"
-    processes = []
-    def launch(name, *args):
-        child = subprocess.Popen([BIN/name, *args], cwd=tmp, stdout=log, stderr=log)
-        stack.callback(stop, child)
-        processes.append(child)
-
-    launch("etcd", "--data-dir=data", "--listen-client-urls="+db, "--advertise-client-urls="+db,
-           "--listen-peer-urls="+peer, "--initial-advertise-peer-urls="+peer, "--initial-cluster=default="+peer)
-    launch("kube-apiserver", "--etcd-servers="+db, "--secure-port="+str(port),
-           "--bind-address=127.0.0.1", "--advertise-address=127.0.0.1", "--endpoint-reconciler-type=none", "--authorization-mode=RBAC",
-           "--tls-cert-file=server.pem", "--tls-private-key-file=server.key", "--client-ca-file=ca.pem",
-           "--service-account-issuer=https://localhost", "--service-account-key-file=server.pem",
-           "--service-account-signing-key-file=server.key", "--service-cluster-ip-range=10.100.0.0/16",
-           "--disable-admission-plugins=ServiceAccount", "--anonymous-auth=false")
-    try:
-        verify(clients[1], clients[2], processes)
-    except Exception:
-        print(Path(tmp, "server.log").read_text()[-1600:], file=sys.stderr)
-        raise
+with local_api(Path(sys.argv[1])) as args:
+    verify(*args)

@@ -1,0 +1,4 @@
+{
+  "public-lab": {"uid":"direct-public-lab","clusterID":"sample-public-lab","cloud":0,"ready":true},
+  "apsara-lab": {"uid":"direct-apsara-lab","clusterID":"sample-apsara-lab","cloud":1,"ready":true}
+}
