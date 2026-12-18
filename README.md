@@ -6,11 +6,13 @@
 
 ## Standalone 独立部署
 
-Standalone 的构建和运行阶段统一使用按摘要固定的 Red Hat UBI 9，默认运行用户为 `1001:1001`。该开发镜像用于[认证前准备](docs/STANDALONE.md#镜像基线与认证准备)，尚未获得 Operator 认证。
+Standalone 使用两个非 root 容器。Portal 采用 UBI 10 和 PostgreSQL 16 客户端，数据库使用 [Red Hat 官方 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142) 独立镜像，按架构锁定摘要。该开发镜像用于[认证前准备](docs/STANDALONE.md#镜像基线与认证准备)，尚未获得 Operator 认证。
 
-RHEL 管理机可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。第一条需联网构建，隔离主机按指南导入已核验的 OCI 归档后从第二条开始。
+RHEL 管理机可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。联网准备机需有 Red Hat 仓库访问权限。隔离主机按指南导入两份镜像后从 `verify` 开始。
 
 ```sh
+podman login registry.redhat.io
+ansible-playbook -i localhost, standalone.yml -e standalone_action=pull-db
 ansible-playbook -i localhost, standalone.yml -e standalone_action=build
 ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
 ansible-playbook -i localhost, standalone.yml

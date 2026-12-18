@@ -4,7 +4,7 @@
 
 ## 部署范围
 
-目标主机是独立 RHEL 9 管理机。P0 使用一个非 root 容器，包含 Portal、PostgreSQL 16、Git、Node.js 22、Python 虚拟环境和内置 Ansible Playbook。不依赖 OpenShift、ACM、GitOps 或 AAP。构建及运行均使用 Red Hat UBI 9。CI 使用 Linux Podman，尚未完成 RHEL 实机、SELinux enforcing、断电恢复和生产验收。
+目标主机是独立 RHEL 9 管理机。P0 使用相互独立的非 root Portal 和 PostgreSQL 16 容器，不依赖 OpenShift、ACM、GitOps 或 AAP。Portal 采用 UBI 10，x86_64 主机需支持 x86-64-v3。数据库使用 [Red Hat 官方 RHEL 9 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142)。CI 使用 Linux Podman，尚未完成 RHEL 实机、SELinux enforcing、断电恢复和生产验收。
 
 仅供可信单用户机器短期使用。每次服务会话最长一小时，结束后需手动 start。容器不配置开机自启、外部路由或 TLS 登录。临时令牌可访问本机演练数据，不要共享、转发端口或上传数据目录。
 
@@ -12,40 +12,43 @@
 
 - 使用普通用户及该用户专属的本地 rootless Podman 5 或更高版本，支持 keep-id 的 uid 和 gid 映射。管理员预置子 UID/GID、容器网络和独立的用户主目录。持久化目录需支持 SELinux 私有重标记。不要使用共享目录或已有数据库目录。
 - 目标机预置 Python 3.11–3.13 和 ansible-core 2.18.20。无需在主机安装数据库和 Node。使用对应架构的可信镜像，在仓库根目录运行命令。下述构建需联网，已备妥归档的隔离主机可跳过构建，直接导入。
+- 准备机需有 Red Hat 仓库授权，遵循订阅和镜像使用条款。交互登录使用当前用户，无需把凭据交给 Playbook。两端如需离线传输，请预装 Skopeo 并使用本机 Podman 存储。
 - 有软件源的准备机可用以下命令准备控制端。隔离机使用预置的相同环境并激活虚拟环境。
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install ansible-core==2.18.20
+podman login registry.redhat.io
+ansible-playbook -i localhost, standalone.yml -e standalone_action=pull-db
 ansible-playbook -i localhost, standalone.yml -e standalone_action=build
 ```
 
-构建读取 [Containerfile](../Containerfile) 中的基础镜像及软件仓库，生成本地标签 `localhost/aevp-lite:ubi9-dev`。只在可信源码目录构建。不要将凭据放入源码或镜像。运行时使用单独的临时目录和只读根文件系统。
+构建读取 [Containerfile](../Containerfile) 中的基础镜像及软件仓库，生成本地标签 `localhost/aevp-lite:ubi10-dev`。只在可信源码目录构建。不要将凭据放入源码或镜像。运行时使用单独的临时目录和只读根文件系统。
 
 ## 镜像基线与认证准备
 
-[Containerfile](../Containerfile) 按多架构清单的 SHA-256 固定公开的 `registry.access.redhat.com/ubi9/ubi`。RPM 仅从 UBI 9 仓库安装。Node.js 22、Python 3.12 和 Git 使用 RPM。独立 UBI 阶段下载并校验 [PostgreSQL 16.16 源码](https://ftp.postgresql.org/pub/source/v16.16/)，编译到 `/opt/pgsql`。最终镜像不带 GCC。Python 依赖需要可用的 wheel 源。构建机需能访问这些软件源，首次构建需留出编译时间。
+[Containerfile](../Containerfile) 以 SHA-256 固定公开的 UBI 10 多架构镜像，使用 UBI RPM 安装 Node.js 22、Python 3.12、Git 与 PostgreSQL 16 客户端。仅 Portal 需要构建。服务端直接使用 `registry.redhat.io/rhel9/postgresql-16`，[锁文件](../standalone/postgresql.yml) 记录官方清单和平台摘要。pull-db 按 Podman 主机架构获取并标记指定镜像。授权不足、摘要不符或缺少本地镜像时停止，没有社区镜像自动回退。
 
-构建后自动检查，隔离机在导入后、部署前也请执行以下检查。仅对可信镜像运行。
+构建后自动检查 Portal，两份镜像就绪后运行完整检查。隔离机在导入后、部署前也请执行以下检查。仅对可信镜像运行。
 
 ```sh
 ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
 ```
 
-Ansible 比对源码阶段、镜像基础摘要标签、产品标签及默认用户，再以只读根目录、禁用网络、不挂载用户数据的容器检查 RHEL 9 系统标识、UID/GID 1001、运行工具与许可证样本。部署通过 keep-id 映射到主机普通用户。旧实例不会被新镜像替换，试用时另选实例名和端口。更新基线时核对 Red Hat 多架构清单摘要，同步修改 FROM 与基础摘要标签，复核 PostgreSQL 版本与上游校验值，重新构建并执行回归。固定摘要不会自动吸收安全更新。
+Ansible 检查 Portal 的 UBI 10 标识、标签、UID/GID 1001、工具和许可证样本，确认数据库服务端未内嵌。独立数据库检查平台摘要、产品标签和 postgres 版本。部署使用原镜像的 initdb 与 postgres 入口，按 UID 26 启动，禁用网络和 TCP，不走默认口令初始化脚本。只允许通过专用卷上的 Unix 套接字访问，Portal 只读挂载套接字卷，不挂载数据库目录。两个容器通过 keep-id 映射到同一宿主普通用户。套接字使用本地 trust，Portal 的实验角色具备库管理权限，仅供可信的单机实验。
 
-该检查不能证明镜像来源或替代 [Red Hat 认证检查](https://docs.redhat.com/en/documentation/red_hat_software_certification/2026/html-single/red_hat_openshift_software_certification_policy_guide/index)。`/licenses` 收录 PostgreSQL、Python 包随附许可证并链接 RPM 许可目录。发布前仍需确定 AEVP 自身许可并补入镜像，复核第三方许可清单、伙伴身份与唯一版本标签。常驻 Operator 镜像、Bundle、OpenShift 任意 UID 验证和正式 Preflight 尚未交付。
+更新时从 Red Hat 目录核对同一清单的各平台摘要，更新锁文件，重新 pull-db、verify，并在新实例回归。固定摘要不会自动更新。开发检查不能替代 [Red Hat 认证](https://docs.redhat.com/en/documentation/red_hat_software_certification/2026/html-single/red_hat_openshift_software_certification_policy_guide/index)。Portal 的 /licenses 收录 Python 依赖许可并链接 RPM 许可目录，发布前仍需明确项目许可、伙伴信息、唯一标签，交付 Operator、Bundle 并执行 Preflight。
 
 ## 隔离环境交付
 
-同一主机已构建时直接进入启动步骤。跨主机时在准备机运行以下命令，导出到 `artifacts/standalone.oci`。已有同名归档时先另行归档，Playbook 拒绝覆盖。
+同一主机已构建时直接进入启动步骤。跨主机时在有授权的同架构准备机执行下列命令。Portal 导出到 `artifacts/standalone.oci`。数据库由 Skopeo 从官方仓库按固定摘要复制到 `artifacts/postgresql-16.dir/`，保持上游清单不变。仅限获授权环境内传输，不要公开分发。已有同名归档时先另行归档，Playbook 拒绝覆盖。
 
 ```sh
 ansible-playbook -i localhost, standalone.yml -e standalone_action=export
 ```
 
-将相同提交的源码和该归档传给目标机。在目标仓库根目录按同一路径放置文件。通过可信独立渠道取得导出时的 SHA-256，输入到下列命令。禁止使用未经核验的归档，导入可能更新同名本地标签。SHA-256 校验无法替代来源签名。
+将相同提交的源码、Portal 归档及完整数据库镜像目录传给目标机。数据库清单由锁文件验证，Skopeo 按原始摘要导入。在目标仓库根目录按同一路径放置文件。通过可信独立渠道取得 Portal 归档导出时的 SHA-256，输入到下列命令。禁止使用未经核验的归档，导入可能更新同名本地标签。SHA-256 校验无法替代来源签名。
 
 ```sh
 read -r AEVP_SHA256
@@ -69,7 +72,7 @@ ansible-playbook -i localhost, standalone.yml -e standalone_action=stop
 ansible-playbook -i localhost, standalone.yml -e standalone_action=start
 ```
 
-停止前等待任务结束。重启会重建登录令牌，保留项目、数据库、配置仓库与备份。备份功能只覆盖 PostgreSQL 元数据。升级前先停止并备份整个实例目录，单独保护连接配置。P0 不自动替换容器、清库或迁移旧实例。遇到同名资源冲突时核对归属或使用新的实例名。若启动失败，检查容器退出状态、数据目录权限、私有标记和端口，手动诊断可参考 `podman logs --tail 30 aevp-lite`。不要公开原始日志。
+停止前等待任务结束。重启会重建登录令牌，保留项目、数据库、配置仓库与备份。备份功能只覆盖 PostgreSQL 元数据。升级前先用 stop 停止两个容器，将 `~/.local/share/aevp-lite/` 和 `~/.local/share/aevp-lite.pg16/` 成对备份，单独保护连接配置。禁止直接复用旧单容器的 `web/data`。会话自然到期后数据库可能仍在运行，使用 status 检查两者，stop 会停止剩余数据库。P0 不自动替换容器、清库或迁移旧实例。遇到同名资源冲突时核对归属或使用新的实例名。若启动失败，检查容器退出状态、数据目录权限、私有标记和端口，手动诊断可参考 `podman logs --tail 30 aevp-lite`。不要公开原始日志。
 
 ## 可选只读连接
 
@@ -98,10 +101,16 @@ rules:
 
 ## 回归
 
-先准备本地镜像，再运行以下命令。使用 aevp-check-ubi9、18769 和 .ansible/aevp-check-ubi9，测试后保留已停止的实验容器及数据。重建镜像后如有旧的同名实验实例，请使用独立干净的测试机或 Podman 用户环境。
+先准备本地镜像，再运行以下命令。使用 aevp-check-redhat、18769 和 .ansible/aevp-check-redhat 及相邻 .pg16 目录，测试后保留已停止的实验容器及数据。重建镜像后如有旧的同名实验实例，请使用独立干净的测试机或 Podman 用户环境。
 
 ```sh
 ansible-playbook -i localhost, verify-standalone.yml
 ```
 
-验证重复部署、未登录拒绝、只读注册、容器内 Ansible 执行、优雅停机与重启后的同一份任务记录。真实云端安装、可用性和 RHEL 支持状态仍未验收。
+验证重复部署、未登录拒绝、只读注册、容器内 Ansible 执行、租户备份和独立库恢复、优雅停机与重启后的同一份任务记录。真实云端安装、可用性和 RHEL 支持状态仍未验收。
+
+公开 CI 和未登录的开发机可在构建 Portal 后使用下列隔离测试。它只允许在 aevp-check-pg16 和 18769 上使用锁定的公开 PostgreSQL 16 替身，需访问 Docker Hub，不能据此认定 Red Hat 镜像已验收。两种测试不能同时占用该端口。
+
+```sh
+ansible-playbook -i localhost, verify-standalone.yml -e standalone_test_fixture=true
+```

@@ -3,7 +3,7 @@
   no_log: true
   vars:
     api: "http://127.0.0.1:18769/api/v1/"
-    sessions: "{{ lookup('file',playbook_dir ~ '/.ansible/aevp-check-ubi9/web/sessions.json') | from_json }}"
+    sessions: "{{ lookup('file',playbook_dir ~ '/.ansible/' ~ ('aevp-check-pg16' if standalone_test_fixture | default(false) | bool else 'aevp-check-redhat') ~ '/web/sessions.json') | from_json }}"
     auth:
       Authorization: "Bearer {{ sessions.north.engineer }}"
   block:
@@ -45,3 +45,44 @@
           - check_task.json.queue[0].phase == 'Succeeded'
           - check_task.json.queue[0].logs | length >= 3
           - check_task.json.verdict == 'NOT_TESTED'
+
+    - name: Exercise PostgreSQL client compatibility across the private socket
+      when: not read_only
+      block:
+        - name: Create one tenant archive
+          ansible.builtin.uri:
+            url: "{{ api }}backup"
+            headers: "{{ auth }}"
+            method: POST
+            body_format: json
+            body: {}
+            use_proxy: false
+            follow_redirects: none
+            timeout: 110
+          register: saved
+        - name: Request isolated restore
+          ansible.builtin.uri:
+            url: "{{ api }}request-restore"
+            headers: "{{ auth }}"
+            method: POST
+            body_format: json
+            body: {id: "{{ saved.json.backups[0].id }}"}
+            use_proxy: false
+            follow_redirects: none
+        - name: Have the reviewer restore and verify metadata
+          ansible.builtin.uri:
+            url: "{{ api }}verify-restore"
+            headers:
+              Authorization: "Bearer {{ sessions.north.reviewer }}"
+            method: POST
+            body_format: json
+            body: {id: "{{ saved.json.backups[0].id }}"}
+            use_proxy: false
+            follow_redirects: none
+            timeout: 110
+          register: restored
+        - name: Require a verified copy
+          ansible.builtin.assert:
+            that:
+              - restored.json.backups[0].id == saved.json.backups[0].id
+              - restored.json.backups[0].state == 'Verified'

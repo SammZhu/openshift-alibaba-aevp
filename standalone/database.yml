@@ -1,0 +1,128 @@
+---
+- name: Check for a server without adopting other containers
+  ansible.builtin.command:
+    argv: [podman, container, exists, "{{ db_name }}"]
+  register: pg_found
+  failed_when: pg_found.rc not in [0,1]
+  changed_when: false
+- name: Inspect the database container
+  ansible.builtin.command:
+    argv: [podman, container, inspect, "{{ db_name }}"]
+  register: pg_details
+  when: pg_found.rc == 0
+  changed_when: false
+- name: Track database lifecycle independently
+  ansible.builtin.set_fact:
+    db_exists: "{{ pg_found.rc == 0 }}"
+    db_running: "{{ pg_found.rc == 0 and (pg_details.stdout | from_json)[0].State.Running }}"
+- name: Reject incomplete pairs rather than opening a new empty database
+  ansible.builtin.assert:
+    that: exists.rc != 0 or db_exists
+- name: Refuse foreign servers, image drift and exposed databases
+  when: db_exists
+  vars:
+    pg: "{{ (pg_details.stdout | from_json)[0] }}"
+  ansible.builtin.assert:
+    that:
+      - pg.Config.Labels.get('io.aevp.managed') == 'postgresql-v1'
+      - pg.Config.Labels.get('io.aevp.instance') == instance
+      - pg.HostConfig.NetworkMode == 'none'
+      - pg.Mounts | selectattr('Source','equalto',db_dir) | selectattr('Destination','equalto','/var/lib/pgsql/data') | list | length == 1
+      - pg.Mounts | selectattr('Destination','equalto','/tmp/aevp-db') | selectattr('Name','equalto',db_socket) | list | length == 1
+      - action not in ['start','deploy'] or pg.Image == pg_image.Id
+- name: Check socket volume
+  ansible.builtin.command:
+    argv: [podman, volume, exists, "{{ db_socket }}"]
+  register: socket_found
+  changed_when: false
+  failed_when: socket_found.rc not in [0,1]
+- name: Check existing volume labels before mounting
+  when: socket_found.rc == 0
+  block:
+    - name: Inspect volume
+      ansible.builtin.command:
+        argv: [podman, volume, inspect, "{{ db_socket }}"]
+      register: volume
+      changed_when: false
+    - name: Reject unrelated volumes
+      vars:
+        vol: "{{ (volume.stdout | from_json)[0] }}"
+      ansible.builtin.assert:
+        that:
+          - vol.Labels.get('io.aevp.managed') == 'postgresql-v1'
+          - vol.Labels.get('io.aevp.instance') == instance
+          - vol.Driver == 'local' and not vol.Options
+- name: Verify persistent data ownership
+  when: action in ['deploy','start']
+  block:
+    - name: Check private database directory
+      ansible.builtin.stat:
+        path: "{{ db_dir }}"
+        follow: false
+      register: storage_db
+    - name: Refuse data loss or takeover
+      ansible.builtin.assert:
+        that:
+          - not db_exists or (storage_db.stat.exists and socket_found.rc == 0)
+          - >-
+            not storage_db.stat.exists or
+            (storage_db.stat.isdir and not storage_db.stat.islnk and storage_db.stat.mode == '0700' and
+            lookup('file',db_dir ~ '/.aevp-instance',errors='ignore') == instance)
+    - name: Check the PostgreSQL cluster version
+      ansible.builtin.stat:
+        path: "{{ db_dir }}/pgdata/PG_VERSION"
+      register: db_version
+    - name: Refuse unexpected versions and missing data
+      ansible.builtin.assert:
+        that:
+          - not db_exists or db_version.stat.exists
+          - not db_version.stat.exists or lookup('file', db_dir ~ '/pgdata/PG_VERSION') == '16'
+
+- name: Provision the private server
+  when: action == 'deploy' and not db_exists
+  block:
+    - name: Allocate database storage outside the Portal mount
+      ansible.builtin.file:
+        path: "{{ db_dir }}"
+        state: directory
+        mode: '0700'
+    - name: Mark database ownership
+      ansible.builtin.copy:
+        dest: "{{ db_dir }}/.aevp-instance"
+        content: "{{ instance }}"
+        mode: '0600'
+    - name: Initialize the locked image once with no network and no host authentication
+      ansible.builtin.command:
+        argv: [podman, run, --rm, --pull=never, --network=none, --read-only, --image-volume=ignore,
+               --cap-drop=all, --security-opt=no-new-privileges,
+               "--userns=keep-id:uid={{ db_uid }},gid={{ db_uid }}", "--user={{ db_uid }}:{{ db_uid }}",
+               --volume, "{{ db_dir }}:/var/lib/pgsql/data:Z", "--entrypoint={{ db_bin }}/initdb",
+               "{{ pg_image.Id }}", -D, /var/lib/pgsql/data/pgdata, -U, aevp, --auth-local=trust,
+               --auth-host=reject, --encoding=UTF8, --locale=C]
+      when: not db_version.stat.exists
+    - name: Allocate a socket volume for this pair only
+      ansible.builtin.command:
+        argv: [podman, volume, create, --label, "{{ db_owner }}", --label, "{{ db_instance }}", "{{ db_socket }}"]
+      when: socket_found.rc != 0
+    - name: Create the database with TCP disabled and no published port
+      ansible.builtin.command:
+        argv: [podman, create, --pull=never, --name, "{{ db_name }}", --label, "{{ db_owner }}",
+               --label, "{{ db_instance }}", --network=none, --image-volume=ignore, --read-only,
+               --cap-drop=all, --security-opt=no-new-privileges, --pids-limit=256,
+               "--userns=keep-id:uid={{ db_uid }},gid={{ db_uid }}", "--user={{ db_uid }}:{{ db_uid }}",
+               --volume, "{{ db_dir }}:/var/lib/pgsql/data:Z", --volume, "{{ db_socket }}:/tmp/aevp-db:U,z",
+               "--entrypoint={{ db_bin }}/postgres", "{{ pg_image.Id }}", -D, /var/lib/pgsql/data/pgdata,
+               -c, listen_addresses=, -k, /tmp/aevp-db, -c, unix_socket_permissions=0700]
+- name: Start PostgreSQL before Portal
+  ansible.builtin.command:
+    argv: [podman, start, "{{ db_name }}"]
+  when: action in ['deploy','start'] and not db_running
+- name: Wait for an actual PostgreSQL 16 query on the private socket
+  ansible.builtin.command:
+    argv: [podman, exec, "{{ db_name }}", "{{ db_bin }}/psql", -XAt, -h, /tmp/aevp-db, -U, aevp, -d, postgres, -c, SHOW server_version_num]
+  register: pg_ready
+  changed_when: false
+  until: pg_ready.rc == 0 and pg_ready.stdout is match('^16[0-9]{4}$')
+  retries: 15
+  delay: 2
+  when: action in ['deploy','start']

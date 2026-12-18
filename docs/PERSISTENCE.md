@@ -6,6 +6,8 @@
 
 [simulate.yml](../simulate.yml) 是无数据库的单会话回放。[metadata.yml](../metadata.yml) 使用本机 PostgreSQL，复用同一控制器、CRD 校验和双 Hub 合成快照。每次 Playbook 调用结束都会停止私有实例，数据留在本地。这两个命令行入口没有常驻 API、云资源操作或生产凭据。
 
+[Standalone 容器部署](STANDALONE.md)由 Ansible 独立维护 Red Hat PostgreSQL 16 服务端，Portal 只通过私有套接字执行迁移及租户备份恢复。容器数据和本机源码实验的数据库互不复用。
+
 ## 数据权威与幂等
 
 项目控制台在 runs.snapshot.route 中保存提供方、配置摘要、Git 版本、渲染摘要和副本数。仅 GitOps 交付写入 releases，Manual 结果以作业及回执为准。Local 发布先把已审核的输入写入 executions。工作线程在事务外运行固定校验，提交前再核对计划与版本，最终作业记录和任务完成状态在同一事务内提交。本地 Playbook 只做无副作用的检查，重试可以重复检查。下方分阶段重启流程用于独立的 metadata.yml 回归。

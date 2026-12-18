@@ -1,0 +1,9 @@
+---
+# https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142
+repository: registry.redhat.io/rhel9/postgresql-16
+index: sha256:3a347e55347ee31237675769c6dc2c4fd0a5b9c9272146055378eb5a7c37b75b
+platforms:
+  amd64: sha256:2d4ccc6439b65f799ea1360f84f6bf72f96ba432c85049a5c11d2e6fea5ca000
+  arm64: sha256:df5457a74f2e72bf81b1f9023a7588a240fd76e3958a7826890ae656af1486dc
+  ppc64le: sha256:29d77fcb0acd81ed33267f03ebdcdd7731743850e8f6f39db6456077d82bde90
+  s390x: sha256:e6e08711270797761047e964486aabc190cf0f58b69991cabbffc57a229d1bd1

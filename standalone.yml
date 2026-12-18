@@ -7,19 +7,35 @@
     action: "{{ standalone_action | default('deploy') }}"
     instance: "{{ standalone_name | default('aevp-lite') }}"
     port: "{{ standalone_port | default(8765) }}"
-    image: "{{ standalone_image | default('localhost/aevp-lite:ubi9-dev') }}"
+    image: "{{ standalone_image | default('localhost/aevp-lite:ubi10-dev') }}"
     home_dir: "{{ (playbook_dir ~ '/.ansible/' if instance.startswith('aevp-check-') else lookup('env','HOME') ~ '/.local/share/') ~ instance }}"
     bundle: "{{ playbook_dir }}/artifacts/standalone.oci"
-    owner: "io.aevp.managed=standalone-v1"
+    owner: "io.aevp.managed=standalone-v2"
+    db_name: "{{ instance }}-pg16"
+    db_dir: "{{ home_dir }}.pg16"
+    db_socket: "{{ instance }}-socket"
+    db_lock: "{{ lookup('file', playbook_dir ~ '/standalone/postgresql.yml') | from_yaml }}"
+    arch: "{{ (engine.stdout | from_json).host.arch }}"
+    pg_ref: "{{ db_lock.repository }}@{{ db_lock.platforms[arch] }}"
+    fixture: "{{ standalone_test_fixture | default(false) | bool }}"
+    db_uid: "{{ 999 if fixture else 26 }}"
+    db_bin: "{{ '/usr/lib/postgresql/16/bin' if fixture else '/usr/bin' }}"
+    db_source: "{{ 'docker.io/library/postgres@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a' if fixture else pg_ref }}"
+    db_bundle: "{{ playbook_dir }}/artifacts/postgresql-16.dir"
+    db_tag: "localhost/aevp-rhel9-postgresql-16:{{ arch }}-{{ db_lock.platforms[arch][7:19] }}"
+    db_owner: "io.aevp.managed=postgresql-v1"
+    db_instance: "io.aevp.instance={{ instance }}"
   tasks:
     - name: Validate action, instance and local image
       ansible.builtin.assert:
         that:
-          - action in ['build','verify','export','import','deploy','status','stop','start']
+          - action in ['build','pull-db','verify','verify-portal','export','export-portal','import','import-portal','deploy','status','stop','start']
           - instance is match('^aevp-[a-z0-9-]{1,32}$')
           - port | string is match('^[0-9]{4,5}$') and 1024 <= port|int <= 65535
           - image is match('^localhost/[a-z0-9-]+:[a-zA-Z0-9._-]+$')
           - home_dir.startswith('/')
+          - fixture or instance != 'aevp-check-pg16'
+          - not fixture or (instance == 'aevp-check-pg16' and port | int == 18769 and action in ['deploy','start','stop','status'])
     - name: Check the active Podman engine
       ansible.builtin.command:
         argv: [podman, info, --format, json]
@@ -34,9 +50,12 @@
       when: action == 'build'
     - name: Validate the UBI image before use or transfer
       ansible.builtin.include_tasks: integration/ubi.yml
-      when: action in ['build','verify','export','deploy']
+      when: action in ['build','verify','verify-portal','export','export-portal','deploy']
+    - name: Resolve or transfer the pinned database separately
+      ansible.builtin.include_tasks: standalone/image.yml
+      when: action in ['pull-db','verify','deploy','start']
     - name: Prepare an offline archive without overwriting another export
-      when: action == 'export'
+      when: action in ['export','export-portal']
       block:
         - name: Inspect previous bundle
           ansible.builtin.stat:
@@ -49,6 +68,9 @@
           ansible.builtin.file:
             path: "{{ playbook_dir }}/artifacts"
             state: directory
+        - name: Export the official database for authorized transfer
+          ansible.builtin.include_tasks: standalone/image.yml
+          when: action == 'export'
         - name: Save a single local OCI image
           ansible.builtin.command:
             argv: [podman, save, --format, oci-archive, --output, "{{ bundle }}", "{{ image }}"]
@@ -57,19 +79,22 @@
         path: "{{ bundle }}"
         checksum_algorithm: sha256
       register: packed
-      when: action in ['export','import']
+      when: action in ['export','import','export-portal','import-portal']
     - name: Show the digest for separate verification
       ansible.builtin.debug:
         msg: "standalone_sha256={{ packed.stat.checksum }}"
-      when: action == 'export'
+      when: action in ['export','export-portal']
     - name: Load an authenticated offline bundle
-      when: action == 'import'
+      when: action in ['import','import-portal']
       block:
         - name: Check the externally supplied digest before loading
           ansible.builtin.assert:
             that:
               - packed.stat.exists and packed.stat.isreg
               - packed.stat.checksum == standalone_sha256 | default('')
+        - name: Import the pinned database for authorized transfer
+          ansible.builtin.include_tasks: standalone/image.yml
+          when: action == 'import'
         - name: Load the verified image without contacting a registry
           ansible.builtin.command:
             argv: [podman, load, --input, "{{ bundle }}"]
@@ -77,7 +102,7 @@
           ansible.builtin.include_tasks: integration/ubi.yml
     - name: Finish image preparation
       ansible.builtin.meta: end_play
-      when: action in ['build','verify','export','import']
+      when: action in ['build','pull-db','verify','export','import','verify-portal','export-portal','import-portal']
     - name: Detect an existing instance
       ansible.builtin.command:
         argv: [podman, container, exists, "{{ instance }}"]
@@ -96,10 +121,11 @@
         container: "{{ (details.stdout | from_json)[0] }}"
       ansible.builtin.assert:
         that:
-          - container.Config.Labels.get('io.aevp.managed') == 'standalone-v1'
+          - container.Config.Labels.get('io.aevp.managed') == 'standalone-v2'
           - container.Config.Labels.get('io.aevp.instance') == instance
           - container.Config.Labels.get('io.aevp.port') == port | string
           - container.Mounts | selectattr('Source','equalto',home_dir) | selectattr('Destination','equalto','/opt/aevp/artifacts') | list | length == 1
+          - container.Mounts | selectattr('Destination','equalto','/tmp/aevp-db') | selectattr('Name','equalto',db_socket) | list | length == 1
           - action != 'deploy' or container.Image == (desired.stdout | from_json)[0].Id
     - name: Track running state
       ansible.builtin.set_fact:
@@ -108,6 +134,16 @@
       ansible.builtin.assert:
         that: exists.rc == 0
       when: action == 'start'
+    - name: Reject orphaned data from single-container installations
+      when: action in ['start','deploy']
+      block:
+        - name: Look for legacy database files
+          ansible.builtin.stat:
+            path: "{{ home_dir }}/web/data"
+          register: legacy
+        - name: Require storage free of an embedded cluster
+          ansible.builtin.assert:
+            that: not legacy.stat.exists
     - name: Create private storage
       when: action == 'deploy' and exists.rc == 1
       block:
@@ -132,6 +168,11 @@
             dest: "{{ home_dir }}/.aevp-instance"
             content: "{{ instance }}"
             mode: '0600'
+    - name: Protect and start the database before Portal startup
+      ansible.builtin.include_tasks: standalone/database.yml
+    - name: Provision the Portal
+      when: action == 'deploy' and exists.rc == 1
+      block:
         - name: Create private non-root container with only a loopback published port
           ansible.builtin.command:
             argv:
@@ -156,6 +197,8 @@
               - --pids-limit=256
               - --volume
               - "{{ home_dir }}:/opt/aevp/artifacts:Z"
+              - --volume
+              - "{{ db_socket }}:/tmp/aevp-db:ro,z"
               - --publish
               - "127.0.0.1:{{ port }}:{{ port }}"
               - "{{ (desired.stdout | from_json)[0].Id }}"
@@ -193,6 +236,10 @@
       ansible.builtin.assert:
         that: (stopped.stdout | from_json)[0].State.ExitCode == 0
       when: action == 'stop' and running
+    - name: Stop the managed database after Portal shutdown
+      ansible.builtin.command:
+        argv: [podman, stop, --time, '60', "{{ db_name }}"]
+      when: action == 'stop' and db_running
     - name: Report status without session keys
       ansible.builtin.debug:
-        msg: "{{ instance }} · {{ 'running' if action in ['deploy','start'] or (action == 'status' and running) else ('absent' if exists.rc == 1 else 'stopped') }} · http://127.0.0.1:{{ port }}/ · {{ home_dir }}/web/sessions.json"
+        msg: "{{ instance }} · {{ 'running' if action in ['deploy','start'] or (action == 'status' and running) else ('absent' if exists.rc == 1 else 'stopped') }} · http://127.0.0.1:{{ port }}/ · PostgreSQL {{ 'running' if action in ['deploy','start'] or (action == 'status' and db_running) else ('absent' if not db_exists else 'stopped') }} · {{ home_dir }}/web/sessions.json"

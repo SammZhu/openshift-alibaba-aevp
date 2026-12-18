@@ -11,6 +11,7 @@
     observation: healthy
     lab_name: demo
     lab: "{{ playbook_dir }}/artifacts/{{ lab_name }}"
+    sidecar: "{{ lookup('env', 'AEVP_CONTAINER') == '1' }}"
     pg_bin: "{{ lookup('env', 'AEVP_PG_BIN') }}"
     archive: "{{ lab }}/{{ request_key }}.dump"
     ledger: "{{ playbook_dir }}/persistence/ledger.py"
@@ -25,6 +26,7 @@
           - request_key is match('^[a-z][a-z0-9-]{0,30}$')
           - lab_name is match('^[a-z][a-z0-9-]{0,30}$')
           - pg_bin.startswith('/')
+          - not sidecar or (metadata_action == 'portal' and pg_bin == '/usr/bin' and lookup('env','PGHOST') == '/tmp/aevp-db')
           - db_name == 'aevp'
           - not lookup("env", "PGSERVICE") and not lookup("env", "PGHOSTADDR")
           - metadata_action != "test" or lab_name == "regression"
@@ -44,9 +46,10 @@
         path: /tmp
         prefix: aevp-
       register: socket_dir
+      when: not sidecar
     - name: Work only with the private instance
       environment:
-        PGHOST: "{{ socket_dir.path }}"
+        PGHOST: "{{ '/tmp/aevp-db' if sidecar else socket_dir.path }}"
         PGUSER: aevp
         PGPORT: "5432"
         PGDATABASE: postgres
@@ -58,11 +61,13 @@
                    --auth-host=reject, --encoding=UTF8, --locale=C]
             creates: "{{ lab }}/data/PG_VERSION"
           register: initialized
+          when: not sidecar
         - name: Start the database on the private Unix socket only
           ansible.builtin.command:
             argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab }}/data", -l, "{{ lab }}/postgres.log",
                    -o, "-c listen_addresses='' -k {{ socket_dir.path }} -p 5432", -w, start]
           register: started
+          when: not sidecar
         - name: Create the application database if missing
           ansible.builtin.command:
             argv: ["{{ pg_bin }}/psql", -XAt, -d, postgres, -c, "SELECT 1 FROM pg_database WHERE datname='aevp'"]
@@ -123,8 +128,9 @@
         - name: Stop only the PostgreSQL instance started by this invocation
           ansible.builtin.command:
             argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab }}/data", -m, fast, -w, stop]
-          when: started is defined and started is succeeded and started.changed
+          when: not sidecar and started is defined and started is succeeded and started.changed
         - name: Remove the temporary socket directory
           ansible.builtin.file:
             path: "{{ socket_dir.path }}"
             state: absent
+          when: not sidecar
