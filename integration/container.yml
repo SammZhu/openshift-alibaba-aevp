@@ -3,7 +3,7 @@
   no_log: true
   vars:
     api: "http://127.0.0.1:18769/api/v1/"
-    sessions: "{{ lookup('file',playbook_dir ~ '/.ansible/aevp-check-smoke/web/sessions.json') | from_json }}"
+    sessions: "{{ lookup('file',playbook_dir ~ '/.ansible/aevp-check-ubi9/web/sessions.json') | from_json }}"
     auth:
       Authorization: "Bearer {{ sessions.north.engineer }}"
   block:

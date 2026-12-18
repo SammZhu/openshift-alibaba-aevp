@@ -11,7 +11,7 @@ jobs:
   standalone:
     name: Rootless Podman build and restart
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,12 +32,15 @@ jobs:
         run: |
           ansible-playbook -i localhost, standalone.yml -e standalone_action=export
           if ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e standalone_sha256=invalid; then exit 1; fi
+          podman untag localhost/aevp-lite:ubi9-dev
           digest="$(sha256sum artifacts/standalone.oci | cut -d' ' -f1)"
           ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e standalone_sha256="$digest"
+      - name: Check the imported UBI runtime without networking
+        run: ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
       - run: ansible-playbook -i localhost, verify-standalone.yml
       - name: Show container startup diagnostics on failure
         if: failure()
-        run: podman logs --tail 30 aevp-check-smoke
+        run: podman logs --tail 30 aevp-check-ubi9
   apiserver:
     name: Kubernetes API admission and RBAC
     runs-on: ubuntu-24.04

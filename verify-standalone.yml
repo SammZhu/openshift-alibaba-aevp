@@ -3,13 +3,13 @@
   ansible.builtin.import_playbook: standalone.yml
   vars:
     standalone_action: deploy
-    standalone_name: aevp-check-smoke
+    standalone_name: aevp-check-ubi9
     standalone_port: 18769
 - name: Confirm repeat deployment is idempotent
   ansible.builtin.import_playbook: standalone.yml
   vars:
     standalone_action: deploy
-    standalone_name: aevp-check-smoke
+    standalone_name: aevp-check-ubi9
     standalone_port: 18769
 - name: Exercise the private Portal in the rootless container
   hosts: localhost
@@ -29,13 +29,13 @@
   ansible.builtin.import_playbook: standalone.yml
   vars:
     standalone_action: stop
-    standalone_name: aevp-check-smoke
+    standalone_name: aevp-check-ubi9
     standalone_port: 18769
 - name: Reopen the same PostgreSQL data directory
   ansible.builtin.import_playbook: standalone.yml
   vars:
     standalone_action: start
-    standalone_name: aevp-check-smoke
+    standalone_name: aevp-check-ubi9
     standalone_port: 18769
 - name: Confirm durable results without creating another task
   hosts: localhost
@@ -50,5 +50,5 @@
   ansible.builtin.import_playbook: standalone.yml
   vars:
     standalone_action: stop
-    standalone_name: aevp-check-smoke
+    standalone_name: aevp-check-ubi9
     standalone_port: 18769

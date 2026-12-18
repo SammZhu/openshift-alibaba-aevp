@@ -4,7 +4,7 @@
 
 ## 部署范围
 
-目标主机是独立 RHEL 9 管理机。P0 使用一个非 root 容器，包含 Portal、PostgreSQL 16、Git、Node.js 22、Python 虚拟环境和内置 Ansible Playbook。不依赖 OpenShift、ACM、GitOps 或 AAP。容器使用社区 PostgreSQL 和 Node Debian 基础镜像，不含 Red Hat 产品镜像或订阅。CI 使用 Linux Podman，尚未完成 RHEL 实机、SELinux enforcing、断电恢复和生产验收。
+目标主机是独立 RHEL 9 管理机。P0 使用一个非 root 容器，包含 Portal、PostgreSQL 16、Git、Node.js 22、Python 虚拟环境和内置 Ansible Playbook。不依赖 OpenShift、ACM、GitOps 或 AAP。构建及运行均使用 Red Hat UBI 9。CI 使用 Linux Podman，尚未完成 RHEL 实机、SELinux enforcing、断电恢复和生产验收。
 
 仅供可信单用户机器短期使用。每次服务会话最长一小时，结束后需手动 start。容器不配置开机自启、外部路由或 TLS 登录。临时令牌可访问本机演练数据，不要共享、转发端口或上传数据目录。
 
@@ -21,7 +21,21 @@ python -m pip install ansible-core==2.18.20
 ansible-playbook -i localhost, standalone.yml -e standalone_action=build
 ```
 
-构建读取 [Containerfile](../Containerfile) 中的基础镜像及软件仓库，生成本地标签 `localhost/aevp-lite:dev`。只在可信源码目录构建。不要将凭据放入源码或镜像。运行时使用单独的临时目录和只读根文件系统。
+构建读取 [Containerfile](../Containerfile) 中的基础镜像及软件仓库，生成本地标签 `localhost/aevp-lite:ubi9-dev`。只在可信源码目录构建。不要将凭据放入源码或镜像。运行时使用单独的临时目录和只读根文件系统。
+
+## 镜像基线与认证准备
+
+[Containerfile](../Containerfile) 按多架构清单的 SHA-256 固定公开的 `registry.access.redhat.com/ubi9/ubi`。RPM 仅从 UBI 9 仓库安装。Node.js 22、Python 3.12 和 Git 使用 RPM。独立 UBI 阶段下载并校验 [PostgreSQL 16.16 源码](https://ftp.postgresql.org/pub/source/v16.16/)，编译到 `/opt/pgsql`。最终镜像不带 GCC。Python 依赖需要可用的 wheel 源。构建机需能访问这些软件源，首次构建需留出编译时间。
+
+构建后自动检查，隔离机在导入后、部署前也请执行以下检查。仅对可信镜像运行。
+
+```sh
+ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
+```
+
+Ansible 比对源码阶段、镜像基础摘要标签、产品标签及默认用户，再以只读根目录、禁用网络、不挂载用户数据的容器检查 RHEL 9 系统标识、UID/GID 1001、运行工具与许可证样本。部署通过 keep-id 映射到主机普通用户。旧实例不会被新镜像替换，试用时另选实例名和端口。更新基线时核对 Red Hat 多架构清单摘要，同步修改 FROM 与基础摘要标签，复核 PostgreSQL 版本与上游校验值，重新构建并执行回归。固定摘要不会自动吸收安全更新。
+
+该检查不能证明镜像来源或替代 [Red Hat 认证检查](https://docs.redhat.com/en/documentation/red_hat_software_certification/2026/html-single/red_hat_openshift_software_certification_policy_guide/index)。`/licenses` 收录 PostgreSQL、Python 包随附许可证并链接 RPM 许可目录。发布前仍需确定 AEVP 自身许可并补入镜像，复核第三方许可清单、伙伴身份与唯一版本标签。常驻 Operator 镜像、Bundle、OpenShift 任意 UID 验证和正式 Preflight 尚未交付。
 
 ## 隔离环境交付
 
@@ -36,6 +50,7 @@ ansible-playbook -i localhost, standalone.yml -e standalone_action=export
 ```sh
 read -r AEVP_SHA256
 ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e "standalone_sha256=$AEVP_SHA256"
+ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
 ```
 
 ## 启动与维护
@@ -83,7 +98,7 @@ rules:
 
 ## 回归
 
-先准备本地镜像，再运行以下命令。使用 aevp-check-smoke、18769 和 .ansible/aevp-check-smoke，测试后保留已停止的实验容器及数据。重建镜像后如有旧的同名实验实例，请使用独立干净的测试机或 Podman 用户环境。
+先准备本地镜像，再运行以下命令。使用 aevp-check-ubi9、18769 和 .ansible/aevp-check-ubi9，测试后保留已停止的实验容器及数据。重建镜像后如有旧的同名实验实例，请使用独立干净的测试机或 Podman 用户环境。
 
 ```sh
 ansible-playbook -i localhost, verify-standalone.yml

@@ -6,10 +6,13 @@
 
 ## Standalone 独立部署
 
-RHEL 管理机可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。第一条需联网构建，隔离主机按指南导入已核验的 OCI 归档后只运行第二条。
+Standalone 的构建和运行阶段统一使用按摘要固定的 Red Hat UBI 9，默认运行用户为 `1001:1001`。该开发镜像用于[认证前准备](docs/STANDALONE.md#镜像基线与认证准备)，尚未获得 Operator 认证。
+
+RHEL 管理机可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。第一条需联网构建，隔离主机按指南导入已核验的 OCI 归档后从第二条开始。
 
 ```sh
 ansible-playbook -i localhost, standalone.yml -e standalone_action=build
+ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
 ansible-playbook -i localhost, standalone.yml
 ```
 

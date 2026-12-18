@@ -7,7 +7,7 @@
     action: "{{ standalone_action | default('deploy') }}"
     instance: "{{ standalone_name | default('aevp-lite') }}"
     port: "{{ standalone_port | default(8765) }}"
-    image: "{{ standalone_image | default('localhost/aevp-lite:dev') }}"
+    image: "{{ standalone_image | default('localhost/aevp-lite:ubi9-dev') }}"
     home_dir: "{{ (playbook_dir ~ '/.ansible/' if instance.startswith('aevp-check-') else lookup('env','HOME') ~ '/.local/share/') ~ instance }}"
     bundle: "{{ playbook_dir }}/artifacts/standalone.oci"
     owner: "io.aevp.managed=standalone-v1"
@@ -15,7 +15,7 @@
     - name: Validate action, instance and local image
       ansible.builtin.assert:
         that:
-          - action in ['build','export','import','deploy','status','stop','start']
+          - action in ['build','verify','export','import','deploy','status','stop','start']
           - instance is match('^aevp-[a-z0-9-]{1,32}$')
           - port | string is match('^[0-9]{4,5}$') and 1024 <= port|int <= 65535
           - image is match('^localhost/[a-z0-9-]+:[a-zA-Z0-9._-]+$')
@@ -32,6 +32,9 @@
       ansible.builtin.command:
         argv: [podman, build, --layers, -t, "{{ image }}", "{{ playbook_dir }}"]
       when: action == 'build'
+    - name: Validate the UBI image before use or transfer
+      ansible.builtin.include_tasks: integration/ubi.yml
+      when: action in ['build','verify','export','deploy']
     - name: Prepare an offline archive without overwriting another export
       when: action == 'export'
       block:
@@ -70,13 +73,11 @@
         - name: Load the verified image without contacting a registry
           ansible.builtin.command:
             argv: [podman, load, --input, "{{ bundle }}"]
-        - name: Require the configured local image
-          ansible.builtin.command:
-            argv: [podman, image, exists, "{{ image }}"]
-          changed_when: false
+        - name: Require the matching UBI image after loading
+          ansible.builtin.include_tasks: integration/ubi.yml
     - name: Finish image preparation
       ansible.builtin.meta: end_play
-      when: action in ['build','export','import']
+      when: action in ['build','verify','export','import']
     - name: Detect an existing instance
       ansible.builtin.command:
         argv: [podman, container, exists, "{{ instance }}"]
@@ -88,12 +89,6 @@
         argv: [podman, container, inspect, "{{ instance }}"]
       register: details
       when: exists.rc == 0
-      changed_when: false
-    - name: Resolve desired image locally without a pull
-      ansible.builtin.command:
-        argv: [podman, image, inspect, "{{ image }}"]
-      when: action == 'deploy'
-      register: desired
       changed_when: false
     - name: Refuse foreign resources and configuration drift
       when: exists.rc == 0
@@ -152,8 +147,8 @@
               - "io.aevp.instance={{ instance }}"
               - --label
               - "io.aevp.port={{ port }}"
-              - --userns=keep-id:uid=999,gid=999
-              - --user=999:999
+              - --userns=keep-id:uid=1001,gid=1001
+              - --user=1001:1001
               - --cap-drop=all
               - --security-opt=no-new-privileges
               - --read-only
@@ -163,7 +158,7 @@
               - "{{ home_dir }}:/opt/aevp/artifacts:Z"
               - --publish
               - "127.0.0.1:{{ port }}:{{ port }}"
-              - "{{ image }}"
+              - "{{ (desired.stdout | from_json)[0].Id }}"
               - -e
               - "portal_port={{ port }}"
     - name: Start without replacing the container or its data
