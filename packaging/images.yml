@@ -1,0 +1,65 @@
+---
+- name: Verify the rootless build engine
+  ansible.builtin.command:
+    argv: [podman, info, --format, json]
+  register: op_engine
+  changed_when: false
+- name: Refuse a rootful image build
+  ansible.builtin.assert:
+    that: (op_engine.stdout | from_json).host.security.rootless | bool
+- name: Build the UBI manager without Portal or PostgreSQL
+  ansible.builtin.command:
+    argv: [podman, build, --layers, -f, packaging/Containerfile, -t, "{{ manager }}", .]
+    chdir: "{{ playbook_dir }}"
+- name: Build the metadata-only bundle from the validated tree
+  ansible.builtin.command:
+    argv: [podman, build, --layers, -f, "{{ playbook_dir }}/packaging/bundle.Containerfile", -t, "{{ bundle_image }}", "{{ output }}/bundle"]
+- name: Inspect both local artifacts
+  ansible.builtin.command:
+    argv: [podman, image, inspect, "{{ manager }}", "{{ bundle_image }}"]
+  register: built
+  changed_when: false
+- name: Match UBI source, runtime and bundle metadata
+  vars:
+    runtime: "{{ (built.stdout | from_json)[0].Config }}"
+    metadata: "{{ (built.stdout | from_json)[1].Config }}"
+    annotations: "{{ (lookup('file', 'packaging/annotations.yaml') | from_yaml).annotations }}"
+    base: "{{ runtime.Labels['org.opencontainers.image.base.name'] }}"
+    digest: "{{ runtime.Labels['org.opencontainers.image.base.digest'] }}"
+  ansible.builtin.assert:
+    that:
+      - runtime.User == '1001:0'
+      - runtime.Entrypoint == ['/usr/bin/node','/opt/aevp/operator/manager.cjs']
+      - base == 'registry.access.redhat.com/ubi10/ubi'
+      - digest is match('^sha256:[a-f0-9]{64}$')
+      - lookup('file','packaging/Containerfile').splitlines()[0] == 'FROM ' ~ base ~ '@' ~ digest
+      - runtime.Labels.version == '0.1.0-dev'
+      - runtime.Labels.name == 'aevp/operator'
+      - runtime.Labels.vendor | length > 0 and runtime.Labels.maintainer | length > 0 and runtime.Labels.release | length > 0
+      - runtime.Labels.summary | length > 0 and runtime.Labels.description | length > 0
+      - metadata.Labels | combine(annotations) == metadata.Labels
+      - not metadata.Entrypoint | default([])
+- name: Exercise default entry point under an arbitrary UID without writes or network
+  ansible.builtin.command:
+    argv: [podman, run, --rm, --pull=never, --network=none, --user=45678:0,
+           --read-only, --cap-drop=all, --security-opt=no-new-privileges, "{{ manager }}", --self-test]
+  register: smoke
+  changed_when: false
+  failed_when: smoke.rc != 0 or 'uid=45678' not in smoke.stdout
+- name: Verify the runtime fails closed without a service account
+  ansible.builtin.command:
+    argv: [podman, run, --rm, --pull=never, --network=none, --read-only, --cap-drop=all,
+           --security-opt=no-new-privileges, "{{ manager }}"]
+  register: missing
+  failed_when: missing.rc != 1 or 'Service account unavailable' not in missing.stderr
+  changed_when: false
+- name: Record image IDs and outstanding certification work without submitting anything
+  ansible.builtin.copy:
+    dest: "{{ output }}/readiness.json"
+    mode: '0600'
+    content: >-
+      {{ {'managerId': (built.stdout | from_json)[0].Id, 'bundleId': (built.stdout | from_json)[1].Id,
+          'developerChecks': 'PASS', 'redHatCertification': 'NOT_TESTED',
+          'openShiftAdmission': 'NOT_TESTED', 'preflight': 'NOT_RUN',
+          'pending': ['project license', 'partner metadata', 'published image digests',
+                      'OpenShift installation and upgrade', 'certification pipeline']} | to_nice_json }}

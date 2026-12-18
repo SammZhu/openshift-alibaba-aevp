@@ -62,6 +62,20 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 [操作与排错](docs/OPERATIONS.md) · [设计和 ACM 数据契约](docs/DESIGN.md) · [开发路线与验收标准](docs/ROADMAP.md)
 
+## 独立 Operator 与 Bundle
+
+从仓库根目录使用 Python 3.11–3.13、Node.js 22 或 24、OpenSSL。首次下载校验工具和临时控制面需要网络，构建镜像另需 rootless Podman 与 UBI 软件源。完整命令适用于 Linux amd64 或 macOS arm64。
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-ci.txt
+ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e build_images=true
+ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e test_manager=true
+```
+
+[独立 UBI 控制器与 OLM Bundle](docs/OPERATOR-DELIVERY.md) 仅协调标记的 Assessment、InstallationPlan、ValidationRun、EvidenceReport。只写当前命名空间的 status。合成演练停在等待审批，支持取消和报告绑定，不执行云端作业。输出在 `artifacts/operator/`。没有 Podman 时省略 build_images 仍可验证 Bundle。正式镜像、OpenShift 现场验收与 Red Hat 认证尚未完成。
+
 ## Operator 离线演练
 
 [11 类 v1alpha1 CRD](config/crd) 中，5 类描述平台、集成、凭据引用、健康检查和初始化，6 类用于业务流程，包括 Assessment → InstallationPlan → ValidationRun → EvidenceReport，以及 ApplicationDelivery 和 ApplicationRelease。控制器按 ACM 目标与治理状态复核计划，用模拟审批和执行记录验证作业幂等、撤销及重启恢复。单文件页面不直接调用模拟器。本机项目控制台通过 API 调用模拟协调器。

@@ -1,0 +1,81 @@
+---
+- name: Prepare and validate a local AEVP Operator bundle
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    sdk: "{{ playbook_dir }}/.ansible/operator-sdk-1.42.3"
+    output: "{{ playbook_dir }}/artifacts/{{ 'operator-candidate' if operator_image is defined else 'operator' }}"
+    manager: "{{ operator_image | default('localhost/aevp-operator:0.1.0-dev') }}"
+    bundle_image: localhost/aevp-operator-bundle:0.1.0-dev
+  tasks:
+    - name: Create private tool cache
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/.ansible"
+        state: directory
+        mode: '0700'
+    - name: Verify validator installation
+      ansible.builtin.import_tasks: packaging/sdk.yml
+    - name: Prepare the local validator only
+      ansible.builtin.meta: end_play
+      when: prepare_only | default(false) | bool
+    - name: Check reconciliation and health endpoints with no cluster access
+      ansible.builtin.command:
+        argv: [node, --test, tests/manager.test.cjs]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Accept only local development or an explicitly digest-pinned candidate
+      ansible.builtin.assert:
+        that:
+          - operator_image is not defined or operator_image is match('^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$')
+          - operator_image is not defined or not (build_images | default(false) | bool)
+    - name: Create the bundle tree
+      ansible.builtin.file:
+        path: "{{ output }}/bundle/{{ item }}"
+        state: directory
+        mode: '0755'
+      loop: [metadata, manifests]
+    - name: Select only the resources reconciled by the manager
+      ansible.builtin.set_fact:
+        crds: "{{ crds | default([]) + [lookup('file', 'config/crd/' ~ item ~ '.yaml') | from_yaml] }}"
+      loop: [assessments, installationplans, validationruns, evidencereports]
+    - name: Copy exact canonical CRDs
+      ansible.builtin.copy:
+        src: "config/crd/{{ item.spec.names.plural }}.yaml"
+        dest: "{{ output }}/bundle/manifests/{{ item.metadata.name }}.crd.yaml"
+        mode: '0644'
+      loop: "{{ crds }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+    - name: Derive labelled OLM examples without hardcoding a target namespace
+      ansible.builtin.set_fact:
+        examples: "{{ examples | default([]) + [item | combine({'metadata': {'name': item.metadata.name, 'labels': {'aevp.sammzhu.github.io/managed': 'true'}}})] }}"
+      loop: "{{ lookup('file', 'config/samples/public-lab.yaml') | from_yaml_all | list }}"
+      loop_control:
+        label: "{{ item.kind }}"
+    - name: Render the CSV with a single consistent manager reference
+      ansible.builtin.template:
+        src: packaging/csv.yaml.j2
+        dest: "{{ output }}/bundle/manifests/aevp-operator.clusterserviceversion.yaml"
+        mode: '0644'
+    - name: Copy the OLM annotations
+      ansible.builtin.copy:
+        src: packaging/annotations.yaml
+        dest: "{{ output }}/bundle/metadata/annotations.yaml"
+        mode: '0644'
+    - name: Check permissions, context and image references before SDK validation
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/bundle.py, "{{ output }}/bundle", "{{ manager }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Validate the bundle with Operator SDK
+      ansible.builtin.command:
+        argv: ["{{ sdk }}", bundle, validate, "{{ output }}/bundle", --select-optional, suite=operatorframework, --optional-values=k8s-version=1.33]
+      changed_when: false
+      register: validation
+    - name: Surface SDK warnings
+      ansible.builtin.debug:
+        msg: "{{ validation.stdout_lines + validation.stderr_lines }}"
+    - name: Build and exercise local images only on request
+      ansible.builtin.include_tasks: packaging/images.yml
+      when: build_images | default(false) | bool

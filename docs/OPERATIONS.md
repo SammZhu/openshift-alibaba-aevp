@@ -41,7 +41,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 ### 运行形态切换
 
-部署配置和运行形态可独立选择。Standalone 是默认值，直接运行本机进程，用 PostgreSQL 保存状态，不启动 Kubernetes。Operator 复用同一服务并在本机启动临时 etcd 与 kube-apiserver，按请求协调平台 CR 和 status。临时实例不连接用户集群。Podman 使用 [UBI 10 Portal 与 Red Hat PostgreSQL 16 双容器部署及离线检查](STANDALONE.md#镜像基线与认证准备)。生产常驻控制器和自动迁移仍待交付。
+部署配置和运行形态可独立选择。Standalone 是默认值，直接运行本机进程，用 PostgreSQL 保存状态，不启动 Kubernetes。Operator 复用同一服务并在本机启动临时 etcd 与 kube-apiserver，按请求协调平台 CR 和 status。临时实例不连接用户集群。Podman 使用 [UBI 10 Portal 与 Red Hat PostgreSQL 16 双容器部署及离线检查](STANDALONE.md#镜像基线与认证准备)。另有[独立常驻控制器](OPERATOR-DELIVERY.md)，仅处理四类模拟资源。生产部署和自动迁移仍待交付。
 
 先按上节停止服务，确认原终端已结束。使用相同的 Python 环境和 AEVP_PG_BIN。按[临时 Kubernetes API Server](#临时-kubernetes-api-server)准备固定版本的 envtest 包、OpenSSL 3 和 tar。已缓存时不用联网。以下命令只选一种运行，切换前正常停止。
 
@@ -116,6 +116,17 @@ ansible-playbook -i localhost, verify-apiserver.yml
 | 修改目标后查看上一份报告 | 旧报告保留原 Hub、集群身份、模拟决策、参数与实际尝试次数。刷新前导出 |
 
 若安装范围在验证平台前结束，计划不含交付任务。演练中的「仅核对纳管」会移除 GitOps 任务，报告中该项应为未安排。演练确认不会创建审批记录或授予任何权限。遇到空白页请确认已解压、脚本允许执行、使用的是仓库页面文件而非 GitHub 源码预览。
+
+## 独立 Operator 与 Bundle
+
+使用 [独立交付指南](OPERATOR-DELIVERY.md) 准备依赖和 SDK。首次联网运行以下命令，第二条使用第一条生成的 CRD 和 CSV 权限。两条命令均在仓库根目录运行，沿用已激活的源码虚拟环境。
+
+```sh
+ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e build_images=true
+ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e test_manager=true
+```
+
+无 Podman 时去掉 build_images。断网复验需预置工具并省略 download_assets 与 build_images。核对 SDK 成功、API 权限拒绝、重启与报告 UID 检查。首次使用前阅读[权限与运行行为](OPERATOR-DELIVERY.md#权限与运行行为)，不要把 localhost 开发标签用于远端安装。
 
 ## Operator 离线演练
 

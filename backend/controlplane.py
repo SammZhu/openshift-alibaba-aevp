@@ -54,15 +54,17 @@ def wait(check, processes):
     raise TimeoutError("API server did not become ready") from last
 
 
-def install(admin, processes, namespaces):
+def install(admin, processes, namespaces, crd_dir=ROOT / 'config/crd'):
     wait(lambda: request(admin, "/readyz").strip() == b"ok", processes)
     for namespace in namespaces:
         request(admin, "/api/v1/namespaces", "POST", {"metadata": {"name": namespace}}, 201)
     base = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions"
     plurals = {}
-    for file in sorted((ROOT / "config/crd").glob("*.yaml")):
+    for file in sorted(crd_dir.glob("*.yaml")):
+        if file.name.endswith(".clusterserviceversion.yaml"):
+            continue
         obj = yaml.safe_load(file.read_text())
-        plurals[obj["spec"]["names"]["kind"]] = file.stem
+        plurals[obj["spec"]["names"]["kind"]] = obj["spec"]["names"]["plural"]
         request(admin, base, "POST", obj, 201)
         path = base + "/" + obj["metadata"]["name"]
         wait(lambda: any(c["type"] == "Established" and c["status"] == "True"

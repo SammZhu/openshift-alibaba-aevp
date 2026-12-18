@@ -1,0 +1,98 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: aevp-operator.v0.1.0-dev
+  annotations:
+    capabilities: Basic Install
+    categories: Developer Tools
+    containerImage: "{{ manager }}"
+    description: Simulate an assessment and review a cancellation report without cloud credentials.
+    repository: https://github.com/SammZhu/openshift-alibaba-aevp
+    support: SammZhu
+    alm-examples: |
+      {{ examples | to_nice_json | indent(6) }}
+spec:
+  displayName: AEVP Simulation Operator
+  description: |
+    Reconcile labelled simulation runs against synthetic fleet snapshots in this namespace.
+    Review the generated installation plan. No external job or approval is issued.
+    Set spec.cancel on a ValidationRun to exercise cancellation and evidence recording.
+  version: 0.1.0-dev
+  icon:
+    - mediatype: image/svg+xml
+      base64data: "{{ lookup('file', 'packaging/icon.svg') | b64encode }}"
+  maturity: alpha
+  minKubeVersion: 1.33.0
+  provider:
+    name: SammZhu
+  links:
+    - name: Project documentation
+      url: https://github.com/SammZhu/openshift-alibaba-aevp
+  installModes:
+    - type: OwnNamespace
+      supported: true
+    - type: SingleNamespace
+      supported: false
+    - type: MultiNamespace
+      supported: false
+    - type: AllNamespaces
+      supported: false
+  customresourcedefinitions:
+    owned:
+{% for obj in crds %}
+      - name: {{ obj.metadata.name }}
+        version: v1alpha1
+        kind: {{ obj.spec.names.kind }}
+        displayName: {{ obj.spec.names.kind }}
+        description: Simulation only. Set aevp.sammzhu.github.io/managed to true to opt in.
+{% endfor %}
+  relatedImages:
+    - name: manager
+      image: "{{ manager }}"
+  install:
+    strategy: deployment
+    spec:
+      permissions:
+        - serviceAccountName: aevp-operator
+          rules:
+            - apiGroups: [aevp.sammzhu.github.io]
+              resources: [assessments, installationplans, validationruns, evidencereports]
+              verbs: [list]
+            - apiGroups: [aevp.sammzhu.github.io]
+              resources: [assessments/status, installationplans/status, validationruns/status, evidencereports/status]
+              verbs: [update]
+      deployments:
+        - name: aevp-operator
+          spec:
+            replicas: 1
+            strategy:
+              type: Recreate
+            selector:
+              matchLabels: {app: aevp-operator}
+            template:
+              metadata:
+                labels: {app: aevp-operator}
+              spec:
+                serviceAccountName: aevp-operator
+                automountServiceAccountToken: true
+                terminationGracePeriodSeconds: 30
+                securityContext:
+                  runAsNonRoot: true
+                  seccompProfile: {type: RuntimeDefault}
+                containers:
+                  - name: manager
+                    image: "{{ manager }}"
+                    imagePullPolicy: IfNotPresent
+                    securityContext:
+                      readOnlyRootFilesystem: true
+                      allowPrivilegeEscalation: false
+                      capabilities: {drop: [ALL]}
+                    resources:
+                      requests: {cpu: 20m, memory: 64Mi}
+                      limits: {cpu: 500m, memory: 256Mi}
+                    livenessProbe:
+                      httpGet: {path: /livez, port: 8081}
+                      periodSeconds: 15
+                    readinessProbe:
+                      httpGet: {path: /readyz, port: 8081}
+                      periodSeconds: 5
