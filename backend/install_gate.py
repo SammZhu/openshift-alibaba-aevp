@@ -7,13 +7,14 @@ from psycopg.types.json import Jsonb
 from bootstrap import digest
 import cloud_read
 import capacity
+import confirmation
 import receipts
 import native
 import planning as p
 from repository import Conflict
 from secret_store import ProjectStore, SecretReader, SyntheticGateway
 
-ENGINEER = ["freeze-install", "run-install", "run-deployment"]
+ENGINEER = ["confirm-deployment", "freeze-install", "run-install", "run-deployment"]
 REVIEWER = ["set-budget", "approve-install", "reject-install"]
 PLAY = native.ROOT / "backend/installation-check.yml"
 
@@ -79,7 +80,7 @@ def handle(db, space, action, data, actor):
         db.execute("INSERT INTO spending_limits(version,monthly_fen,reviewer) VALUES (%s,%s,%s)",
                    (data["version"]+1, data["monthlyFen"], actor))
         return
-    p.fields(data, "digest")
+    p.fields(data, "digest preview" if action == "confirm-deployment" else "digest")
     key = data["digest"]
     p.require(type(key) is str and re.fullmatch("[0-9a-f]{64}", key))
     if action == "freeze-install":
@@ -87,12 +88,16 @@ def handle(db, space, action, data, actor):
         db.execute("""INSERT INTO frozen_plans(digest,assessment,manifest,author)
                       VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (digest([doc, actor]), key, Jsonb(doc), actor))
         return
-    if action in ("run-install", "run-deployment"):
+    if action in ("run-install", "run-deployment", "confirm-deployment"):
         from execution import enqueue
         doc, _ = recheck(db, space, key, "Approved")
-        check((action == "run-deployment") == ("deployment" in doc["result"]))
+        check((action != "run-install") == ("deployment" in doc["result"]))
         reviewer = db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (key,)).fetchone()[0]
         check(reviewer != actor)
+        if action == "confirm-deployment":
+            previous = db.execute("SELECT phase FROM executions WHERE request_key=%s", ("install-"+key,)).fetchone()
+            check(not previous or previous[0] in ("Failed","Cancelled"))
+            return confirmation.confirm(db, key, doc, actor, data["preview"])
         if action == "run-deployment":
             from install_guard import admit
             plan = doc["result"]["deployment"]
@@ -127,6 +132,8 @@ def prepare(db, space, payload, gateway=None):
 
 
 def reserve(db, ident, frozen, doc, actor):
+    if "deployment" in doc["result"]:
+        confirmation.consume(db, frozen, doc, actor)
     hold = capacity.admit(db, doc, p.latest(db)[2])
     db.execute("""INSERT INTO installation_attempts(execution,attempt,frozen,reservation,actor)
                   SELECT %s, COALESCE(max(attempt),0)+1,%s,%s,%s FROM installation_attempts
@@ -138,6 +145,10 @@ def check_hold(db, space, ident, frozen):
     row = db.execute("""SELECT reservation FROM installation_attempts
                         WHERE execution=%s AND frozen=%s AND released IS NULL""", (ident, frozen)).fetchone()
     check(row and row[0] == capacity.reservation(doc["request"], doc["result"]))
+    if "deployment" in doc["result"]:
+        check(db.execute("""SELECT 1 FROM installation_attempts a JOIN deployment_confirmations c
+                     USING(frozen,attempt,actor) WHERE a.execution=%s AND a.frozen=%s
+                     AND a.released IS NULL AND c.consumed IS NOT NULL""",(ident,frozen)).fetchone())
     summary, errors = capacity.totals(capacity.active(db))
     check(not errors and not capacity.issues(summary, p.latest(db)[2], doc["budget"]["monthlyFen"]))
     return doc
@@ -156,7 +167,7 @@ def before_retry(db, space, ident, actor):
             prepare_retry(db, ident)
 
 
-def decorate(db, space, view):
+def decorate(db, space, view, actor=None):
     cap = view["budget"] = budget(db)
     view["reviews"] = []
     view["receipts"] = receipts.history(db)
@@ -172,6 +183,7 @@ def decorate(db, space, view):
         active = (not view["external"] and submitted <= now < deadline and cap == doc["budget"] and head == doc["revision"]
                   and ("deployment" not in doc["result"] or doc["result"]["deployment"].get("gate") == view["wizard"]["gate"])
                   and any(r["digest"] == doc["assessment"] and r["current"] for r in view["history"]))
-        view["reviews"].append(dict(digest=key, manifest=doc, author=author, reviewer=reviewer, job=job,
+        preview = confirmation.current(db,key,doc,actor) if "deployment" in doc["result"] else None
+        view["reviews"].append(dict(preview=preview, digest=key, manifest=doc, author=author, reviewer=reviewer, job=job,
                                     submitted=submitted.isoformat(), decided=decided.isoformat() if decided else None,
                                     state=state or "Pending", current=active, expires=deadline.isoformat()))

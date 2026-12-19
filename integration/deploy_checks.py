@@ -85,6 +85,21 @@ def exercise(page, server, request, keys, wait_for, finished):
     page.locator("#logout").click()
     login("engineer")
 
+    def confirm(key):
+        reviews = request(role="engineer")["planning"]["reviews"]
+        value = next(r["preview"] for r in reviews if r["digest"] == key["digest"])
+        request("confirm-deployment","engineer",dict(key, preview=value["digest"]))
+
+    request("run-deployment","engineer",payload,409)
+    request("confirm-deployment","engineer",dict(payload,preview="0"*64),409)
+    request("confirm-deployment","reviewer",dict(payload,preview="0"*64),403)
+    send("confirm-deployment",f'[data-action=confirm-deployment][data-value="{frozen}"]')
+    with connect(space.database) as db:
+        db.execute("UPDATE deployment_confirmations SET confirmed=now()-interval '6 minutes' WHERE frozen=%s",(frozen,))
+    request("run-deployment","engineer",payload,409)
+    page.locator("[data-refresh]").click()
+    send("confirm-deployment",f'[data-action=confirm-deployment][data-value="{frozen}"]')
+
     # Lose the first HTTP response after the mock inbox has committed the workflow.
     call = workflow.Controller.call
     launches = []
@@ -117,6 +132,7 @@ def exercise(page, server, request, keys, wait_for, finished):
     assert body["verdict"] == "NOT_TESTED" and body["deployment"] == row["targets"]
     page.locator("#logout").click()
     assert body["gate"]["live"] is False and body["gate"] == planned["deployment"]["gate"]
+    assert body["confirmation"]["preview"] and all(t["worker"] for t in body["deployment"])
     assert body["play"] == planned["deployment"]["localPlay"]
     args = dict(artifact_type="deployment", bundle_file=str(artifact.resolve()),
                 trust_file=str((space.folder/"preflight.pem").resolve()), expected_frozen=frozen,
@@ -143,6 +159,7 @@ def exercise(page, server, request, keys, wait_for, finished):
         review = request("freeze-install","engineer",dict(digest=result["digest"]))["planning"]["reviews"][0]
         key = dict(digest=review["digest"])
         request("approve-install","reviewer",key)
+        confirm(key)
         return key
 
     key = submit(wizard)
@@ -160,6 +177,8 @@ def exercise(page, server, request, keys, wait_for, finished):
         failed = wait_for("north",finished)["planning"]["deployments"][0]
     assert sorted(t["state"] for t in failed["targets"]) == ["Failed","Succeeded"], failed["targets"]
     with patch.object(workflow, "run", side_effect=AssertionError("duplicate dispatch")) as duplicate:
+        request("retry","engineer",dict(id=failed["id"]),409)
+        confirm(key)
         request("retry","engineer",dict(id=failed["id"]))
         assert wait_for("north",finished)["planning"]["deployments"][0]["phase"] == "Succeeded"
         assert not duplicate.called
@@ -178,10 +197,23 @@ def exercise(page, server, request, keys, wait_for, finished):
         execution.recover(db)
     state = request()["planning"]
     assert state["reserved"]["active"] == 0 and state["deployments"][0]["phase"] == "Failed"
-    with patch.object(execution, "run_local", wraps=execution.run_local) as runner:
-        request("retry","engineer",dict(id=ident))
-        assert wait_for("north",finished)["planning"]["deployments"][0]["phase"] == "Succeeded"
+    confirm(key)
+    import copy
+    other = copy.copy(space)
+    other.folder = space.folder/"second-node"
+    other.folder.mkdir(mode=0o700,exist_ok=True)
+    second = execution.Worker(other,server.validators)
+    with space.worker.lock, patch.object(execution,"run_local",wraps=execution.run_local) as runner:
+        space.handle("retry",dict(id=ident),server.validators,digest(["lab","north","engineer"]))
+        with connect(space.database) as first:
+            first.execute("SELECT pg_advisory_lock(871401)")
+            assert not second.take_one()
+        assert second.take_one()
         assert runner.call_args.args[2] == 2
+    resumed = wait_for("north",finished)["planning"]["deployments"][0]
+    assert resumed["phase"] == "Succeeded" and resumed["targets"][0]["worker"] == second.node
+    assert space.worker.cancelled(ident)
+    print("PASS: second execution node resumes PostgreSQL checkpoint only after lock release")
 
     key = submit(dict(hubMode="shared", clusters=[dict(wizard["clusters"][0], executor="AAP", name="cancel-public")]))
     launched, release = threading.Event(), threading.Event()
@@ -199,6 +231,10 @@ def exercise(page, server, request, keys, wait_for, finished):
         row = request("run-deployment","engineer",key)["planning"]["deployments"][0]
         try:
             assert launched.wait(20)
+            assert not second.take_one()
+            with connect(space.database) as watcher:
+                execution.recover(watcher)
+                assert watcher.execute("SELECT phase FROM executions WHERE id=%s",(row["id"],)).fetchone()[0] == "Running"
             request("cancel","engineer",dict(id=row["id"]))
         finally:
             release.set()

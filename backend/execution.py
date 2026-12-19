@@ -150,6 +150,10 @@ def run_local(item, intent, count, stopped, update, work, gate, expected_play):
         (work/src.name).write_text(text)
     fields = dict(simulation=True, intent=intent, cluster=item, checkpoint=count,
                   runtime_digest=gate["environment"]["digest"])
+    if gate["environment"]["image"]:
+        import ee
+        env = gate["environment"]
+        return ee.run(env["image"],env["arch"],dict(fields,play=expected_play),stopped,update)
     return subprocess_play(work/PLAY.name, fields, stopped, 60, update, work, gate)
 
 
@@ -199,6 +203,8 @@ def subprocess_play(play, fields, stopped, timeout, update=None, work=None, gate
 
 
 def recover(db):
+    if not db.execute("SELECT pg_try_advisory_xact_lock(871401)").fetchone()[0]:
+        return
     for ident,phase in db.execute("SELECT id,phase FROM executions WHERE phase IN ('Running','Cancelling') FOR UPDATE"):
         log(db, ident, "Cancelled" if phase == "Cancelling" else "Failed", "Interrupted on restart")
 
@@ -210,8 +216,8 @@ class Worker(threading.Thread):
         self.shutdown = threading.Event()
         self.wake = threading.Event()
         self.lock = threading.Lock()
-        with connect(space.database) as db:
-            recover(db)
+        self.node = secrets.token_hex(8)
+        self.claim = None
 
     def run(self):
         while not self.shutdown.is_set():
@@ -219,21 +225,42 @@ class Worker(threading.Thread):
             self.wake.clear()
             while not self.shutdown.is_set():
                 try:
-                    with self.lock, connect(self.space.database) as db:
-                        row = db.execute("""SELECT id,kind,target,request_key,payload FROM executions
-                            WHERE phase='Queued' ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
-                        if not row:
-                            break
-                        log(db, row[0], "Running", "Checking identity and approved inputs")
-                    self.perform(*row)
+                    if not self.take_one():
+                        break
                 except Exception as error:
                     print("Queue unavailable:", type(error).__name__, flush=True)
                     break
 
+    def take_one(self):
+        # Keep a session lock through dispatch, across the short checkpoint transactions.
+        with connect(self.space.database) as owner:
+            owner.autocommit = True
+            with self.lock, owner.transaction():
+                if not owner.execute("SELECT pg_try_advisory_lock(871401)").fetchone()[0]:
+                    return False
+                recover(owner)
+                row = owner.execute("""SELECT id,kind,target,request_key,payload FROM executions
+                    WHERE phase='Queued' ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
+                if not row:
+                    return False
+                self.claim = secrets.token_hex(16)
+                owner.execute("UPDATE executions SET claim=%s WHERE id=%s",(self.claim,row[0]))
+                log(owner, row[0], "Running", "Claimed by "+self.node)
+            self.perform(*row)
+            return True
+
+    def owned(self, db, ident):
+        row = db.execute("""SELECT phase FROM executions WHERE id=%s AND claim=%s
+                         AND phase IN ('Running','Cancelling') FOR UPDATE""", (ident,self.claim)).fetchone()
+        if not row:
+            raise Conflict()
+        return row[0]
+
     def cancelled(self, ident):
         with connect(self.space.database) as db:
-            return self.shutdown.is_set() or db.execute(
-                "SELECT phase FROM executions WHERE id=%s", (ident,)).fetchone()[0] != "Running"
+            return self.shutdown.is_set() or not db.execute(
+                "SELECT 1 FROM executions WHERE id=%s AND claim=%s AND phase='Running'",
+                (ident,self.claim)).fetchone()
 
     def perform(self, ident, kind, target, key, payload):
         space = self.space
@@ -257,7 +284,7 @@ class Worker(threading.Thread):
                 args = dict(target=target, revision=payload["revision"], replicas=payload["replicas"])
             deploying = kind == "Installation" and "deployment" in doc["result"]
             with connect(space.database) as db:
-                if db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0] == "Running":
+                if self.owned(db, ident) == "Running":
                     log(db, ident, "Running", "Starting approved offline deployment" if deploying
                         else "Identity verified. Starting fixed Ansible check")
             if deploying:
@@ -265,7 +292,7 @@ class Worker(threading.Thread):
             else:
                 result = run_play(kind, args, lambda: self.cancelled(ident)) if not self.cancelled(ident) else "Cancelled"
             with self.lock, connect(space.database) as db:
-                phase = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0]
+                phase = self.owned(db, ident)
                 if self.shutdown.is_set() or phase == "Cancelling":
                     log(db, ident, "Cancelled", "Stopped before commit")
                 elif result != "Passed":
@@ -283,7 +310,7 @@ class Worker(threading.Thread):
                         else "Ansible checks passed. No cluster writes", space.signer)
         except Exception as error:
             with self.lock, connect(space.database) as db:
-                phase = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0]
+                phase = self.owned(db, ident)
                 log(db, ident, "Cancelled" if phase == "Cancelling" else "Failed",
                     "Identity or plan changed" if isinstance(error, Conflict) else "Local execution error")
 

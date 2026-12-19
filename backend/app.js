@@ -88,7 +88,7 @@ function queue(){
     (model.queue.map(t=>'<div class="entry"><div><b>'+esc(t.target)+' · '+(t.kind==='Review'?'只读检查':t.kind==='Installation'?(model.planning.deployments.some(d=>d.id===t.id)?'部署演练':'安装预检'):'发布校验')+
       '</b><small>'+new Date(t.created).toLocaleString()+' · '+esc(t.id)+'</small></div><div class="row">'+badge(labels[t.phase],t.phase==='Succeeded')+
       (['Queued','Running'].includes(t.phase)?button('cancel','取消任务',t.id):
-      ['Cancelled','Failed'].includes(t.phase)?button('retry','重试',t.id):'')+'</div>'+
+      ['Cancelled','Failed'].includes(t.phase)?(model.planning.deployments.some(d=>d.id===t.id)?'<button data-tab="deploy">查看部署确认</button>':button('retry','重试',t.id)):'')+'</div>'+
       '<details><summary>执行日志</summary><pre>'+esc(t.logs.join('\n'))+'</pre></details></div>').join('')||
     '<p>暂无记录。请先注册样例集群并加入检查队列。</p>')+'</section>'
 }
@@ -226,7 +226,7 @@ async function request(action='workspace',data,nextTab,probe=false){
     if(response.status===409&&action==='link-evidence')return notify('报告与回执不匹配、身份冲突或已经签名。')
     if(response.status===409&&action==='plan-deployment')return notify('请核对采集时间与所选目标的实验授权。')
     if(response.status===400&&action==='plan-deployment')return notify('请核对名称、区域、网络与组件组合。')
-    if(response.status===409&&['run-install','run-deployment','retry'].includes(action))return notify('请核对审批和项目预留，目标、网段、容量或预算可能已被占用。')
+    if(response.status===409&&['run-install','run-deployment','confirm-deployment','retry'].includes(action))return notify('请刷新并核对审批、最终确认有效期与项目预留。')
     if(response.status===409&&action?.endsWith('-install'))return notify('计划、身份或预算已变化，请重新采集、复算并送审。')
     if(response.status===409&&action==='assess-plan')return notify('请刷新库存，并核对该项目每个目标与用途的有效授权。')
     if(!response.ok)return notify(response.status===409?'状态已改变、配置相同或校验未通过，请刷新核对。':'请求被拒绝或服务不可用。')
@@ -262,6 +262,10 @@ $('console').onclick=e=>{
     const raw=$('cap').value
     if(!/^[0-9]{1,11}(\.[0-9]{1,2})?$/.test(raw)||Number(raw)<=0)return notify('请输入正数，最多两位小数。')
     return request(action,{monthlyFen:Math.round(Number(raw)*100),version:model.planning.budget.version})
+  }
+  if(action==='confirm-deployment'){
+    const r=model.planning.reviews.find(r=>r.digest===value)
+    return request(action,{digest:value,preview:r.preview.digest})
   }
   if(['freeze-install','approve-install','reject-install','run-install','run-deployment'].includes(action))
     return request(action,{digest:value},tab==='deploy'?'deploy':action==='run-install'?'queue':'planning')

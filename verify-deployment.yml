@@ -80,3 +80,8 @@
       register: comparisons
     - ansible.builtin.debug:
         var: comparisons.stdout
+    - name: Check signed image reports and read-only TLS discovery against isolated fixtures
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/probes.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
