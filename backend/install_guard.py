@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 import delivery
+import readiness
 from bootstrap import digest
 from repository import Conflict
 
@@ -35,8 +36,12 @@ def runtime():
         packages[name] = [dist.version, digest(record)]
     arch = ARCH["aliases"].get(platform.machine().lower())
     check(arch in ARCH["supported"] and packages["ansible-core"][0] == "2.18.20")
-    return dict(arch=arch, core=packages["ansible-core"][0], python=platform.python_version(),
-                launcher=digest(LAUNCHER.read_text()), digest=digest([packages, arch, sys.version, LAUNCHER.read_text()]))
+    image = os.environ.get("AEVP_EE_IMAGE")
+    if image is not None:
+        import ee
+        ee.inspect(image,arch)
+    return dict(image=image, arch=arch, core=packages["ansible-core"][0], python=platform.python_version(),
+                launcher=digest(LAUNCHER.read_text()), digest=digest([packages, arch, image, sys.version, LAUNCHER.read_text()]))
 
 
 def baseline():
@@ -50,8 +55,12 @@ def baseline():
         reasons.append("NoTrustedDelivery")
     if not env:
         reasons.append("InvalidEnvironment")
-    return dict(material=source, environment=env, live=False, reasons=reasons,
-                rehearsal=bool(env and source["status"] != "Rejected"))
+    reports = readiness.reports()
+    rejected = any(r["status"] == "Rejected" for r in reports.values())
+    if rejected:
+        reasons.append("InvalidReadinessReport")
+    return dict(reports=reports, material=source, environment=env, live=False, reasons=reasons,
+                rehearsal=bool(env and not rejected and source["status"] != "Rejected"))
 
 
 def admit(mode, gate):
@@ -73,7 +82,7 @@ def validate_route(item, gate, pins):
     domain = "apsara" if item["region"] == "apsara-lab" else "public"
     expected = binding(domain, pins, gate["environment"])
     provider = route["executor"]
-    check(provider in ("Local","AAP"))
+    check(provider in ("Local","AAP") and readiness.covers(gate,domain,provider))
     wanted = dict(executor=provider, domain=domain, inventory=expected["inventory"],
                   template=expected["template"] if provider == "AAP" else None)
     if provider == "AAP":

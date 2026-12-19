@@ -35,6 +35,8 @@ jobs:
             sudo apt-get install -y podman
           fi
           podman --version
+      - name: Build the isolated UBI execution environment and rehearse both clouds
+        run: ansible-playbook -i localhost, execution-environment.yml -e ee_action=build
       - run: ansible-playbook -i localhost, standalone.yml -e standalone_action=build -e expected_arch=${{ matrix.arch }}
       - name: Exercise OCI transfer and reject a mismatched digest
         run: |

@@ -87,6 +87,12 @@ def close(db, ident, phase, signer=None):
         from deployment import results
         body["deployment"] = results(db, ident)
         body["mode"] = "Simulation"
+        confirmed = db.execute("""SELECT preview,confirmed FROM deployment_confirmations
+                    WHERE frozen=%s AND attempt=%s AND actor=%s AND consumed IS NOT NULL""",
+                    (frozen,attempt,actor)).fetchone()
+        if confirmed:
+            body["confirmation"] = dict(preview=confirmed[0], time=confirmed[1].isoformat())
+        require(phase != "Succeeded" or confirmed)
         if "gate" in doc["result"]["deployment"]:
             body["gate"] = doc["result"]["deployment"]["gate"]
         body["workflowDigest"] = digest(doc["result"]["deployment"])

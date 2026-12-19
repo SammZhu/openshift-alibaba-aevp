@@ -73,7 +73,7 @@ class Workspace:
             (self.folder / "archive-error.log").write_text(completed.stdout + completed.stderr)
             raise Conflict()
 
-    def snapshot(self, role):
+    def snapshot(self, role, actor=None):
         with connect(self.database) as db:
             # Queue state, receipts and holds must describe the same committed instant.
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -84,7 +84,7 @@ class Workspace:
             }
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
-            install_gate.decorate(db, self, assessment)
+            install_gate.decorate(db, self, assessment, actor)
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -276,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
         if not principal or time.monotonic() >= server.expires:
             return self.reply(401, {"error": "session"})
         account, role = principal[:2]
+        actor = principal[2] if len(principal) > 2 else bootstrap.digest(["lab", account, role])
         workspace = server.spaces[account]
         if self.command == "POST":
             action = self.path.removeprefix("/api/v1/")
@@ -290,12 +291,11 @@ class Handler(BaseHTTPRequestHandler):
                     with connect(workspace.database) as db:
                         if db.execute("SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone():
                             raise Conflict()
-                actor = principal[2] if len(principal) > 2 else bootstrap.digest(["lab", account, role])
                 workspace.handle(action, data, server.validators, actor)
             workspace.worker.wake.set()
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
-        result = workspace.snapshot(role)
+        result = workspace.snapshot(role, actor)
         if server.oidc or server.sso:
             result["identity"] = {"provider":"SSO" if server.sso else "OIDC", "subjectHash":principal[2]}
         self.reply(200, result)

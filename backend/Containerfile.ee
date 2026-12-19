@@ -1,0 +1,12 @@
+FROM registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
+LABEL name="aevp/installation-ee" vendor="SammZhu" version="0.0.0-dev" release="1" \
+      summary="AEVP offline deployment checks" description="Fixed local Ansible rehearsal only" maintainer="SammZhu"
+RUN dnf -y --disablerepo='*' --enablerepo='ubi-10-*-baseos-rpms' --enablerepo='ubi-10-*-appstream-rpms' --setopt=install_weak_deps=False install python3 python3-pip findutils shadow-utils \
+    && dnf clean all && python3.12 -m venv /opt/ee && /opt/ee/bin/pip install --only-binary=:all: --no-cache-dir ansible-core==2.18.20 \
+    && groupadd -g 1001 aevp && useradd -u 1001 -g 1001 -M -d /tmp -s /sbin/nologin aevp \
+    && mkdir -p /licenses && ln -s /usr/share/licenses /licenses/rpm \
+    && cd /opt/ee/lib/python3.12/site-packages && find . -type f \( -ipath '*.dist-info/licenses/*' -o -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cp --parents -t /licenses {} +
+WORKDIR /opt/check
+COPY backend/deploy-local.yml backend/deploy-stage.yml backend/ee_entry.py ./
+USER 1001:1001
+ENTRYPOINT ["/opt/ee/bin/python","-I","-B","/opt/check/ee_entry.py"]

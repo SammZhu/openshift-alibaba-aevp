@@ -1,0 +1,32 @@
+---
+- name: Build and smoke-test the dedicated UBI installation rehearsal image
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Require explicit local Podman build or immutable image verification
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ee_action | default('verify') in ['build','verify']
+          - ee_action | default('verify') == 'build' or ee_image is match('^sha256:[0-9a-f]{64}$')
+    - name: Build the separate execution environment
+      ansible.builtin.command:
+        argv: [podman, build, --layers, -t, localhost/aevp-install-ee:dev, -f, backend/Containerfile.ee, .]
+        chdir: "{{ playbook_dir }}"
+      when: ee_action | default('verify') == 'build'
+    - name: Resolve the immutable local image ID
+      ansible.builtin.command:
+        argv: [podman, image, inspect, "{{ 'localhost/aevp-install-ee:dev' if ee_action | default('verify') == 'build' else ee_image[7:] }}"]
+      changed_when: false
+      register: ee_info
+    - name: Test both deployment domains and reject attempts to enable writes
+      vars:
+        local_id: "{{ (ee_info.stdout | from_json)[0].Id | regex_replace('^sha256:', '') }}"
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/ee.py, "sha256:{{ local_id }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: ee_test
+    - ansible.builtin.debug:
+        msg: "{{ ee_test.stdout }}"

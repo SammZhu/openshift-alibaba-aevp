@@ -28,6 +28,7 @@
 | POST freeze-install | engineer | digest 为评估摘要。验证费用、库存和授权后生成独立冻结摘要 |
 | POST approve-install / reject-install | reviewer | digest 为冻结摘要。复核人不能是提交人，每条只允许一次决定 |
 | POST plan-deployment | engineer | inventory 为已采集库存摘要，wizard 含 hubMode 与 clusters，按 GET workspace 的 planning.wizard.defaults 填写。后端独立生成六阶段、组件字段与固定路由。成功后按评估摘要 freeze-install，再由 reviewer 复核 |
+| POST confirm-deployment | engineer | 仅提交 digest 和 preview，分别为已批准冻结摘要和 planning.reviews 条目中的 preview.digest。服务端重算并绑定操作身份与尝试序号，五分钟内有效。仅适用于部署演练，启动和每次 retry 均须单独确认 |
 | POST run-deployment | engineer | 仅接受 digest，必须对应已批准的部署冻结计划。复用 Installation 原子预留与幂等键，禁止与 run-install 互换。planning.deployments 返回最近 20 批，活动优先。cancel 和 retry 只接收执行 id |
 | POST run-install | engineer | digest 为已批准的冻结摘要。复核人不可派单。相同摘要只创建一个 Installation 作业。入队和预留同一事务提交，超出项目并发额度返回 409 |
 | POST link-evidence | reviewer | frozen 为冻结摘要，report 为脱敏 v3 对象。复核人须与提交及执行身份分离。相同复核幂等，禁止覆盖。见[独立验签](OPERATIONS.md#关联回执与独立验签) |

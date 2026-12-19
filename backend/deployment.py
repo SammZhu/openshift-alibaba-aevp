@@ -18,9 +18,9 @@ def enqueue(db, ident, frozen, doc):
 def results(db, ident):
     return [dict(name=name, provider=provider, state=state, completed=n, intent=intent, workflow=remote,
                  jobs=[remote*10+i for i in range(n)] if remote else [],
-                 started=start.isoformat() if start else None, updated=end.isoformat())
-            for name,provider,state,n,intent,remote,start,end in db.execute("""
-                SELECT name,provider,state,completed,intent,remote,started,updated
+                 started=start.isoformat() if start else None, updated=end.isoformat(), worker=node)
+            for name,provider,state,n,intent,remote,start,end,node in db.execute("""
+                SELECT name,provider,state,completed,intent,remote,started,updated,worker
                 FROM deployment_targets WHERE execution=%s ORDER BY name""", (ident,))]
 
 
@@ -71,18 +71,19 @@ def perform(worker, ident, frozen, doc):
             return "Cancelled"
         name = item["name"]
         with worker.lock, connect(space.database) as db:
+            worker.owned(db, ident)
             install_gate.check_hold(db, space, ident, frozen)
             row = next(r for r in results(db, ident) if r["name"] == name)
             if row["provider"] != item["route"]["executor"]:
                 raise Conflict()
             if row["state"] == "Succeeded":
                 continue
-            db.execute("""UPDATE deployment_targets SET state='Running',started=clock_timestamp(),
-                          updated=clock_timestamp() WHERE execution=%s AND name=%s""", (ident,name))
+            db.execute("""UPDATE deployment_targets SET state='Running',worker=%s,started=clock_timestamp(),
+                          updated=clock_timestamp() WHERE execution=%s AND name=%s""", (worker.node,ident,name))
 
         def update(remote, count, state):
             with worker.lock, connect(space.database) as db:
-                if not stopped():
+                if worker.owned(db, ident) == "Running":
                     install_gate.check_hold(db, space, ident, frozen)
                 changed = db.execute("""UPDATE deployment_targets SET completed=%s,state=%s,
                         remote=coalesce(remote,%s),updated=clock_timestamp()
@@ -93,6 +94,8 @@ def perform(worker, ident, frozen, doc):
 
         def recheck():
             with worker.lock, connect(space.database) as db:
+                if worker.owned(db, ident) != "Running":
+                    raise Conflict()
                 install_gate.check_hold(db, space, ident, frozen)
 
         def stopped():
@@ -113,6 +116,7 @@ def perform(worker, ident, frozen, doc):
         if stopped():
             return "Cancelled"
         with worker.lock, connect(space.database) as db:
+            worker.owned(db, ident)
             install_gate.check_hold(db, space, ident, frozen)
             if outcome == "Passed":
                 updated = db.execute("""UPDATE deployment_targets SET state='Succeeded',updated=clock_timestamp()
