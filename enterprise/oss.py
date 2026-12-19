@@ -20,7 +20,9 @@ def grant_provider(source, target, role, session, grant):
 
 
 class SDKBucket:
-    def __init__(self, client, name, target):
+    def __init__(self, client, name, target, prefix="audit", readonly=False):
+        require(prefix in ("audit", "engineering"))
+        self.prefix, self.readonly = prefix, readonly
         self.client, self.name, self.target = client, name, target
 
     def guard(self):
@@ -41,9 +43,10 @@ class SDKBucket:
 
     def key(self, key):
         require(re.fullmatch(r"[a-f0-9]{64}\.json",key))
-        return "audit/"+key
+        return self.prefix+"/"+key
 
     def put_object(self,key,body,headers):
+        require(not self.readonly)
         require(headers == {"x-oss-forbid-overwrite":"true"})
         try:
             self.client.put_object(oss.PutObjectRequest(bucket=self.name,key=self.key(key),

@@ -129,6 +129,9 @@
         chdir: "{{ playbook_dir }}"
       changed_when: false
 
+- name: Verify engineering signatures via a separate KMS and read-only archive identity
+  ansible.builtin.import_playbook: verify-kms.yml
+
 - name: Retain the signed copy through the documented archive entry point
   ansible.builtin.import_playbook: archive.yml
   vars:

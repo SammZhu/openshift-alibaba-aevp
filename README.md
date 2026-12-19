@@ -84,9 +84,11 @@ ansible-playbook -i localhost, portal-oidc.yml
 3. 在「分组管理」撤销 hub-private 的 commerce 绑定，观察目标被移除。恢复绑定后重新选择候选。
 4. 在「安装向导」逐个选择目标，在「设置安装范围」中把凭据引用设为「示例 · 隔离实验身份」。调整 Worker、存储和回归选项。只读身份仅允许不含计费操作的验证路径。
 5. 点击「核对全部计划」，对比两域的 Worker 峰值、ECS、vCPU、内存、磁盘、负载均衡与快照配额。先切换到未知配额查看阻止原因，再恢复标准配额。如需复算，先点击「导出复算输入」。按域确认演练，从「验收报告」导出脱敏 JSON。
-6. 需要保存计划时，使用复算输入文件或[双云样例](fixtures/plan.json)。回到同一项目的「安装评估」，由 reviewer 为两个目标签发 lab 授权，engineer 生成当前样例库存，选择计划文件并点击「复算并保存」。按[操作指南](docs/OPERATIONS.md#安装评估与凭据授权)核对费用、过期提示和历史版本。
+6. 需要保存计划时，使用复算输入文件或[双云样例](fixtures/plan.json)。回到同一项目的「安装评估」，由 reviewer 为两个目标签发 lab 授权并设置单计划月度预算。engineer 点击「双云只读采集与询价」，选择计划文件并点击「复算并保存」。按[操作指南](docs/OPERATIONS.md#安装评估与凭据授权)核对费用、过期提示和历史版本。
 
-[安装参数与预评估](docs/OPERATIONS.md#安装参数与双云预评估)使用合成库存和配额。后端重新生成六阶段任务清单、校验授权并计算需求和样例费用，保存到租户 PostgreSQL。Secret Store 支持模拟授权与外部只读元数据，计划不会进入执行队列。导出的 `aevp-evidence/v2` 用 E0、E1、E2 标识无结果、过程记录与模拟完成。按[签名与归档指南](docs/OPERATIONS.md#工程证据签名与归档)使用 `evidence.yml` 在浏览器外签名、轮换和复核 v1/v2，使用 [evidence-vault.yml](evidence-vault.yml) 演练外部归档和恢复。现场结论保持 `NOT_TESTED`，签名不授予现场验收资格。
+7. 选择「冻结并送审」，换同租户 reviewer 核对冻结清单并批准，最后由 engineer 加入安装预检队列。查看[预算与审批演练](docs/OPERATIONS.md#冻结审批与安装预检)和[独立证据复核](docs/ENTERPRISE.md#工程证据独立复核)。
+
+[安装参数与预评估](docs/OPERATIONS.md#安装参数与双云预评估)使用合成库存和配额。后端重新生成六阶段任务清单、校验授权并计算需求和样例费用，保存到租户 PostgreSQL。Secret Store 在安装预检时动态获取一次性模拟凭据。外部只读元数据只用于估算。已批准的冻结计划只可触发固定的本地 Ansible 检查。导出的 `aevp-evidence/v2` 用 E0、E1、E2 标识无结果、过程记录与模拟完成。按[签名与归档指南](docs/OPERATIONS.md#工程证据签名与归档)使用 `evidence.yml` 在浏览器外签名、轮换和复核 v1/v2，使用 [evidence-vault.yml](evidence-vault.yml) 演练外部归档和恢复。[verify-kms.yml](verify-kms.yml) 使用临时 KMS 替身及 OSS SDK 回环服务验证签名、防覆盖与只读恢复。现场结论保持 `NOT_TESTED`，签名不授予现场验收资格。
 
 [操作与排错](docs/OPERATIONS.md) · [设计和 ACM 数据契约](docs/DESIGN.md) · [开发路线与验收标准](docs/ROADMAP.md)
 

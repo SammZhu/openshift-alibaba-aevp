@@ -1,4 +1,4 @@
-"""Offline Secret Store Adapter. Authorize versioned references only, never resolve secret values."""
+"""Versioned authorization metadata and one-use identity checks against an offline secret gateway."""
 from datetime import datetime, timedelta
 import json
 import os
@@ -78,3 +78,48 @@ class ProjectStore:
             raise Conflict()
         self.db.execute("INSERT INTO credential_versions VALUES (%s,%s,%s,%s)",
                         (slot, version + 1, self.now + timedelta(hours=8), revoke))
+
+
+class SecretReader:
+    """GetSecretValue adapter for versioned generic text secrets. Never return a value to the caller."""
+    def __init__(self, gateway, account):
+        self.gateway, self.account = gateway, account
+
+    def probe(self, binding):
+        slot, version = binding["slot"], binding["version"]
+        name = f"aevp/{self.account}/{slot}"
+        if (binding["state"] != "Active" or binding["reference"] not in
+                (f"fixture://{self.account}/{slot}/v{version}", f"projected://{self.account}/{slot}/v{version}")):
+            raise Conflict()
+        try:
+            reply = self.gateway.get_secret_value(SecretName=name, VersionStage="ACSCurrent")
+            if (reply["SecretName"] != name or reply["SecretType"] != "Generic"
+                    or reply["SecretDataType"] != "text" or reply["VersionId"] != f"{version:032d}"
+                    or reply["VersionStages"] != ["ACSCurrent"] or not isinstance(reply["SecretData"], str)
+                    or not 1 <= len(reply["SecretData"]) <= 4096
+                    or not self.gateway.check_identity(name, reply["SecretData"])):
+                raise Conflict()
+        except Exception:
+            raise Conflict() from None
+
+
+class SyntheticGateway:
+    """Offline one-use credentials with a separate identity probe. No live KMS connection."""
+    def __init__(self, account, bindings):
+        self.account = account
+        self.versions = {f"aevp/{account}/" + b["slot"]: b["version"] for b in bindings}
+        self.issued = {}
+
+    def get_secret_value(self, SecretName, VersionStage):
+        import secrets
+        if (VersionStage != "ACSCurrent" or not SecretName.startswith(f"aevp/{self.account}/")
+                or SecretName not in self.versions):
+            raise Conflict()
+        value = secrets.token_urlsafe(32)
+        self.issued[SecretName] = value
+        return dict(SecretName=SecretName, VersionId=f"{self.versions[SecretName]:032d}",
+                    VersionStages=["ACSCurrent"], SecretType="Generic", SecretDataType="text", SecretData=value)
+
+    def check_identity(self, name, value):
+        import secrets
+        return secrets.compare_digest(self.issued.pop(name), value)

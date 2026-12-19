@@ -8,7 +8,10 @@ import subprocess
 import sys
 import tempfile
 
-from vault import LocalBucket, require, retention
+if __package__:
+    from .vault import LocalBucket, require, retention
+else:
+    from vault import LocalBucket, require, retention
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from evidence import validate, unique
 

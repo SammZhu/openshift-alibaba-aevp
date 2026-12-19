@@ -23,7 +23,8 @@ async function logout(){
   if(sso){
     try {
       const response=await fetch('/api/logout',{method:'POST'})
-      if(response.status===409&&action==='assess-plan')return notify('请刷新库存，并核对该项目每个目标与用途的有效授权。')
+      if(response.status===409&&action?.endsWith('-install'))return notify('计划、身份或预算已变化，请重新采集、复算并送审。')
+    if(response.status===409&&action==='assess-plan')return notify('请刷新库存，并核对该项目每个目标与用途的有效授权。')
     if(!response.ok)return notify('退出失败，请重试。')
     }catch{return notify('退出失败，请检查连接并重试。')}
   }
@@ -84,7 +85,7 @@ function queue(){
   return '<section class="panel"><div class="space"><h2>本地 Ansible 任务</h2>'+
     badge('活动 '+model.queue.filter(t=>['Running','Queued','Cancelling'].includes(t.phase)).length,true)+'</div>'+
     '<p>每个租户串行执行。显示活动任务和近期记录，点「刷新数据」查看最新状态。</p>'+
-    (model.queue.map(t=>'<div class="entry"><div><b>'+esc(t.target)+' · '+(t.kind==='Review'?'只读检查':'发布校验')+
+    (model.queue.map(t=>'<div class="entry"><div><b>'+esc(t.target)+' · '+(t.kind==='Review'?'只读检查':t.kind==='Installation'?'安装预检':'发布校验')+
       '</b><small>'+new Date(t.created).toLocaleString()+' · '+esc(t.id)+'</small></div><div class="row">'+badge(labels[t.phase],t.phase==='Succeeded')+
       (['Queued','Running'].includes(t.phase)?button('cancel','取消任务',t.id):
       ['Cancelled','Failed'].includes(t.phase)?button('retry','重试',t.id):'')+'</div>'+
@@ -111,22 +112,42 @@ function backups(){
     b.state==='Requested'?button('verify-restore','批准并验证',b.id,true)+button('reject-restore','驳回',b.id):'')+'</div></div>').join('')||
     '<div class="feedback">本项目还没有备份。</div>')+'</section>'
 }
+function reviewInstallations(){
+  const {reviews,budget}=model.planning
+  return '<section class="panel"><div class="space"><h2>单计划月度预算</h2>'+badge(budget.version?'¥'+(budget.monthlyFen/100).toFixed(2)+' · v'+budget.version:'待设置',!!budget.version)+'</div>'+
+    (model.permissions.includes('set-budget')?'<div class="row"><label>新上限（元）<input id="cap" type="number" min="0.01" step="0.01"></label>'+button('set-budget','保存预算')+'</div>':'')+
+    '<p>仅受控采集的离线库存可送审。更改预算会使旧审批失效。按单计划比较，不累计项目支出。</p></section>'+
+    '<section class="panel"><h2>冻结与审批 · 最近 20 条</h2><p>审批窗口一小时。执行前动态核验模拟身份，只运行本地 Ansible 预检。</p>'+
+    (reviews.map(r=>{
+      const m=r.manifest
+      const actions=!r.current||r.job?'':r.state==='Pending'?button('approve-install','批准',r.digest,true)+button('reject-install','驳回',r.digest):
+        r.state==='Approved'?button('run-install','加入安装预检队列',r.digest,true):''
+      return '<div class="history"><div class="space"><b>'+r.digest.slice(0,12)+' · ¥'+(m.result.monthlyFen/100).toFixed(2)+'</b>'+
+        badge(r.state+' · '+(r.current?'有效期内':'需重新评估'),r.state==='Approved'&&r.current)+'</div>'+
+        '<p>'+Object.keys(m.identities).map(esc).join(' / ')+' · Git '+m.revision.slice(0,10)+' · 预算 v'+m.budget.version+' · '+esc(r.job||'未入队')+'</p>'+
+        '<small>提交人 '+r.author.slice(0,10)+' · 复核人 '+(r.reviewer?.slice(0,10)||'—')+' · 截止 '+r.expires+'</small>'+
+        '<details><summary>核对冻结清单与任务</summary><pre>'+esc(JSON.stringify(m,null,2))+'</pre></details><div class="row">'+actions+'</div></div>'
+    }).join('')||'<small>尚无冻结版本</small>')+'</section>'
+}
 function planning(){
   const {inventory:i,references,history}=model.planning
   const upload=(id,label,action)=>model.permissions.includes(action)?
     '<div class="row"><input type="file" id="'+id+'" accept=".json" aria-label="'+label+'">'+button(action,label,'',true)+'</div>':''
-  return '<section class="panel"><div class="space"><h2>资源库存</h2>'+button('sample-inventory','生成当前样例库存')+'</div>'+
-    (i?'<p>'+badge(i.fresh?'有效':'已失效',i.fresh)+' '+i.digest.slice(0,12)+' · '+i.pools.join(' / ')+'</p><small>采集 '+i.capturedAt+' · 截止 '+i.expires+'</small>':'<p>请导入最近 24 小时的库存。</p>')+
+  return '<section class="panel"><div class="space"><h2>资源库存</h2>'+button('collect-inventory','双云只读采集与询价','',true)+button('sample-inventory','生成当前样例库存')+'</div>'+
+    (i?'<p>'+badge(i.fresh?'有效':'已失效',i.fresh)+' '+(i.collected?'受控离线采集':'仅估算')+' · '+i.digest.slice(0,12)+' · '+i.pools.join(' / ')+'</p><small>采集 '+i.capturedAt+' · 截止 '+i.expires+'</small>':'<p>请导入最近 24 小时的库存。</p>')+
+    (i?'<details><summary>查看每小时单价（人民币分）</summary><p>ECS / vCPU / 内存 GiB / 磁盘 GiB / 负载均衡 / 快照</p>'+
+      Object.entries(i.rates).map(([name,rates])=>'<p>'+esc(name)+'　'+esc(rates.join(' / '))+'</p>').join('')+'</details>':'')+
     upload('inventory','导入库存','import-inventory')+'</section>'+
-    '<section class="panel"><h2>凭据授权 · Secret Store</h2><p>'+(model.planning.external?'外部元数据只读，授权由管理员维护。':'复核员按目标及用途签发 8 小时样例授权。')+'轮换或撤销会使相关评估失效。</p>'+
+    '<section class="panel"><h2>凭据授权 · Secret Store</h2><p>'+(model.planning.external?'外部元数据只读，仅支持估算，不可送审。':'复核员按目标及用途签发 8 小时样例授权。')+'轮换或撤销会使相关评估失效。</p>'+
     references.map(r=>'<div class="history"><div class="space"><b>'+esc(r.slot)+' · v'+r.version+'</b>'+badge(r.state,r.state==='Active')+'</div>'+
       '<div class="row"><small>'+(r.state==='Active'?'截止 '+r.expires:'')+'</small>'+(model.planning.external?'':button('issue-reference',r.version?'轮换授权':'签发授权',r.slot))+
       (!model.planning.external&&r.state==='Active'?button('revoke-reference','撤销',r.slot):'')+'</div></div>').join('')+'</section>'+
-    '<section class="panel"><h2>复算与历史 · 最近 20 条</h2><p>从单文件向导导出复算输入。仅提交样例 JSON，禁止上传密钥。费用按峰值 × 720 小时估算，仅供演练。</p>'+
+    reviewInstallations()+'<section class="panel"><h2>复算与历史 · 最近 20 条</h2><p>从单文件向导导出复算输入。仅提交样例 JSON，禁止上传密钥。费用按峰值 × 720 小时估算，仅供演练。</p>'+
     (!i?.fresh?'<p>需要有效库存。</p>':upload('plan','复算并保存','assess-plan'))+
     history.map(h=>'<div class="history"><div class="space"><b>'+h.digest.slice(0,12)+' · ¥'+(h.monthlyFen/100).toFixed(2)+'</b>'+
       badge(!h.current?'需重新复算':h.blocked?'容量或网络阻塞':'离线可容纳',h.current&&!h.blocked)+'</div>'+
       '<small>'+h.recorded+' · 库存 '+h.inventory.slice(0,12)+' · NOT_TESTED</small>'+
+      (!model.planning.external&&h.current&&!h.blocked&&i?.collected?(model.planning.budget.monthlyFen>=h.monthlyFen?button('freeze-install','冻结并送审',h.digest):'<p class="issue">超预算或尚未设置上限</p>'):'')+
       h.targets.map(t=>'<p><b>'+esc(t.pool)+'</b> · '+esc(t.binding.slot)+' v'+t.binding.version+' · '+t.tasks.length+' 项任务 · Worker '+t.target+' → 峰值 '+t.peak+' · ¥'+(t.hourlyFen/100).toFixed(2)+'/小时</p>'+
         '<small>'+t.demand.map((n,j)=>n+' '+['ECS','vCPU','GiB 内存','GiB 磁盘','负载均衡','快照'][j]).join(' / ')+'</small>'+
         '<details><summary>复核任务顺序</summary><ol>'+t.tasks.map(task=>'<li>'+esc(['设置安装范围','准备镜像','创建集群','配置云组件','接入 Worker','验证平台'][task.stage])+' · '+esc(task.kind)+'</li>').join('')+'</ol></details>'+
@@ -187,7 +208,14 @@ $('console').onclick=e=>{
     const ref=model.planning.references.find(r=>r.slot===value)
     return request(action,{slot:value,version:ref.version})
   }
-  if(action==='sample-inventory')return request(action,{})
+  if(['sample-inventory','collect-inventory'].includes(action))return request(action,{})
+  if(action==='set-budget'){
+    const raw=$('cap').value
+    if(!/^[0-9]{1,11}(\.[0-9]{1,2})?$/.test(raw)||Number(raw)<=0)return notify('请输入正数，最多两位小数。')
+    return request(action,{monthlyFen:Math.round(Number(raw)*100),version:model.planning.budget.version})
+  }
+  if(['freeze-install','approve-install','reject-install','run-install'].includes(action))
+    return request(action,{digest:value},action==='run-install'?'queue':'planning')
   if(action==='lite'){
     return request('discover',{profile:'Lite'},'platform')
   }

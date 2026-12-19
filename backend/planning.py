@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from psycopg.types.json import Jsonb
+import cloud_read
 from bootstrap import digest
 from repository import Conflict
 from secret_store import ProjectStore, SecretStore
@@ -17,7 +18,7 @@ OPTIONS = json.loads((ROOT / "src/plan-options.json").read_bytes())
 TARGETS = json.loads((ROOT / "fixtures/direct.json").read_bytes())
 POOLS = {cloud["id"] + "/" + region for cloud in POLICY["clouds"] for region in cloud["regions"]}
 MODEL = digest([POLICY, SOURCE, OPTIONS, "capacity-cost/v1"])
-ENGINEER = ["import-inventory", "sample-inventory", "assess-plan"]
+ENGINEER = ["import-inventory", "sample-inventory", "collect-inventory", "assess-plan"]
 REVIEWER = ["issue-reference", "revoke-reference"]
 UNITS = ["ECS", "vCPU", "内存", "磁盘", "负载均衡", "快照"]
 
@@ -181,7 +182,7 @@ def calculate(plan, inventory, store: SecretStore):
 
 
 def latest(db):
-    return db.execute("SELECT digest,captured_at,document FROM inventories ORDER BY captured_at DESC LIMIT 1").fetchone()
+    return db.execute("SELECT digest,captured_at,document,collected FROM inventories ORDER BY captured_at DESC LIMIT 1").fetchone()
 
 
 def handle(db, account, action, data):
@@ -195,7 +196,11 @@ def handle(db, account, action, data):
         return store.change(data["slot"], data["version"], action == "revoke-reference")
     db.execute("LOCK TABLE inventories IN SHARE ROW EXCLUSIVE MODE")
     current = latest(db)
-    if action in ("sample-inventory", "import-inventory"):
+    if action in ("sample-inventory", "import-inventory", "collect-inventory"):
+        collected = action == "collect-inventory"
+        if collected:
+            fields(data, "")
+            data = cloud_read.collect(cloud_read.Catalog(account), account, now)
         if action == "sample-inventory":
             fields(data, "")
             data = json.loads((ROOT / "fixtures/inventory.json").read_bytes())
@@ -206,7 +211,7 @@ def handle(db, account, action, data):
             return
         if current and captured <= current[1]:
             raise Conflict()
-        db.execute("INSERT INTO inventories VALUES (%s,%s,%s)", (key, captured, Jsonb(data)))
+        db.execute("INSERT INTO inventories VALUES (%s,%s,%s,%s)", (key, captured, Jsonb(data), collected))
         return
     fields(data, "inventory plan")
     if not current or data["inventory"] != current[0]:
@@ -226,7 +231,8 @@ def snapshot(db, account):
     inventory = None
     if current:
         expires = current[1] + timedelta(days=1)
-        inventory = dict(digest=current[0], capturedAt=current[1].isoformat(), expires=expires.isoformat(),
+        inventory = dict(digest=current[0], collected=current[3], capturedAt=current[1].isoformat(), expires=expires.isoformat(),
+                         rates={name:pool["fenPerHour"] for name,pool in current[2]["pools"].items()},
                          pools=list(current[2]["pools"]), fresh=current[1] <= now < expires)
     refs = {s: store.describe(s) for s in sorted(store.slots)}
     history = []

@@ -12,6 +12,7 @@ import time
 from psycopg.types.json import Jsonb
 from ledger import connect, prepare, advance
 import native
+import install_gate
 import registration
 from repository import Conflict
 
@@ -86,12 +87,24 @@ def terminate(child):
         child.wait()
 
 
-PLAYS = {"Review": native.ROOT/"backend/review.yml", "Release": native.PLAY}
+PLAYS = {"Installation": install_gate.PLAY, "Review": native.ROOT/"backend/review.yml", "Release": native.PLAY}
 
 
 def allowed_fields(kind, fields):
     if type(fields) is not dict:
         return False
+    if kind == "Installation":
+        if set(fields) != {"frozen","revision","monthly_fen","limit_fen","targets","sequences"}:
+            return False
+        names, stages = fields["targets"], fields["sequences"]
+        return (type(names) is list and 1 <= len(names) <= 2 and all(type(n) is str and n in native.Direct.inventory() for n in names)
+                and len(set(names)) == len(names) and type(stages) is list and len(stages) == len(names)
+                and all(type(seq) is list and 1 <= len(seq) <= 64 and all(type(j) is int and 0 <= j <= 5 for j in seq)
+                        and sorted(seq) == seq for seq in stages)
+                and type(fields["frozen"]) is str and bool(re.fullmatch("[0-9a-f]{64}", fields["frozen"]))
+                and type(fields["revision"]) is str and bool(re.fullmatch("[0-9a-f]{40}", fields["revision"]))
+                and type(fields["monthly_fen"]) is type(fields["limit_fen"]) is int
+                and 0 < fields["monthly_fen"] <= fields["limit_fen"] <= 10**12)
     if kind == "Release" and set(fields) == {"target", "revision", "replicas"}:
         return (fields["target"] in ("public-lab", "apsara-lab")
                 and type(fields["revision"]) is str and bool(re.fullmatch("[0-9a-f]{40}", fields["revision"]))
@@ -175,7 +188,12 @@ class Worker(threading.Thread):
     def perform(self, ident, kind, target, key, payload):
         space = self.space
         try:
-            if kind == "Review":
+            if kind == "Installation":
+                with self.lock, connect(space.database) as db:
+                    if key != "install-"+payload["frozen"]:
+                        raise Conflict()
+                    args = install_gate.prepare(db, space, payload)
+            elif kind == "Review":
                 info = registration.probe(space.account, target)
                 if any(info[k] != payload[k] for k in ("uid","source")):
                     raise Conflict()
@@ -197,7 +215,9 @@ class Worker(threading.Thread):
                 elif result != "Passed":
                     log(db, ident, "Failed", result)
                 else:
-                    if kind == "Release":
+                    if kind == "Installation":
+                        install_gate.recheck(db, space, payload["frozen"], "Approved")
+                    elif kind == "Release":
                         if space.route(db, target, payload["revision"], self.validators) != payload:
                             raise Conflict()
                         record_release(db, self.validators, target, key.removeprefix("release-"+target+"-"), payload)
