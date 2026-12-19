@@ -1,0 +1,52 @@
+---
+- name: Verify the pinned Red Hat Preflight CLI without registry or cluster access
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    host_id: "{{ lookup('pipe','uname -s') | lower }}-{{ 'arm64' if lookup('pipe','uname -m') in ['arm64','aarch64'] else 'amd64' }}"
+    binary: "{{ playbook_dir }}/.ansible/preflight-1.23.0"
+    digests:
+      linux-amd64: f90880b27b586529acab8b950b65bd2793557e4a679672cfc2376b9aeaeee138
+      linux-arm64: f6af4e62e46e34e121128a6d98705e7cf7575dd10083eb828dc6ad518754e0b3
+      darwin-arm64: c91ef2a8f9fa346b42b626145646abbb7f8a5aa8f8b39e49c083bd630c875c7d
+      darwin-amd64: 4a0c23121b60d89e78b2c1d667a78d4b348f8a83a91cde09441139f85b6e1329
+  tasks:
+    - name: Ensure private tooling directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/.ansible"
+        state: directory
+        mode: '0700'
+    - name: Fetch only on request and verify the upstream digest
+      ansible.builtin.get_url:
+        url: "https://github.com/redhat-openshift-ecosystem/openshift-preflight/releases/download/1.23.0/preflight-{{ host_id }}"
+        dest: "{{ binary }}"
+        checksum: "sha256:{{ digests[host_id] }}"
+        mode: '0700'
+        timeout: 120
+      when: download_assets | default(false) | bool
+    - name: Check the binary before every invocation
+      ansible.builtin.stat:
+        path: "{{ binary }}"
+        checksum_algorithm: sha256
+      register: cli
+    - name: Block unverified tooling
+      ansible.builtin.assert:
+        that:
+          - binary == playbook_dir ~ '/.ansible/preflight-1.23.0'
+          - cli.stat.isreg | default(false) and cli.stat.checksum == digests[host_id]
+        fail_msg: Prepare Preflight with download_assets=true on a supported host.
+    - name: Exercise only the container and operator help commands
+      ansible.builtin.command:
+        argv: [env, -i, "HOME={{ playbook_dir }}/.ansible", "{{ binary }}", check, "{{ item }}", --help]
+        chdir: "{{ playbook_dir }}/.ansible"
+      changed_when: false
+      register: cli_help
+      loop: [container, operator]
+    - name: Require platform-specific container checks
+      ansible.builtin.assert:
+        that: "'--platform' in cli_help.results[0].stdout"
+    - name: Record tooling availability separately from certification
+      ansible.builtin.set_fact:
+        preflight_cli: "{{ binary }}"
+        preflight_tool: "{{ {'host':host_id,'sha256':cli.stat.checksum,'version':'1.23.0','status':'HELP_ONLY'} }}"

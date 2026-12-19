@@ -7,7 +7,7 @@
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-ci.txt
+python -m pip install -r requirements-enterprise.txt
 export AEVP_PG_BIN="$(pg_config --bindir)"
 ansible-playbook -i localhost, verify-operator.yml -e download_assets=true
 ansible-playbook -i localhost, verify-enterprise.yml -e download_assets=true
@@ -32,7 +32,30 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 [Portal 后端](../backend/sso.py)按 [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) 和 [OAuth 安全最佳实践](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)演练授权码、PKCE S256、一次性 state、浏览器绑定、nonce、固定回调和 ID 令牌与访问令牌的主体一致性。授权请求 60 秒内完成。浏览器用 HttpOnly Cookie 保存临时绑定和会话标识，访问令牌留在服务进程内。写入和退出要求同源 Origin。会话最长 5 分钟，退出即在服务端失效。
 
-每次访问工作区时从固定模拟服务重读 JWKS 并查询本地撤权状态。verify-enterprise.yml 使用 Chrome 自动验证旧密钥撤下、撤权、重复回调、错误 nonce 和错误 PKCE。若回调失败，请从首页重新开始。此模式不接受 bearer 令牌，不支持容器部署或外部 IdP。模拟服务自动确认身份，限可信单机使用。生产仍需 HTTPS、安全 Cookie、真实身份验证、企业撤权接口、多副本会话和密钥缓存策略。
+每次访问工作区时从固定模拟服务重读 JWKS 并查询本地撤权状态。verify-enterprise.yml 使用 Chrome 自动验证旧密钥撤下、撤权、重复回调、错误 nonce 和错误 PKCE。若回调失败，请从首页重新开始。此模式不接受 bearer 令牌，不支持容器部署或外部 IdP。模拟服务自动确认身份，限可信单机使用。以下 HTTPS 模式另行验证共享会话。生产仍需客户 IdP、受信证书、密钥托管、真实撤权接口和多副本联调。
+
+## HTTPS 与共享会话
+
+推荐先运行本页顶部的 verify-enterprise.yml。它使用临时证书测试 Portal 和独立模拟 IdP 两个 HTTPS 服务，客户端仅信任本次证书，验证未知证书、签发者不符、端点越界、降级 HTTP 和不支持 S256 时被拒绝。浏览器 SSO 仍另测 HTTP 回环模式。
+
+如需手工检查服务，先停掉现有源码 Portal，再运行以下命令。
+
+```sh
+ansible-playbook -i localhost, portal.yml -e sso_lab=true -e https_lab=true
+```
+
+在另一终端输入第一条命令，粘贴 `Loopback certificate for this session only` 后的公钥证书路径，再依次运行其余命令。预期返回 sso 为 true。请勿关闭证书校验、导入系统信任或复制临时目录中的密钥。
+
+```sh
+read -r TLS_CERT
+curl --noproxy '*' --cacert "$TLS_CERT" https://127.0.0.1:8765/auth-mode
+source .venv/bin/activate
+ansible-playbook -i localhost, portal.yml -e portal_action=stop
+```
+
+[发现客户端](../backend/idp.py)对照 [OIDC Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html) 校验固定签发者，要求授权、令牌、JWKS 和令牌自省端点均在同一 HTTPS 站点。模拟 IdP 支持公开客户端和 PKCE。真实企业端点、机密客户端认证及企业组织映射仍待适配。默认不接受外部身份源地址。
+
+HTTPS 模式使用 Secure、HttpOnly Cookie 和[独立 PostgreSQL 角色](../enterprise/sessions.sql)。授权请求通过原子删除消费，会话标识散列存放，令牌与 PKCE 数据加密。测试让两个会话处理实例轮换操作同一 Portal，覆盖回调重放、退出和撤权。演练密钥随临时目录清理，重启后需重新登录。请勿将该结果视为两台 Portal 主机的端到端验收。
 
 ## 在 Portal 体验 OIDC
 
@@ -91,7 +114,13 @@ ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$RESTORE_DIR" -e 
 
 恢复会核对对象摘要、公钥、签名和更新摘要链，拒绝已有目标目录。重复演练请改用新的 RESTORE_DIR。写入前后检查[模拟策略](../enterprise/locked.xml)的 WormId、Locked 状态和最少保留天数，默认 365 天。同名对象只允许内容完全一致的重放。遇到冲突或未锁定时应停止并核对策略和可信证据，不能以覆盖对象的方式修复。
 
-[存储适配器](../enterprise/vault.py)模拟 [GetBucketWorm](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketworm) 和 [PutObject](https://www.alibabacloud.com/help/en/oss/developer-reference/putobject) 的禁止覆盖请求与回读。仅模拟未启用版本控制的存储桶，版本控制开启或暂停时不能依赖 x-oss-forbid-overwrite。没有调用 OSS API 或配置锁定。独立目录仍可被主机管理员删除，不具备生产 WORM 效力。接入前需验证独立账号、SDK 认证、留存锁、生命周期和异地恢复。
+[存储适配器](../enterprise/vault.py)模拟 [GetBucketWorm](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketworm) 和 [PutObject](https://www.alibabacloud.com/help/en/oss/developer-reference/putobject) 的禁止覆盖请求与回读。仅模拟未启用版本控制的存储桶，版本控制开启或暂停时不能依赖 x-oss-forbid-overwrite。本地 archive.yml 不访问 OSS。独立目录仍可被主机管理员删除，不具备生产 WORM 效力。接入前需验证独立账号、真实凭据签发、留存锁、生命周期和异地恢复。
+
+## OSS SDK 跨账号回归
+
+企业依赖中固定了 alibabacloud-oss-v2 1.4.2。verify-enterprise.yml 使用[SDK 适配器](../enterprise/oss.py)与回环 HTTP 测试服务，验证真实 SDK 请求签名、响应解析、私有桶所有者、版本状态、保留锁、仅创建写入、冲突回读及恢复。默认目录归档依然独立运行，SDK 测试对象只保存在内存。
+
+按[跨账号 RAM 角色](https://www.alibabacloud.com/help/en/oss/user-guide/cross-account-access-by-ram-role)和 [AssumeRole 响应](https://www.alibabacloud.com/help/en/ram/developer-reference/api-sts-2015-04-01-assumerole)构造临时授权。源与目标账号必须不同，目标角色为 aevp-archive，会话名为 aevp-audit。错误授权、剩余时间不超过 60 秒、所有者偏差或已启用或暂停版本控制均应阻断。测试不读取云上密钥，不向 STS 申请真实令牌，不设置保留策略。
 
 ## AAP 共享账本
 
@@ -99,7 +128,13 @@ ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$RESTORE_DIR" -e 
 
 验收要求两个进程竞争、首个启动丢失响应、后续接管后仍只启动一次，数据库重启后保留成功状态。测试用同机进程、私有套接字和回环模拟 AAP。常规 API Server 演练仍用 SQLite。
 
-[主备切换演练](../enterprise/failover.yml)使用 pg_basebackup 建立同机流复制备用库。响应丢失后确认备用库已重放占位，停止旧主库，在只读窗口拒绝执行，然后提升备用库。检查 `replicated claim` 及 `single AAP launch`。若未重放占位，演练必须停止。此流程验证受控切换，不覆盖异步复制丢失或双主。连接工厂提供双端点和 [read-write 选择](https://www.postgresql.org/docs/16/libpq-connect.html)，非实验分支要求校验主机名和客户端证书。上线前需现场验证跨主机 TLS、独立凭据、主库切换、网络分区和远端对账。占位提交后若尚未发出请求就宕机，作业可能需要人工恢复。
+[主备切换演练](../enterprise/failover.yml)使用 pg_basebackup 建立同机流复制备用库。暂停 WAL 重放，模拟启动响应丢失，确认落后副本不符合提升条件。恢复重放并检查 WAL 位置及占位后，停止旧主库并核对停机状态，在只读窗口拒绝执行，然后提升备用库。检查 `replicated claim` 及 `single AAP launch`。若未重放占位，演练必须停止。此流程验证[受控切换](https://www.postgresql.org/docs/16/warm-standby-failover.html)，不覆盖自动仲裁、异步复制丢失或双主。连接工厂提供双端点和 [read-write 选择](https://www.postgresql.org/docs/16/libpq-connect.html)，非实验分支要求校验主机名和客户端证书。上线前需现场验证跨主机 TLS、独立凭据、主库切换、网络分区和远端对账。占位提交后若尚未发出请求就宕机，作业可能需要人工恢复。
+
+### 异常作业处理
+
+1. 停止并隔离旧执行器，保留 jobID、请求 UID 和意图摘要。先核对真实远端状态。不能确认时维持待对账，禁止删行、重发或强制成功。
+2. 确认未启动后先取消运行。独立复核人核对工单、旧执行器隔离和远端不存在的证据。本次仅由合成数据演练人工确认。
+3. verify-enterprise.yml 调用[受限关闭接口](../executor/recovery.py)，只允许复核角色关闭已取消、无远端绑定且意图匹配的待处理项，事务内记入 recovery_log 并将结果置为 Failed。验证错误角色、意图漂移、证据不足和重复复核被拒绝。新执行必须重新申请审批。未提供生产强制重试入口。
 
 ## 发行签名准备
 
@@ -109,7 +144,7 @@ ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$RESTORE_DIR" -e 
 ansible-playbook -i localhost, rehearse-release.yml -e download_assets=true
 ```
 
-[手动工作流](../.github/workflows/release.yml)进入默认分支后，在 Actions 中选择 Operator release rehearsal，选择 main 再点击 Run workflow。只允许原仓库 main 手动触发，contents 只读，保留公开预演证据 7 天。常规 CI 运行相同的 Ansible 入口。已有同批本地构建和签名证据时，可按[分步复验](OPERATOR-DELIVERY.md#发行签名演练)单独运行 verify-release.yml。
+[手动工作流](../.github/workflows/release.yml)进入默认分支后，在 Actions 中选择 Operator release rehearsal，选择 main 再点击 Run workflow。只允许原仓库 main 手动触发，contents 只读，保留公开预演证据 7 天。常规 CI 运行相同的 Ansible 入口。两套工作流均从原生 AMD64、ARM64 构建生成[多架构索引与 Preflight 检查计划](OPERATOR-DELIVERY.md#多架构索引)。已有同批本地构建和签名证据时，可按[分步复验](OPERATOR-DELIVERY.md#发行签名演练)单独运行 verify-release.yml。
 
 preflight.json 绑定本次演练的 Git 提交、签名计划、两份清单和 SPDX 摘要，preflight.sigstore.json 是一次性签名。检查 environment 为 OFFLINE_FIXTURE。以样例事件模拟受保护标签、独立审批和注册表回读，拒绝自批、错误版本和内容漂移。审批和远端内容均为合成数据，提交标识仅标记演练时的 HEAD，不能证明历史构建的来源。正式启用前还需配置 [GitHub 环境审批和禁止自批](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)并取得真实证据。
 

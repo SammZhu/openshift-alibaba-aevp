@@ -9,6 +9,10 @@
         that:
           - portal_action | default('serve') in ['serve','test','stop']
           - portal_runtime | default('Standalone') in ['Standalone','Operator']
+    - name: Require browser SSO for the optional HTTPS fixture
+      ansible.builtin.assert:
+        that: sso_lab | default(false) | bool
+      when: https_lab | default(false) | bool
     - name: Keep SSO separate from bearer mode and containers
       ansible.builtin.assert:
         that:

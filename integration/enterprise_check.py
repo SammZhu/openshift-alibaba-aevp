@@ -116,6 +116,49 @@ def dispatch():
     print("PASS: independent PostgreSQL workers, one launch, lost response and takeover")
 
 
+def recovery():
+    from executor.recovery import close_orphan
+    item, run = scenario("orphan")
+    job = item["spec"]["jobID"]
+    with mock() as (state,port):
+        adapter = Controller(None,port,shared=Shared(lambda:lab_connection("aap_worker")))
+        def interrupted(*args):
+            raise ConnectionError("worker stopped before launch")
+        original = adapter.call
+        def intercept(route,body=None):
+            return interrupted() if body is not None else original(route)
+        adapter.call = intercept
+        try:
+            adapter.step(item,lambda:run)
+        except ConnectionError:
+            pass
+        else:
+            raise AssertionError("expected interruption")
+        with lab_connection("recovery_reviewer") as db:
+            intent, = db.execute("SELECT intent FROM dispatch WHERE job=%s",(job,)).fetchone()
+        def close(role="recovery_reviewer", expected=intent, fenced=True, absent=True):
+            with lab_connection(role) as db:
+                close_orphan(db,job,expected,"AEVP-1300",fenced=fenced,remote_absent=absent)
+        def refuse(**changes):
+            try:
+                close(**changes)
+            except (psycopg.errors.InsufficientPrivilege,psycopg.errors.RaiseException,ValueError):
+                return
+            raise AssertionError("unsafe recovery")
+        refuse()
+        run["spec"]["cancel"] = True
+        adapter.call = original
+        assert adapter.step(item,lambda:run) is None
+        for options in [{"role":"aap_worker"},{"expected":"wrong"},{"fenced":False},{"absent":False}]:
+            refuse(**options)
+        close()
+        refuse()
+        assert adapter.step(item,lambda:run)["outcome"] == "Failed" and not state["launches"]
+        with lab_connection("recovery_reviewer") as db:
+            assert db.execute("SELECT job,intent,reviewer FROM recovery_log").fetchall() == [(job,intent,"recovery_reviewer")]
+    print("PASS: cancelled orphan closure, independent reviewer, terminal replay without launch")
+
+
 def permissions():
     from enterprise.stream import Follower, append, checkpoint
 
@@ -157,6 +200,7 @@ def permissions():
 if __name__ == "__main__":
     if sys.argv[1] == "permissions":
         permissions()
+        recovery()
     else:
         identity(Path(sys.argv[1]))
         dispatch()

@@ -1,0 +1,9 @@
+---
+- name: Provision restricted session tables on the private socket
+  ansible.builtin.command:
+    argv: ["{{ pg_bin }}/psql", -X, -v, ON_ERROR_STOP=1, -d, postgres, -f, "{{ playbook_dir }}/enterprise/sessions.sql"]
+- name: Create temporary loopback certificate and session key
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", enterprise/cert.py, "{{ tls_dir }}"]
+    chdir: "{{ playbook_dir }}"
+  no_log: true

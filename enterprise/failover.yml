@@ -14,6 +14,16 @@
         argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/replica", -l, "{{ lab_dir.path }}/replica.log",
                -o, "-c listen_addresses='' -k {{ lab_dir.path }}/secondary -p 5432", -w, start]
       register: replica
+    - name: Pause replay to reproduce a stale standby
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -h, "{{ lab_dir.path }}/secondary", -XAt, -c, "SELECT pg_wal_replay_pause()"]
+    - name: Wait until replay has actually stopped
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -h, "{{ lab_dir.path }}/secondary", -XAt, -c, "SELECT pg_get_wal_replay_pause_state()"]
+      register: paused
+      until: paused.stdout == 'paused'
+      retries: 12
+      delay: 1
     - name: Submit once and keep the simulated controller alive across failover
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", integration/failover.py]
@@ -25,10 +35,25 @@
       ansible.builtin.wait_for:
         path: "{{ lab_dir.path }}/claimed"
         timeout: 25
+    - name: Record the durable WAL boundary after the claim
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -XAt, -c, "SELECT pg_current_wal_flush_lsn()"]
+      register: barrier
+      changed_when: false
+    - name: Confirm the paused standby is not eligible for promotion
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -h, "{{ lab_dir.path }}/secondary", -XAt, -c,
+               "SELECT pg_is_in_recovery() AND pg_last_wal_replay_lsn() >= '{{ barrier.stdout }}'::pg_lsn"]
+      register: stale
+      failed_when: stale.rc != 0 or stale.stdout != 'f'
+      changed_when: false
+    - name: Resume WAL replay
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -h, "{{ lab_dir.path }}/secondary", -XAt, -c, "SELECT pg_wal_replay_resume()"]
     - name: Require the pending claim on the standby before fencing
       ansible.builtin.command:
         argv: ["{{ pg_bin }}/psql", -h, "{{ lab_dir.path }}/secondary", -XAt, -c,
-               "SELECT count(*) FROM dispatch WHERE result IS NULL AND remote IS NULL AND pg_is_in_recovery()"]
+               "SELECT count(*) FROM dispatch WHERE result IS NULL AND remote IS NULL AND pg_is_in_recovery() AND pg_last_wal_replay_lsn() >= '{{ barrier.stdout }}'::pg_lsn"]
       register: replay
       until: replay.stdout == '1'
       retries: 15
@@ -38,6 +63,12 @@
       ansible.builtin.command:
         argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/data", -m, fast, -w, stop]
       register: fenced
+    - name: Require confirmed shutdown of the old writer
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/data", status]
+      register: stopped
+      failed_when: stopped.rc != 3
+      changed_when: false
     - name: Signal the read-only interval
       ansible.builtin.file:
         path: "{{ lab_dir.path }}/fenced"

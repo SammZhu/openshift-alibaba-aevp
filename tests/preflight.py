@@ -9,8 +9,10 @@ from preflight import evaluate, fixtures
 
 workflow = yaml.safe_load(Path(".github/workflows/release.yml").read_text())
 assert workflow["permissions"] == {"contents":"read"} and workflow["on"] == {"workflow_dispatch":None}
-assert set(workflow["jobs"]) == {"prepare"}
+assert set(workflow["jobs"]) == {"prepare","indexes"}
 job = workflow["jobs"]["prepare"]
+assert {row["arch"] for row in job["strategy"]["matrix"]["include"]} == {"amd64","arm64"}
+assert "permissions" not in workflow["jobs"]["indexes"]
 assert "permissions" not in job and "environment" not in job and "refs/heads/main" in job["if"]
 assert job["steps"][0]["with"]["persist-credentials"] is False
 assert [step["run"] for step in job["steps"] if "run" in step] == [

@@ -71,6 +71,15 @@
             argv: ["{{ ansible_playbook_python }}", integration/sso_check.py, "{{ lab_dir.path }}"]
             chdir: "{{ playbook_dir }}"
           register: sso_result
+        - name: Prepare isolated HTTPS trust and the shared PostgreSQL session store
+          ansible.builtin.include_tasks: enterprise/tls.yml
+          vars:
+            tls_dir: "{{ lab_dir.path }}"
+        - name: Exercise pinned discovery and exchange sessions across two brokers
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/https_check.py, "{{ lab_dir.path }}"]
+            chdir: "{{ playbook_dir }}"
+          register: https_result
         - name: Collect API updates while the manager runs
           ansible.builtin.command:
             argv: ["{{ ansible_playbook_python }}", integration/manager.py, "{{ assets }}",
@@ -99,7 +108,7 @@
           ansible.builtin.include_tasks: enterprise/failover.yml
         - name: Report validation outcomes
           ansible.builtin.debug:
-            msg: "{{ enterprise.stdout_lines + sso_result.stdout_lines + stream.stdout_lines + (recovery.results | map(attribute='stdout') | list) }}"
+            msg: "{{ enterprise.stdout_lines + sso_result.stdout_lines + https_result.stdout_lines + stream.stdout_lines + (recovery.results | map(attribute='stdout') | list) }}"
       always:
         - name: Stop the instance started by this play
           ansible.builtin.command:
@@ -109,6 +118,11 @@
           ansible.builtin.file:
             path: "{{ lab_dir.path }}"
             state: absent
+    - name: Exercise signed OSS SDK requests against the local cross-account fixture
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/oss_check.py, "{{ audit_dir.path }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Reject unsafe OSS policy fixtures and restore after the database is gone
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/vault.py, "{{ audit_dir.path }}"]

@@ -301,7 +301,9 @@ class Portal(HTTPServer):
         super().server_close()
 
 
-def create(lab, port, mirror=None, oidc_config=None, sso=False):
+def create(lab, port, mirror=None, oidc_config=None, sso=False, tls=None):
+    if tls and not sso:
+        raise ValueError("HTTPS requires SSO lab")
     if sso and (oidc_config is not None or os.environ.get("AEVP_CONTAINER")):
         raise ValueError("SSO requires an isolated source lab")
     verifier = None
@@ -314,10 +316,14 @@ def create(lab, port, mirror=None, oidc_config=None, sso=False):
     server.timeout = 0.5
     server.host = "127.0.0.1:" + str(server.server_port)
     server.origin = "http://" + server.host
+    if tls:
+        from idp import serve_tls
+        serve_tls(server,tls)
+        server.origin = "https://"+server.host
     server.sso = None
     if sso:
         from sso import SessionBroker
-        server.sso = SessionBroker(server, DATABASES, PERMISSIONS)
+        server.sso = SessionBroker(server, DATABASES, PERMISSIONS, tls=tls)
     server.validators = contracts()
     server.spaces = {name: Workspace(lab, name, mirror) for name in DATABASES}
     for space in server.spaces.values():
@@ -342,7 +348,8 @@ if __name__ == "__main__":
     sentinel.unlink(missing_ok=True)
     mode = sys.argv[4] if len(sys.argv) > 4 else None
     with runtime(sys.argv[3]) as mirror, create(lab, int(sys.argv[2]), mirror,
-            None if mode == "--sso" else mode, sso=mode == "--sso") as server:
+            None if mode == "--sso" else mode, sso=mode == "--sso",
+            tls=Path(sys.argv[5]) if len(sys.argv) == 6 else None) as server:
         try:
             while not sentinel.exists() and time.monotonic() < server.expires:
                 server.handle_request()

@@ -4,6 +4,7 @@
     platform_id: "{{ lookup('pipe','uname -s') | lower }}-{{ 'arm64' if lookup('pipe','uname -m') in ['arm64','aarch64'] else 'amd64' }}"
     hashes:
       darwin-arm64: b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522
+      linux-arm64: c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977
       linux-amd64: 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
   block:
     - name: Download Cosign only on explicit request

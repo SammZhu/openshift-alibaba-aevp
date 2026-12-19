@@ -16,6 +16,9 @@
           - not prepare_only | default(false) | bool
           - not run_container_preflight | default(false) | bool or not operator_image.split('/')[0].endswith('.invalid')
         fail_msg: Both distinct registry digests are required.
+- name: Verify the exact Preflight toolchain before any optional CLI execution
+  ansible.builtin.import_playbook: preflight-tools.yml
+  when: check_preflight_tools | default(false) | bool or run_container_preflight | default(false) | bool
 - name: Render and validate the exact candidate CSV
   ansible.builtin.import_playbook: verify-operator.yml
 - name: Record auditable preparation results without submitting to Red Hat
@@ -46,7 +49,7 @@
         mode: '0600'
         content: >-
           {{ {'operator':operator_image, 'bundle':operator_bundle, 'files':hashes,
-              'sdk':'1.42.3', 'localBundleValidation':'PASS', 'registryContent':'NOT_VERIFIED',
+              'preflightTool':preflight_tool | default({'status':'NOT_CHECKED'}), 'sdk':'1.42.3', 'localBundleValidation':'PASS', 'registryContent':'NOT_VERIFIED',
               'containerPreflight':'NOT_RUN', 'operatorPreflight':'NOT_RUN',
               'certification':'NOT_SUBMITTED', 'pending':['product license', 'partner identity',
               'registry signature and SBOM', 'OpenShift installation, upgrade and uninstall'],
@@ -64,7 +67,7 @@
         - name: Check the supplied runtime digest with no submission or cluster credentials
           ansible.builtin.command:
             argv: [env, -i, "PATH={{ lookup('env','PATH') }}", "HOME={{ results.path }}",
-                   preflight, check, container, "{{ operator_image }}"]
+                   "{{ preflight_cli }}", check, container, "{{ operator_image }}"]
             chdir: "{{ results.path }}"
           register: container_check
         - name: Mark only completion of the local CLI command

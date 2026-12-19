@@ -24,9 +24,14 @@ def fields(query):
 
 
 class Provider(HTTPServer):
-    def __init__(self, callback):
+    def __init__(self, callback, tls=None):
         super().__init__(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:" + str(self.server_port)
+        self.issuer = "https://id.example.invalid"
+        if tls:
+            from idp import serve_tls
+            serve_tls(self,tls)
+            self.issuer = "https://"+self.host
         self.callback = callback
         self.codes = {}
         self.revoked = set()
@@ -50,7 +55,7 @@ class Provider(HTTPServer):
                 or not secrets.compare_digest(challenge(params["code_verifier"]),req["code_challenge"])):
             raise ValueError("bad grant")
         now = int(time.time())
-        base = dict(iss="https://id.example.invalid", sub="employee-01", iat=now, exp=now+300)
+        base = dict(iss=self.issuer, sub="employee-01", iat=now, exp=now+300)
         access = dict(base, aud="aevp-api", scope="aevp", groups=["engineering"],
                       client_id="portal", jti=secrets.token_hex(16))
         identity = dict(base, aud="portal", nonce=req["nonce"])
@@ -82,6 +87,12 @@ class Handler(BaseHTTPRequestHandler):
         p = self.server
         if self.headers.get("Host") != p.host:
             return self.reply({},403)
+        if self.path == "/.well-known/openid-configuration":
+            return self.reply(dict(issuer=p.issuer,authorization_endpoint=p.issuer+"/authorize",
+                              token_endpoint=p.issuer+"/token",jwks_uri=p.issuer+"/jwks",
+                              introspection_endpoint=p.issuer+"/introspect",
+                              code_challenge_methods_supported=["S256"],
+                              id_token_signing_alg_values_supported=["RS256"]))
         if self.path == "/jwks":
             public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(p.key.public_key()))
             return self.reply(dict(keys=[dict(public,kid=p.kid,alg="RS256",use="sig")]))
@@ -111,8 +122,12 @@ class Handler(BaseHTTPRequestHandler):
             params = fields(self.rfile.read(size).decode())
             if self.path == "/token":
                 return self.reply(p.redeem(params))
+            if self.path == "/introspect":
+                claims = jwt.decode(params["token"], p.key.public_key(), algorithms=["RS256"],
+                                    audience="aevp-api",issuer=p.issuer)
+                return self.reply({"active":claims["jti"] not in p.revoked})
             if self.path == "/active":
                 return self.reply({"active":params["jti"] not in p.revoked})
-        except (TypeError, KeyError, ValueError):
+        except (TypeError, KeyError, ValueError, jwt.PyJWTError):
             pass
         self.reply({},400)

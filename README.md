@@ -47,6 +47,8 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ansible-playbook -i localhost, portal.yml -e sso_lab=true
 ```
 
+[HTTPS 与共享会话](docs/ENTERPRISE.md#https-与共享会话)另用临时证书、OIDC 发现和 PostgreSQL 加密会话。推荐通过下方企业回归验证，无需修改系统信任。
+
 也可在原服务停止后用以下命令体验[OIDC 登录](docs/ENTERPRISE.md#在-portal-体验-oidc)。此模式只接受本机生成的短时访问令牌，从终端提示目录中的 `north-viewer.token` 开始，停止方式同上。
 
 ```sh
@@ -90,9 +92,10 @@ ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e t
 
 带 test_manager 的回归包含 [AAP 回环对账](docs/OPERATOR-DELIVERY.md#aap-离线对账)和[实名审批与独立归档](docs/OPERATOR-DELIVERY.md#实名审批与独立归档)。归档可在控制面退出后单独验签，审批人、API 提交人和归档密钥分开核对。未接入企业身份源或真实 AAP。
 
-在准备好 Bundle 后，另用完整 PostgreSQL 16（含 pg_basebackup）、Google Chrome 和 Git 运行[企业控制离线验收](docs/ENTERPRISE.md)，检查 Portal 访问令牌与租户授权、持续采集审批事件、应用角色防删除、签名检查点和 AAP 共享账本。同时演练浏览器 SSO 与撤权、[独立审计存储和 OSS WORM 策略](docs/ENTERPRISE.md#独立存储与-oss-worm)、同机 PostgreSQL 主备切换。生产身份源、WORM 保留及真实多机故障切换仍待验收。
+在准备好 Bundle 后，另用完整 PostgreSQL 16（含 pg_basebackup）、Google Chrome 和 Git 运行[企业控制离线验收](docs/ENTERPRISE.md)，检查 Portal 访问令牌与租户授权、持续采集审批事件、应用角色防删除、签名检查点和 AAP 共享账本。同时演练 HTTPS、共享会话、浏览器 SSO 与撤权、[OSS SDK 跨账号模拟](docs/ENTERPRISE.md#oss-sdk-跨账号回归)、[独立审计存储和 OSS WORM 策略](docs/ENTERPRISE.md#独立存储与-oss-worm)、同机 PostgreSQL 复制延迟、主备切换及异常作业复核关闭。生产身份源、WORM 保留及真实多机故障切换仍待验收。
 
 ```sh
+python -m pip install -r requirements-enterprise.txt
 export AEVP_PG_BIN="$(pg_config --bindir)"
 ansible-playbook -i localhost, verify-enterprise.yml -e download_assets=true
 ```
@@ -102,6 +105,8 @@ ansible-playbook -i localhost, verify-enterprise.yml -e download_assets=true
 ```sh
 ansible-playbook -i localhost, rehearse-release.yml -e download_assets=true
 ```
+
+CI 在 Linux AMD64 和 ARM64 上分别构建 Operator 与 Bundle，生成[多架构索引](docs/OPERATOR-DELIVERY.md#多架构索引)。[Red Hat Preflight 工具检查](docs/OPERATOR-DELIVERY.md#认证证据)仅验证 CLI 与架构参数，未提交认证。
 
 **分步复验**。已构建两个镜像时，可用 OpenSSL 3 和 tar 生成[本地 OCI 分离签名和 SBOM](docs/OPERATOR-DELIVERY.md#镜像签名与-sbom)。首次下载 Syft 和 Cosign 需要网络，默认使用一次性密钥。第二条使用随包公钥自检，正式复核需独立取得可信公钥。
 

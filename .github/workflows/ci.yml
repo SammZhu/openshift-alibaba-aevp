@@ -52,8 +52,14 @@ jobs:
         if: failure()
         run: podman logs --tail 30 aevp-check-pg16
   operator:
-    name: UBI Operator, OLM bundle and restricted runtime
-    runs-on: ubuntu-24.04
+    name: UBI Operator and OLM bundle · ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
@@ -89,11 +95,21 @@ jobs:
         run: |
           if ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/manager:latest > rejected.log 2>&1; then exit 1; fi
           grep 'Both distinct registry digests' rejected.log
-          ansible-playbook -i localhost, verify-certification.yml -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e operator_bundle=example.invalid/aevp/bundle@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+          ansible-playbook -i localhost, verify-certification.yml -e check_preflight_tools=true -e download_assets=true -e operator_image=example.invalid/aevp/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e operator_bundle=example.invalid/aevp/bundle@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      - name: Export per-platform verification inputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: operator-arch-${{ matrix.arch }}
+          path: |
+            artifacts/operator/release/*.json
+            artifacts/operator/release/cosign.pub
+            artifacts/operator/supply-chain/*.spdx.json
+          retention-days: 7
+          if-no-files-found: error
       - name: Retain local evidence without uploading images or credentials
         uses: actions/upload-artifact@v7
         with:
-          name: operator-offline-checks
+          name: operator-offline-checks-${{ matrix.arch }}
           path: |
             artifacts/operator/readiness.json
             artifacts/operator/release/*.json
@@ -103,6 +119,29 @@ jobs:
             artifacts/operator/supply-chain/public.pem
             artifacts/operator-candidate/certification-plan.json
             artifacts/operator-candidate/bundle
+          if-no-files-found: error
+          retention-days: 7
+  indexes:
+    needs: operator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ansible-core==2.18.20
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: operator-arch-*
+          path: artifacts/multiarch
+      - run: ansible-playbook -i localhost, verify-multiarch.yml -e download_assets=true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: operator-indexes
+          path: artifacts/multiarch/*.json
           if-no-files-found: error
           retention-days: 7
   apiserver:
@@ -119,7 +158,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - run: python -m pip install -r requirements-ci.txt
+      - run: python -m pip install -r requirements-enterprise.txt
       - name: Verify Lite, enterprise, community and mixed profiles
         run: ansible-playbook -i localhost, verify-platform.yml
       - run: ansible-playbook -i localhost, verify-operator.yml -e download_assets=true

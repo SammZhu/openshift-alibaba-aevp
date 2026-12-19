@@ -76,5 +76,9 @@ if __name__ == "__main__":
                 raw = tar.extractfile("blobs/sha256/"+digest).read()
                 require(hashlib.sha256(raw).hexdigest() == digest, "manifest drift")
                 Path("release", role+".manifest.json").write_bytes(raw)
+                config = json.loads(raw)["config"]["digest"]
+                data = tar.extractfile("blobs/sha256/"+config.split(":")[1]).read()
+                require("sha256:"+hashlib.sha256(data).hexdigest() == config, "config drift")
+                Path("release", role+".config.json").write_bytes(data)
     else:
         print(content)

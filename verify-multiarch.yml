@@ -1,0 +1,28 @@
+---
+- name: Verify both native builds and prepare unpublished OCI index documents
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    cosign: "{{ playbook_dir }}/.ansible/cosign-3.1.7"
+  tasks:
+    - name: Ensure the verifier cache exists on a fresh runner
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/.ansible"
+        state: directory
+        mode: '0700'
+    - name: Require the pinned verifier
+      ansible.builtin.import_tasks: packaging/cosign.yml
+    - name: Require the same checkout for both architectures
+      ansible.builtin.command:
+        argv: [git, rev-parse, --verify, HEAD]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: revision
+    - name: Validate rehearsal signatures, platforms, digests and SPDX bindings
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", packaging/indexes.py, "{{ revision.stdout }}", "{{ cosign }}"]
+        chdir: "{{ playbook_dir }}"
+      register: indexed
+    - ansible.builtin.debug:
+        msg: "{{ indexed.stdout }}"
