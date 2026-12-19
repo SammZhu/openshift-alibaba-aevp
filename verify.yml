@@ -51,6 +51,11 @@
     - name: Show verification results
       ansible.builtin.debug:
         var: offline.stdout_lines
+    - name: Recheck the exported per-stage simulation reports with the independent archive reader
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/evidence.py, --plans]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Check ACM identity, scope and application delivery decisions
       ansible.builtin.command:
         argv: [node, tests/acm.test.cjs]
@@ -71,6 +76,10 @@
       when: browser_test | default(false) | bool
       ansible.builtin.debug:
         var: browser_result.stdout_lines
+
+- name: Exercise evidence sign, archive and independent verification
+  ansible.builtin.import_playbook: verify-evidence.yml
+  when: browser_test | default(false) | bool
 
 - name: Verify the public lifecycle
   ansible.builtin.import_playbook: simulate.yml

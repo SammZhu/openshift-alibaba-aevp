@@ -149,8 +149,8 @@ const listFor=i=>plan(i).flat()
 function technical(item){
  const {file,title,params,needs}=item
  if(!file)return '<div class="techrow">'+title+' · 无自动执行命令</div>'
- const json=Object.keys(params).length?JSON.stringify(params):''
- const command='ansible-playbook -i inventory.yml playbooks/'+file+'.yml'+(json?" -e '"+json+"'":'')
+ if(!admitted(item,item.i))return '<div class="warn">未通过白名单检查</div>'
+ const command=JSON.stringify({stage:item.idx+1,task:file,parameters:params},null,2)
  return '<div class="techrow"><b>'+title+'</b>'+(needs.length?'<span class="warn"> · 待补 '+needs.join('、')+'</span>':'')+'<pre class="yaml">'+esc(command)+'</pre></div>'
 }
 function flowline(item,j,flag=item.status){
@@ -168,7 +168,7 @@ function inputs(i,j){
  const wrap=(title,desc,fields)=>fields?'<div class="group-label">'+title+'<small>'+desc+'</small></div><div class="formgrid">'+fields+'</div>':''
  let base='',once='',hint=''
  if(j===0){
- base=config('installation_method','安装方式',!!i)+config('region',i?'地域占位':'地域示例')+config('profile','授权身份 · 样例')
+ base=config('installation_method','安装方式',!!i)+config('region',i?'地域占位':'地域示例')+config('profile','凭据引用 · 样例')
  once=run('start','从哪里开始')+run('end','执行到哪一步')+(first(r)===0?(i?run('tool','操作机工具'):run('sync','组件源码')):'')
  hint=first(r)===0?'安装范围包含 '+listFor(i).length+' 项任务。'+(r.end<5?'到达选定阶段后暂停。':'验证结果需另行核对。'):'续跑前必须核对独立安装目录和上次完成记录。'+(first(r)===4?'已有 Worker 管理身份须有效。':'')
  }
@@ -202,11 +202,11 @@ function inputs(i,j){
 }
 function guide(i){
  const r=plans[i],j=section,items=plan(i)[j]
- return '<div class="space"><h2>'+sections[j]+'</h2><span class="quiet">步骤 '+(j+1)+' / 6</span></div>'+
+ return '<div class="space"><h2>'+sections[j]+'</h2><span class="quiet">'+installation.stages[j].risk+' · 步骤 '+(j+1)+' / 6</span></div>'+
  inputs(i,j)+'<div class="group-label">步骤任务 <small>'+(items.length?items.length+' 项 · 尚未执行':'不在本次范围内')+'</small></div>'+
  items.map((t,n)=>flowline(t,n)).join('')+
- '<details id="technical" class="technical" '+(tech?'open':'')+'><summary>技术详情 · 本步传参与执行命令</summary>'+
- '<div class="extra">在 ansible/ 目录下的调用示意。带占位符的命令不可运行，跨步骤审批需另行完成。</div>'+
+ '<details id="technical" class="technical" '+(tech?'open':'')+'><summary>技术详情 · 本步白名单参数</summary>'+
+ '<div class="extra">仅供核对，不生成执行命令。所有现场占位均须另行确认。</div>'+
  items.map(technical).join('')+
  '<div class="line">'+button('yaml','查看环境配置')+button('index','执行参数目录')+'</div></details>'
 }

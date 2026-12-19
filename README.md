@@ -82,7 +82,10 @@ ansible-playbook -i localhost, portal-oidc.yml
 1. 在「多云拓扑」切换到双 Hub，按云平台、集群集、环境或业务线查看六个集群。AWS 仅供展示。
 2. 打开「ACM 快照」，展开 public-lab 与 apsara-lab，查看各自的 PlacementDecision、Policy 和 Search 摘要。两个目标可演练应用交付。
 3. 在「分组管理」撤销 hub-private 的 commerce 绑定，观察目标被移除。恢复绑定后重新选择候选。
-4. 进入「安装向导」调整 Worker、存储和回归选项。复核逐集群参数，选择模拟失败重试，分域确认后从「验收报告」导出 JSON。
+4. 在「安装向导」逐个选择目标，在「设置安装范围」中把凭据引用设为「示例 · 隔离实验身份」。调整 Worker、存储和回归选项。只读身份仅允许不含计费操作的验证路径。
+5. 点击「核对全部计划」，对比两域的 Worker 峰值、ECS、vCPU、内存、磁盘、负载均衡与快照配额。先切换到未知配额查看阻止原因，再恢复标准配额。按域确认演练，从「验收报告」导出脱敏 JSON。
+
+[安装参数与预评估](docs/OPERATIONS.md#安装参数与双云预评估)使用合成库存和配额。六阶段白名单只控制本地演练，后端仅运行固定的检查任务。导出的 `aevp-evidence/v1` 用 E0、E1、E2 标识无结果、过程记录与模拟完成。按[签名与归档指南](docs/OPERATIONS.md#工程证据签名与归档)使用 `evidence.yml` 在浏览器外签名和验签。现场结论保持 `NOT_TESTED`，签名不授予现场验收资格。
 
 [操作与排错](docs/OPERATIONS.md) · [设计和 ACM 数据契约](docs/DESIGN.md) · [开发路线与验收标准](docs/ROADMAP.md)
 
@@ -188,7 +191,7 @@ ansible-playbook -i localhost, verify.yml
 ansible-playbook -i localhost, verify-platform.yml
 ```
 
-前者运行两套 Operator 样例及故障注入测试。后者验证 27 种组合、权限边界和重试保护，仅外部组件样例使用回环 Mock Server，无需安装 PostgreSQL 服务。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，再检查页面与源码一致。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
+前者运行两套 Operator 样例及故障注入测试。后者验证 27 种组合、权限边界和重试保护，仅外部组件样例使用回环 Mock Server，无需安装 PostgreSQL 服务。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，并用临时独立身份测试报告签名、归档、篡改拒绝和页面重建一致性。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
 
 ## 增量回归
 

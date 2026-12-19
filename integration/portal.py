@@ -76,7 +76,20 @@ def recovery_checks():
             raise AssertionError("cluster identity was overwritten")
         except Conflict:
             pass
-    assert execution.run_play("Review", {}, lambda:False, timeout=0) == "Timed out"
+    review = dict(cluster_alias="public-lab", cluster_uid="direct-public-lab",
+                  version="offline", source="Fixture", operation="ReadOnly")
+    release = dict(target="apsara-lab", revision="a"*40, replicas=2)
+    for kind, fields in [("Shell", review), ("Review", {}), ("Review", dict(review, token="secret")),
+                         ("Review", dict(review, cluster_uid="direct-apsara-lab")),
+                         ("Review", dict(review, operation="Write")),
+                         ("Release", dict(release, replicas=True)), ("Release", dict(release, command="skip")),
+                         ("Release", dict(release, revision="{{ lookup }}"))]:
+        try:
+            execution.run_play(kind, fields, lambda: False, timeout=0)
+            raise AssertionError("unexpected runner input accepted")
+        except Conflict:
+            pass
+    assert execution.run_play("Review", review, lambda:False, timeout=0) == "Timed out"
     print("PASS: interrupted worker recovery, UID protection and execution deadline")
 
 

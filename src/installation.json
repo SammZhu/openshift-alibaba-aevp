@@ -1,0 +1,27 @@
+{
+  "version":"aevp-install/v1",
+  "stages":[
+    {"risk":"检查","files":{"platform-versions":[],"platform-sync":[],"00-preflight":[]},"apsara":{"00a/00":["operator_oc_only"]}},
+    {"risk":"变更","files":{"mirror-build":["mirror_build_force"],"01-prepare-iso":[],"02-import-image":[],"03-create-mirror-stack":["mirror_restore_from_snapshot"],"04-prepare-mirror":[],"05-verify-mirror":["mirror_snapshot_enabled"]},"apsara":{"mirror-build/05":["mirror_build_force","apsara_skip","mirror_restore_from_snapshot","mirror_snapshot_enabled"],"08b/08c":["platform_build_offline"],"08b/08d":["platform_build_offline"]}},
+    {"risk":"高风险","files":{"06-create-cluster-stack":[],"06a-build-agent-iso":["agent_iso_build"],"06b-reimage-masters":[],"07-install-cluster":[],"07-install-cluster-agent":[],"platform-security-audit":[]},"apsara":{"06/07":["agent_iso_build"]}},
+    {"risk":"变更","files":{"platform-security-audit":[],"platform-oadp":["oadp_action","oadp_confirm_cluster"],"08a-capi-core":[],"08-deploy-post-install":[]},"apsara":{"08a/08":[]}},
+    {"risk":"高风险","files":{"platform-security-audit":[],"10-prepare-worker-bootimage":"boot","platform-worker-client":["worker_client_action","worker_confirm_cluster"],"12-capa-machinedeployment":"workers"},"apsara":{"10/10":"boot","12/12":"workers"}},
+    {"risk":"按测试计费","files":{"13-csi-smoke":["csi_smoke_nas"],"14-ccm-smoke":["lb_wait_seconds"],"15-ccm-dataplane":["ccm_keep"],"platform-compatibility":["compatibility_cli"],"platform-regression":["regression_mode","regression_retries","regression_delay","regression_worker_source","regression_isolated","regression_confirm_platform","regression_confirm_cluster","regression_test_image"],"platform-acceptance":[]},"apsara":{}}
+  ],
+  "boot":["rhcos_qcow","bootimage_force_tcg","bootimage_become"],
+  "workers":["replicas_per_zone","worker_instance_type","autoscale_enabled","autoscale_min","autoscale_max","autoscale_cpu","autoscale_memory"],
+  "choices":{
+    "operator_oc_only":[true,false],"mirror_build_force":[true,false],"mirror_restore_from_snapshot":[true,false],"mirror_snapshot_enabled":[true,false],"apsara_skip":[["mirror-build"]],"platform_build_offline":[true,false],
+    "agent_iso_build":["mirror-ecs","container"],"oadp_action":["prepare"],"oadp_confirm_cluster":["〈独立核对的集群 ID〉"],
+    "rhcos_qcow":["〈操作机上已核对的镜像路径〉"],"bootimage_force_tcg":[true,false],"bootimage_become":[true,false],"worker_client_action":["create"],"worker_confirm_cluster":["〈独立核对的集群 ID〉"],
+    "replicas_per_zone":[1,2,3,4],"worker_instance_type":["ecs.g7.xlarge","ecs.g7.2xlarge","ecs.g7x-k25-c1m2.2xlarge"],"autoscale_enabled":[true],"autoscale_min":[0,1,2],"autoscale_max":[3,5,8],"autoscale_cpu":[4,8],"autoscale_memory":["16Gi","32Gi"],
+    "csi_smoke_nas":[false],"lb_wait_seconds":[180,240,300],"ccm_keep":[false],"compatibility_cli":["oc","kubectl"],
+    "regression_mode":["inspect","live"],"regression_retries":[60,90,120],"regression_delay":[5,10,20],"regression_worker_source":["caworkers-a","caworkers-b","caworkers-c"],
+    "regression_isolated":["〈待确认环境隔离〉"],"regression_confirm_platform":["public","apsara"],"regression_confirm_cluster":["〈独立核对的集群 ID〉"],"regression_test_image":["〈已核准的镜像地址及 SHA256 摘要〉"]
+  },
+  "clouds":[
+    {"id":"public","regions":["cn-wulanchabu","cn-hangzhou"],"zones":3,"perZone":8,"limits":[24,160,512,4800,6,8],"reserved":["10.14.128.0/17"]},
+    {"id":"apsara","regions":["apsara-lab"],"zones":2,"perZone":5,"limits":[16,112,320,3000,4,5],"reserved":["10.15.0.0/18"]}
+  ],
+  "checks":["安装与集群登记", "组件版本匹配", "OLM 安全审计", "云组件安装", "专用 Worker 身份", "Worker 池与扩缩容", "ECS 归属保护", "云盘读写与快照恢复", "CSI 停用与卸载保护", "身份系统集成", "负载均衡与网络", "回归检查", "ACM 目标与策略", "GitOps 交付与回退", "清理后人工验收"]
+}

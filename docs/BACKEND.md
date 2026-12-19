@@ -39,6 +39,8 @@
 
 GET workspace 同时返回 registry 和 queue。日志与任务可供三个角色查看。排队、取消、超时和显式重试见[操作说明](OPERATIONS.md#集群注册和执行队列)。
 
+启动本机 Ansible 子进程前，[执行队列](../backend/execution.py)再次校验固定动作和参数。Review 只接受登记别名、UID、来源、版本和 ReadOnly 标记，样例 UID 须与库存一致。Release 仅接受两个样例目标之一、40 位 Git 提交号和 1–10 的整数副本数。拒绝多余键、命令、原始凭据与替换入口。单文件向导的凭据引用和[安装白名单](OPERATIONS.md#安装参数与双云预评估)仅用于模拟，不是服务端授权。
+
 ## 运行形态与能力
 
 [启动形态](OPERATIONS.md#运行形态切换)固定为 Standalone 或 Operator。workspace 的 platform.architecture 返回 recommended、supported 和服务端进程架构 server（无法识别时为 unsupported）。这三项用于展示，不改变目标集群或镜像选择。platform 另包含 runtime、profile、capabilities、deliveryEnabled 及计划。前端隐藏不可用操作，后端独立校验目标、计划和能力。首次使用纯本地配置不需要平台审批，已有计划变更仍需复核。保留 Git 复核和租户权限。Operator 使用临时控制面的独立命名空间核对平台对象 spec 与 UID，重启后根据数据库重建。Standalone 无控制面依赖。

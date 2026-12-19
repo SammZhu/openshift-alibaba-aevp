@@ -1,10 +1,13 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const html=fs.readFileSync('index.html','utf8')
 const app={innerHTML:'',addEventListener(){},querySelector(){return null}}
-const context={document:{getElementById:()=>app},console,clearTimeout(){},setTimeout(){},window:{scrollTo(){}},assert}
+const samples=[]
+const context={samples,document:{getElementById:()=>app},console,clearTimeout(){},setTimeout(){},window:{scrollTo(){}},assert}
 const code=html.split('<script>')[1].split('</script>')[0]
 assert(!/\b(fetch|WebSocket|XMLHttpRequest)\s*\(/.test(code))
 vm.runInNewContext(code+';\n('+test.toString()+')()',context,{timeout:20000})
+fs.mkdirSync('artifacts/evidence-test',{recursive:true})
+fs.writeFileSync('artifacts/evidence-test/plans.jsonl',samples.map(x=>JSON.stringify(x)).join('\n')+'\n')
 function test(){
  assert.equal(Object.keys(catalog.books).length,55)
  assert.equal(Object.keys(catalog.flags).length,79)
@@ -53,6 +56,8 @@ function test(){
  assert(reject(fleet[5]))
  groups.push('new-lab');const third=create('new-public',0,3,0,1,0,2)
  assert(reject(third));bindingsForMode()['hub-main'].add(3);assert(!reject(third))
+ assert(conflicts([describe(third)]).some(x=>x.includes('凭据')))
+ for(const c of [third,fleet[0],fleet[2]])c.config.profile=2
  third.run.override=3;assert.equal(describe(third).workers,6)
  assert(conflicts([describe(third)]).some(x=>x.includes('GitOps')))
  gitops=false
@@ -66,7 +71,45 @@ function test(){
  assert(!conflicts([describe(fleet[0])]).length)
  assert.equal(describe(fleet[0]).workers,2)
  assert.equal(describe(fleet[2]).workers,2)
+ assert.equal(assess([describe(fleet[2])])[0].pool,'apsara/apsara-lab')
  const same=describe(fleet[0]);assert(conflicts([same,same]).length)
+ assert.throws(()=>cidr('10.0.0.1/16'))
+ assert.throws(()=>cidr('10.999.0.0/16'))
+ assert(overlaps(cidr('10.0.0.0/16'),cidr('10.0.128.0/17')))
+ assert(!overlaps(cidr('10.0.0.0/16'),cidr('10.1.0.0/16')))
+ assert(networkIssues({...same.config,private_subnet_cidr2:same.config.private_subnet_cidr},installation.clouds[0]).length)
+ assert(networkIssues({...same.config,mirror_private_ip:'10.1.0.2'},installation.clouds[0]).length)
+ for(const c of [fleet[0],fleet[2]]){
+  const t=describe(c),x=t.tasks[0]
+  assert(!validDraft({...c,config:{...c.config,secret:'raw'}}))
+  assert(!validDraft({...c,run:{...c.run,command:'raw'}}))
+  assert(!validDraft({...c,run:{...c.run,override:'1'}}))
+  assert(policyIssues({...t,credential:describe(fleet[c.cloud?0:2]).credential}).length)
+  for(const task of [{...x,file:'99-teardown'},{...x,file:'shell'},{...x,idx:4},{...x,params:{...x.params,ansible_connection:'local'}},{...x,params:{command:'raw'}}])
+   assert(!admitted(task,c.cloud))
+  assert(assess([t],2)[0].errors.length)
+  const old=c.net
+  c.net=14+c.cloud
+  assert(conflicts([describe(c)]).some(x=>x.includes('保留网段')))
+  c.net=old
+  Object.assign(c.run,{scale:1,max:2,capacity:c.cloud?1:0})
+  assert(assess([describe(c)])[0].peak===8*c.zone)
+  assert(assess([describe(c)],1)[0].errors.length)
+  c.run=newRun()
+  c.config.profile=1
+  assert(conflicts([describe(c)]).some(x=>x.includes('只读')))
+  c.run.start=4
+  assert(!conflicts([describe(c)]).length)
+  c.run=newRun();c.config.profile=2
+ }
+ fleet[2].zone=3
+ assert(conflicts([describe(fleet[2])]).some(x=>x.includes('可用区')))
+ fleet[2].zone=1
+ fleet[2].net=0
+ assert(assess(targets().map(describe))[0].warnings.some(x=>x.includes('互联')))
+ mode=0;assert(conflicts(targets().map(describe)).some(x=>x.includes('重叠')))
+ mode=1;fleet[2].net=1
+ assert(assess([same,same],1)[0].errors.some(x=>x.includes('超额')))
  const phases=['00a','00','mirror-build','03','04','05','08b','08c','08d','06','06a','06b','07','08a','08','10','12','13','14','15']
  let n=0
  for(const c of [fleet[0],fleet[2]]){
@@ -76,6 +119,8 @@ function test(){
    Object.assign(c.run,{start,end,smoke,checks})
    const list=listFor(i)
    assert(list.length)
+   assert(validDraft(c))
+   for(const t of list)assert(admitted(t,i),JSON.stringify(t))
    for(const t of list){
     assert(t.idx>=first(c.run)&&t.idx<=end)
     if(!t.file)continue
@@ -89,6 +134,10 @@ function test(){
     if(t.params.regression_mode==='inspect')assert(!('regression_isolated' in t.params))
     if(t.params.regression_mode==='live')assert(t.needs.includes('隔离确认'))
    }
+   const example=makeRun([describe(c)],0,n+1)
+   begin(example)
+   if(n%2)cancelRun(example)
+   samples.push(reportJSON(example))
    n++
   }
   c.run=newRun()
@@ -112,7 +161,7 @@ function test(){
    if(current.state==='running')advance(current)
    else{
     if(['failed','blocked'].includes(current.state)){
-     assert.equal(reportJSON(current).verdict,'NOT_TESTED')
+     assert.equal(reportJSON(current).verdict,'NOT_TESTED');samples.push(reportJSON(current))
      assert(current.tasks.slice(current.cursor+1).every(t=>t.state==='pending'))
     }
     acknowledge(current)
@@ -122,12 +171,21 @@ function test(){
   assert.equal(current.tasks.filter(t=>t.attempts>1).length,scene?1:0)
   assert(current.tasks.every(t=>t.state==='passed'));assert(execution().includes('已完成全部演练'))
   assert(reports().includes('未实测'));const out=reportJSON(current)
+  samples.push(out)
+  assert(out.targets.every(x=>x.checks.some(y=>y.grade==='E0')&&x.checks.some(y=>y.grade==='E2')))
+  current.tasks[0].events.push({text:'raw-secret'})
+  current.batch[0].credential='raw-secret'
+  const clean=JSON.stringify(reportJSON(current))
+  assert(!/raw-secret|fixture:|public-lab|apsara-lab|params|events|vpc_cidr/.test(clean))
+  current.batch[0].credential=credentialFor(fleet[0])
   assert(!out.liveEvidence);assert(out.targets.every(c=>c.checks.every(row=>row.real==='NOT_TESTED')))
   assert.equal(out.targets[0].checks.find(v=>v.name.includes('快照')).state,'skipped')
   assert.equal(out.targets[1].checks.find(v=>v.name.includes('快照')).state,'passed')
  }
  fleet[0].run.override=1;assert.equal(current.batch[0].workers,6)
- approved=true;fleet[0].run.override=4;start()
+ approved=true;approvalSnapshot=confirmation();fleet[0].run.override=4;start()
+ assert.equal(current.batch[0].workers,6)
+ approvalSnapshot=confirmation();start()
  assert.equal(current.batch[0].workers,8);assert.equal(fleet[0].run.override,0)
  cancelRun(current);assert.equal(current.state,'cancelled');assert.equal(reportJSON(current).targets[0].phases[0].state,'cancelled')
  for(const [id] of menus){screen=id;render();assert(!app.innerHTML.includes('undefined'),id)}
