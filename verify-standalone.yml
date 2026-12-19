@@ -3,6 +3,7 @@
   hosts: localhost
   connection: local
   gather_facts: false
+  vars_files: [standalone/fixture.yml, standalone/batch.yml]
   tasks:
     - name: Enforce isolated test settings before deployment
       ansible.builtin.assert:
@@ -13,10 +14,14 @@
           - instance is undefined and port is undefined and fixture is undefined
           - public_test is undefined and source is undefined and report is undefined
           - not (official_runtime | default(false) | bool and standalone_test_fixture | default(false) | bool)
+          - pg_run is match('^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
+    - name: Check the revision before creating a paired result
+      ansible.builtin.include_tasks: standalone/revision.yml
+      when: pg_run != 'unpaired'
     - name: Pull the immutable PostgreSQL 16 fixture for public CI
       when: standalone_test_fixture | default(false) | bool
       ansible.builtin.command:
-        argv: [podman, pull, docker.io/library/postgres@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a]
+        argv: [podman, pull, "{{ fixture_image }}"]
 - name: Deploy the prepared local image
   ansible.builtin.import_playbook: standalone.yml
   vars:
@@ -74,11 +79,18 @@
   hosts: localhost
   connection: local
   gather_facts: false
+  vars_files: [standalone/fixture.yml, standalone/batch.yml]
   vars:
     public_test: "{{ standalone_test_fixture | default(false) | bool }}"
     lock: "{{ lookup('file', 'standalone/postgresql.yml') | from_yaml }}"
     source: "{{ 'fixture' if public_test else 'redhat' }}"
     report:
+      format: aevp-pg16/v2
+      revision: "{{ tested_portal.Config.Labels['org.opencontainers.image.revision'] | default('unversioned') }}"
+      batch: "{{ pg_run }}"
+      portal_id: "{{ tested_portal.Id }}"
+      lock_sha256: "{{ lookup('file', 'standalone/postgresql.yml', rstrip=false) | hash('sha256') }}"
+      checks: {task_identity: PASS, backup_restore: PASS, shutdown: PASS}
       source: "{{ source }}"
       architecture: "{{ native_arch }}"
       manifest: "{{ pg_image.Digest }}"
@@ -87,10 +99,24 @@
       restart_restore: PASS
       official_runtime: "{{ 'NOT_RUN' if public_test else 'PASS' }}"
   tasks:
+    - name: Confirm both isolated containers actually stopped
+      ansible.builtin.command:
+        argv: [podman, container, inspect, "{{ item }}"]
+      loop: "{{ [test_name, test_name ~ '-pg16'] }}"
+      vars:
+        test_name: "{{ 'aevp-check-pg16' if public_test else 'aevp-check-redhat' }}"
+      register: final_state
+      changed_when: false
+      failed_when: >-
+        final_state.rc != 0 or (final_state.stdout | from_json)[0].State.Running or
+        (final_state.stdout | from_json)[0].State.ExitCode != 0 or
+        (final_state.stdout | from_json)[0].Image != (tested_portal.Id if item == test_name else pg_image.Id)
     - name: Bind official evidence to the lock and the actual running platform
       ansible.builtin.assert:
         that:
-          - native_arch == pg_image.Architecture
+          - native_arch == pg_image.Architecture and tested_portal.Architecture == native_arch
+          - pg_run == 'unpaired' or report.revision == checkout.stdout
+          - not public_test or pg_image.Digest == fixture_image.split('@')[1]
           - public_test or pg_image.Digest == lock.platforms[native_arch]
           - public_test or pg_image.Config.Labels.name == 'rhel9/postgresql-16'
           - tested_postgres.startswith('postgres (PostgreSQL) 16.')

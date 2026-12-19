@@ -3,6 +3,7 @@
   hosts: localhost
   gather_facts: false
   connection: local
+  vars_files: [standalone/fixture.yml]
   vars:
     action: "{{ standalone_action | default('deploy') }}"
     instance: "{{ standalone_name | default('aevp-lite') }}"
@@ -20,7 +21,7 @@
     fixture: "{{ standalone_test_fixture | default(false) | bool }}"
     db_uid: "{{ 999 if fixture else 26 }}"
     db_bin: "{{ '/usr/lib/postgresql/16/bin' if fixture else '/usr/bin' }}"
-    db_source: "{{ 'docker.io/library/postgres@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a' if fixture else pg_ref }}"
+    db_source: "{{ fixture_image if fixture else pg_ref }}"
     db_bundle: "{{ playbook_dir }}/artifacts/postgresql-16.dir"
     db_tag: "localhost/aevp-rhel9-postgresql-16:{{ arch }}-{{ db_lock.platforms[arch][7:19] }}"
     db_owner: "io.aevp.managed=postgresql-v1"
@@ -29,7 +30,7 @@
     - name: Validate action, instance and local image
       ansible.builtin.assert:
         that:
-          - action in ['build','pull-db','verify','verify-portal','export','export-portal','import','import-portal','deploy','status','stop','start']
+          - action in ['build','pull-db','verify','verify-portal','export','export-portal','import','import-portal','verify-transfer','deploy','status','stop','start']
           - instance is match('^aevp-[a-z0-9-]{1,32}$')
           - port | string is match('^[0-9]{4,5}$') and 1024 <= port|int <= 65535
           - image is match('^localhost/[a-z0-9-]+:[a-zA-Z0-9._-]+$')
@@ -53,9 +54,12 @@
       ansible.builtin.assert:
         that: arch == native_arch
       when: action not in ['status','stop']
+    - name: Bind builds from a Git checkout to the source revision
+      ansible.builtin.include_tasks: standalone/revision.yml
+      when: action == 'build' and (playbook_dir ~ '/.git') is exists
     - name: Build the execution image only on the preparation host
       ansible.builtin.command:
-        argv: [podman, build, --layers, -t, "{{ image }}", "{{ playbook_dir }}"]
+        argv: [podman, build, --layers, --label, "org.opencontainers.image.revision={{ checkout.stdout if checkout.stdout is defined and not changes.stdout else 'unversioned' }}", -t, "{{ image }}", "{{ playbook_dir }}"]
       when: action == 'build'
     - name: Validate the UBI image before use or transfer
       ansible.builtin.include_tasks: integration/ubi.yml
@@ -88,7 +92,22 @@
         path: "{{ bundle }}"
         checksum_algorithm: sha256
       register: packed
-      when: action in ['export','import','export-portal','import-portal']
+      when: action in ['export','import','export-portal','import-portal','verify-transfer']
+    - name: Refuse substituted inputs before reading the archive
+      when: action in ['import','import-portal','verify-transfer']
+      ansible.builtin.assert:
+        that:
+          - packed.stat.exists and packed.stat.isreg and not packed.stat.islnk
+          - packed.stat.checksum == standalone_sha256 | default('')
+    - name: Check Portal OCI layout, native platform, tag, base and every blob without loading
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", standalone/transfer.py, portal, "{{ bundle }}", "{{ native_arch }}", "{{ image }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      when: action in ['export','import','export-portal','import-portal','verify-transfer']
+    - name: Check the database directory without loading images
+      ansible.builtin.include_tasks: standalone/image.yml
+      when: action == 'verify-transfer'
     - name: Show the digest for separate verification
       ansible.builtin.debug:
         msg: "standalone_sha256={{ packed.stat.checksum }}"
@@ -96,11 +115,6 @@
     - name: Load an authenticated offline bundle
       when: action in ['import','import-portal']
       block:
-        - name: Check the externally supplied digest before loading
-          ansible.builtin.assert:
-            that:
-              - packed.stat.exists and packed.stat.isreg
-              - packed.stat.checksum == standalone_sha256 | default('')
         - name: Import the pinned database for authorized transfer
           ansible.builtin.include_tasks: standalone/image.yml
           when: action == 'import'
@@ -111,7 +125,7 @@
           ansible.builtin.include_tasks: integration/ubi.yml
     - name: Finish image preparation
       ansible.builtin.meta: end_play
-      when: action in ['build','pull-db','verify','export','import','verify-portal','export-portal','import-portal']
+      when: action in ['build','pull-db','verify','export','import','verify-portal','export-portal','import-portal','verify-transfer']
     - name: Detect an existing instance
       ansible.builtin.command:
         argv: [podman, container, exists, "{{ instance }}"]

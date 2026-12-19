@@ -1,0 +1,6 @@
+---
+- name: Verify Skopeo directory against the locked native PostgreSQL manifest
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", standalone/transfer.py, postgres, "{{ db_bundle }}", "{{ native_arch }}", "{{ db_lock.platforms[native_arch] }}"]
+    chdir: "{{ playbook_dir }}"
+  changed_when: false

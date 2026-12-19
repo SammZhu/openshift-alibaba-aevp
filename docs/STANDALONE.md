@@ -11,6 +11,7 @@
 ## 准备
 
 - 使用普通用户及该用户专属的本地 rootless Podman 5 或更高版本，支持 keep-id 的 uid 和 gid 映射。管理员预置子 UID/GID、容器网络和独立的用户主目录。持久化目录需支持 SELinux 私有重标记。不要使用共享目录或已有数据库目录。
+- 若要生成或汇总双架构报告，准备机、运行机和汇总机均需 Git 及相同提交的干净工作副本，产物放入 `artifacts/`。构建会记录提交 SHA，源码压缩包或有改动的工作区只能生成未标记版本的实验镜像，不能用于成对验收。
 - 目标机预置 Python 3.11–3.13 和 ansible-core 2.18.20。无需在主机安装数据库和 Node。使用对应架构的可信镜像，在仓库根目录运行命令。下述构建需联网，已备妥归档的隔离主机可跳过构建，直接导入。
 - 准备机需有 Red Hat 仓库授权，遵循订阅和镜像使用条款。交互登录使用当前用户，无需把凭据交给 Playbook。两端如需离线传输，请预装 Skopeo 并使用本机 Podman 存储。
 - 有软件源的准备机可用以下命令准备控制端。隔离机使用预置的相同环境并激活虚拟环境。
@@ -52,9 +53,12 @@ ansible-playbook -i localhost, standalone.yml -e standalone_action=export
 
 ```sh
 read -r AEVP_SHA256
+ansible-playbook -i localhost, standalone.yml -e standalone_action=verify-transfer -e "standalone_sha256=$AEVP_SHA256"
 ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e "standalone_sha256=$AEVP_SHA256"
 ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
 ```
+
+运行 `read` 时粘贴独立取得的 64 位十六进制摘要。逐行执行，失败即停止。只读检查使用当前 rootless Podman 引擎确定目标架构，无需登录。它核对 Portal OCI 的单镜像引用、标签、非 root 用户与 UBI 基线，检查 Skopeo 目录内的官方清单、产品与版本，并对两个镜像的配置和每个引用层核对大小和摘要。无需解包或运行镜像。导出和导入都会自动执行内容检查，导入先验完两套内容才写镜像存储。请在受控目录中操作，检查和导入期间禁止并发修改。两个写入操作没有事务回滚，若磁盘或引擎中断，需复查本地标签后重试。
 
 ## 启动与维护
 
@@ -101,7 +105,7 @@ rules:
 
 ## 双架构专项验证
 
-在仓库根目录使用前述 Ansible 环境。第一条只读取[快照](../fixtures/postgresql-16.json)和锁文件，无需 Podman 或登录。第二条还会访问 Red Hat 目录的 [AMD64 记录](https://catalog.redhat.com/api/containers/v1/images/id/6b24485ac708d9fb949dc6b5)和 [ARM64 记录](https://catalog.redhat.com/api/containers/v1/images/id/6b244864ca013ceb99a37717)，联网失败即终止。目录中登记的 registry.access.redhat.com 仅用于核对产品信息，拉取使用 registry.redhat.io。
+在仓库根目录使用前述 Ansible 环境。第一条离线读取[快照](../fixtures/postgresql-16.json)、锁文件和工作流，同时运行合成的 OCI、Skopeo 目录与报告反例测试，无需 Podman 或登录。第二条还会访问 Red Hat 目录的 [AMD64 记录](https://catalog.redhat.com/api/containers/v1/images/id/6b24485ac708d9fb949dc6b5)和 [ARM64 记录](https://catalog.redhat.com/api/containers/v1/images/id/6b244864ca013ceb99a37717)，联网失败即终止。目录中登记的 registry.access.redhat.com 仅用于核对产品信息，拉取使用 registry.redhat.io。
 
 ```sh
 ansible-playbook -i localhost, verify-postgresql.yml
@@ -110,15 +114,29 @@ ansible-playbook -i localhost, verify-postgresql.yml -e refresh_catalog=true
 
 核对已发布状态、共同索引、两个独立平台摘要、组件标签及版本。报告位于 `artifacts/postgresql/snapshot.json` 和 `live.json`，均标记 `runtime: NOT_RUN`。升级时从上述 API 按新记录 ID 取回对应字段，保留快照现有结构，同步更新锁、快照和文档链接，再运行这两条命令。请按本次退出状态和产物时间判断结果，旧报告不能证明新一次执行成功。
 
-**授权实跑**　在 AMD64 和 ARM64 各准备一台干净的原生 Linux 主机，使用同一提交。每台先按“准备”拉取并构建，或按“隔离环境交付”导入同架构镜像。然后在各自的仓库根目录执行下列入口。可加 `-e expected_arch=amd64` 或 `-e expected_arch=arm64` 校验主机，参数不会改变镜像选择。
+**授权实跑**　在 AMD64 和 ARM64 各准备一台干净的原生 Linux 主机，使用同一提交。每台先按“准备”拉取并构建，或按“隔离环境交付”导入同架构镜像。在两端设置同一个全新批次名，替换下方示例值后在各自仓库根目录运行。批次以英文字母开头，只含字母、数字、下划线和短横线，最长 64 位。可加 `-e expected_arch=amd64` 或 `-e expected_arch=arm64` 校验主机，参数不会改变镜像选择。
 
 ```sh
-ansible-playbook -i localhost, verify-postgresql-runtime.yml
+PG_BATCH=siteA-001
+ansible-playbook -i localhost, verify-postgresql-runtime.yml -e "pg_batch=$PG_BATCH"
 ```
 
-入口会检查锁、已准备的 UBI 和官方镜像，然后执行下节回归。禁止传入公开测试镜像。验收需要同一提交的 `artifacts/postgresql/redhat-amd64.json` 和 `redhat-arm64.json` 均为 `official_runtime: PASS`，且 manifest 分别匹配锁。报告只含镜像标识、版本与结果，归档时一并记录提交 SHA。
+入口会检查锁、已准备的 UBI 和官方镜像，然后执行下节回归。禁止传入公开测试镜像。报告采用 `aevp-pg16/v2`，记录批次、构建提交、锁文件摘要、镜像标识、版本和检查结果。省略批次得到 `unpaired`，仅供单机复查。
 
-也可在合并后手动运行 [Red Hat PostgreSQL 16 native acceptance](../.github/workflows/postgresql.yml)。管理员先确认服务账号获准在 GitHub 托管运行器使用，创建仅限 main、要求审批的 `postgresql-acceptance` 环境，设置环境机密 `RH_REGISTRY_USER` 和 `RH_REGISTRY_TOKEN`。在 Actions 选择该工作流并从 main 运行，检查两个原生任务与 `pg16-redhat-*` 产物。Ansible 只在拉取时写临时登录文件，完成或失败后清除。此流程会联网复核目录，不发布镜像。没有授权时不要运行。
+也可在合并后手动运行 [Red Hat PostgreSQL 16 native acceptance](../.github/workflows/postgresql.yml)。管理员先确认服务账号获准在 GitHub 托管运行器使用，创建仅限 main、要求审批的 `postgresql-acceptance` 环境，设置环境机密 `RH_REGISTRY_USER` 和 `RH_REGISTRY_TOKEN`。在 Actions 选择该工作流并从 main 运行，检查两个原生任务和汇总任务，归档 `pg16-redhat-*` 与 `pg16-pair-redhat` 产物。Ansible 只在拉取时写临时登录文件，完成或失败后清除。此流程会联网复核目录，不发布镜像。没有授权时不要运行。
+
+## 双架构报告汇总
+
+在同一提交的干净 Git 工作副本内，将可信的 `redhat-amd64.json` 和 `redhat-arm64.json` 放入 `artifacts/postgresql/`。设置与实跑时相同的批次名并运行。只需 Git 与 Ansible，无需镜像、凭据或 Podman。
+
+```sh
+PG_BATCH=siteA-001
+ansible-playbook -i localhost, verify-postgresql-pair.yml -e "pg_batch=$PG_BATCH"
+```
+
+仅在本次命令成功时读取 `artifacts/postgresql/pair-redhat-<批次>.json`。两份报告须来自当前 HEAD、同一批次和锁文件，分别匹配原生摘要，补丁版本相同，镜像 ID 各自独立。任务身份、备份恢复与正常停机都须通过。缺失、旧格式、额外字段、不同来源或出现失败即阻止汇总。输出包含原报告摘要，保留原始产物和可信来源记录。报告本身没有签名，只能核对一致性，不能证明来源、现场验收或认证状态。不要复用批次或沿用先前成功产物。
+
+GitHub Actions 自动采用 `gh-<运行 ID>-<尝试次数>`，重试请重跑全部任务。公开 CI 的汇总仅使用 `fixture-amd64.json` 和 `fixture-arm64.json`。离线复核时使用对应 push 提交和批次，在上述汇总命令后加 `-e pg_source=fixture`，读取 `pair-fixture-<批次>.json`。PR 产物对应临时合并提交。测试镜像汇总的 `official_runtime` 始终为 `NOT_RUN`。
 
 ## 回归
 

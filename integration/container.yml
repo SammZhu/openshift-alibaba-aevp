@@ -49,6 +49,17 @@
           - check_task.json.queue[0].logs | length >= 3
           - check_task.json.verdict == 'NOT_TESTED'
 
+    - name: Retain the successful task identity in memory
+      when: not read_only
+      ansible.builtin.set_fact:
+        first_task: "{{ check_task.json.queue[0].id }}"
+    - name: Require the same task and verified backup after restart
+      when: read_only
+      ansible.builtin.assert:
+        that:
+          - check_task.json.queue[0].id == first_task
+          - check_task.json.backups[0].id == restored.json.backups[0].id
+          - check_task.json.backups[0].state == 'Verified'
     - name: Exercise PostgreSQL client compatibility across the private socket
       when: not read_only
       block:

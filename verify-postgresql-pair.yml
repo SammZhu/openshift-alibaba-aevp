@@ -1,0 +1,37 @@
+---
+- name: Check a single batch of native PostgreSQL 16 reports without registry access
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [standalone/batch.yml]
+  vars:
+    evidence_source: "{{ pg_source | default('redhat') }}"
+  tasks:
+    - name: Require a shared batch and explicit selection for public fixtures
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - evidence_source in ['fixture','redhat']
+          - pg_run != 'unpaired' and pg_run is match('^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
+          - not standalone_test_fixture | default(false) | bool
+    - name: Identify the expected commit
+      ansible.builtin.include_tasks: standalone/revision.yml
+    - name: Validate the reviewed lock and catalog snapshot
+      ansible.builtin.include_tasks: standalone/catalog.yml
+      vars:
+        lock: "{{ lookup('file','standalone/postgresql.yml') | from_yaml }}"
+        record: "{{ (lookup('file','fixtures/postgresql-16.json') | from_json)[cpu] }}"
+      loop: [amd64, arm64]
+      loop_control: {loop_var: cpu}
+    - name: Reject mismatched, incomplete or substituted reports
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", standalone/evidence.py, "{{ evidence_source }}", "{{ pg_run }}", "{{ checkout.stdout }}"]
+        chdir: "{{ playbook_dir }}"
+      register: pair
+      changed_when: false
+    - name: Write the batch-specific summary only after both reports pass
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/artifacts/postgresql/pair-{{ evidence_source }}-{{ pg_run }}.json"
+        content: "{{ pair.stdout | from_json | to_nice_json }}"
+    - ansible.builtin.debug:
+        msg: "{{ pair.stdout | from_json }}"

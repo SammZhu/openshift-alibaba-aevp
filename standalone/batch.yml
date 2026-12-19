@@ -1,0 +1,3 @@
+---
+# Leave an unpaired local smoke run usable without treating it as dual-platform evidence.
+pg_run: "{{ ('gh-' ~ lookup('env','GITHUB_RUN_ID') ~ '-' ~ lookup('env','GITHUB_RUN_ATTEMPT')) if lookup('env','GITHUB_ACTIONS') == 'true' else pg_batch | default('unpaired') }}"

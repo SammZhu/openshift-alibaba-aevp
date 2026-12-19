@@ -34,6 +34,10 @@
           - ci.jobs.standalone.strategy.matrix.include == runners
           - ci.jobs.operator.strategy.matrix.include == runners
           - job.strategy.matrix.include == runners
+          - ci.jobs['postgresql-pair'].needs == 'standalone'
+          - acceptance.jobs['postgresql-pair'].needs == 'official'
+          - "'pg_source=fixture' in (ci.jobs['postgresql-pair'] | to_json)"
+          - "'pg_source=fixture' not in (acceptance | to_json)"
           - acceptance['on'] == {'workflow_dispatch':none}
           - acceptance.permissions == {'contents':'read'}
           - job.environment == 'postgresql-acceptance' and 'refs/heads/main' in job['if']
@@ -64,6 +68,12 @@
       loop: "{{ baseline.supported }}"
       loop_control: {loop_var: cpu, index_var: idx}
       when: live
+    - name: Replay synthetic archive, layer, restart and cross-run evidence failures
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/standalone.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      when: not official_runtime | default(false) | bool
     - name: Exercise host resolution and refusal paths
       ansible.builtin.include_tasks: integration/architecture.yml
       when: not official_runtime | default(false) | bool

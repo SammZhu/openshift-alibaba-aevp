@@ -31,6 +31,11 @@
       - labels.description | trim | length > 0
     fail_msg: Expected the non-root AEVP UBI image matching this checkout. Review the image and source before deploying.
 
+- name: Remember the Portal image tested before restarting the pair
+  ansible.builtin.set_fact:
+    tested_portal: "{{ (desired.stdout | from_json)[0] }}"
+  when: action == 'deploy' and instance in ['aevp-check-redhat','aevp-check-pg16']
+
 - name: Exercise the trusted image with no network or host data
   when: action in ['build','verify','verify-portal']
   ansible.builtin.command:

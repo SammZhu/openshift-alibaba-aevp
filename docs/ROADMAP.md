@@ -14,7 +14,7 @@
 | [Operator 离线模拟](OPERATOR.md) | 6 类业务 CRD、双域样例、审批与撤销、重启对账、模拟作业与报告。离线检查对象结构和状态转换 |
 | [持久化与 GitOps](PERSISTENCE.md) | PostgreSQL 作业与事件记录、跨进程恢复、模拟 ApplicationSet、发布状态、备份恢复及 Portal 导入 |
 | [项目控制台](BACKEND.md) | 两套本机租户与角色隔离、Git 差异与复核、回退提案、备份申请与独立库验证 |
-| [Standalone](STANDALONE.md) | UBI 10 Portal 与独立 Red Hat PostgreSQL 16 镜像锁、rootless 双容器、可选只读注册、本地队列、取消、超时和重启恢复 |
+| [Standalone](STANDALONE.md) | UBI 10 Portal 与独立 Red Hat PostgreSQL 16 镜像锁、rootless 双容器、离线导入前逐层核验、同批次双架构报告汇总、可选只读注册、本地队列、取消、超时和重启恢复 |
 | Lite 默认入口 | Standalone 和 Operator 两种离线形态。直接清单、手动交付、本机 Ansible 检查、27 种提供方组合及失败阻断 |
 | [平台初始化](PLATFORM.md) | 5 类平台 CRD、企业版与社区版混合选择、回环 HTTP 探测、审批、归属及断点重试 |
 | 临时控制面 | 创建 11 类资源并验证 CEL、状态隔离、409、403 与 Apsara 协调回写 |
@@ -32,7 +32,7 @@
 
 ## P1 · 授权试点
 
-先在有订阅的 AMD64 和 ARM64 RHEL 主机分别完成 [Red Hat PostgreSQL 16 官方镜像验收](STANDALONE.md#双架构专项验证)、Skopeo 保留摘要的离线传输及 Podman 部署，再验证常驻 Operator 的 SCC、OLM 安装升级与最小权限、双形态数据迁移和故障恢复演练。在获授权的环境逐项验证 ACM / OCM、OpenShift GitOps / Argo CD 和 AAP / AWX 的真实 API、证书、授权与扩展，建立实测兼容矩阵。先完成只读接入，再解锁有变更的操作。每一项在公有云和 Apsara 独立记录版本、授权、证据和清理结果。
+公开 CI 的双架构汇总只验证测试镜像。先在有订阅的 AMD64 和 ARM64 RHEL 主机分别完成 [Red Hat PostgreSQL 16 官方镜像验收](STANDALONE.md#双架构专项验证)、Skopeo 保留摘要的离线传输及 Podman 部署，再验证常驻 Operator 的 SCC、OLM 安装升级与最小权限、双形态数据迁移和故障恢复演练。在获授权的环境逐项验证 ACM / OCM、OpenShift GitOps / Argo CD 和 AAP / AWX 的真实 API、证书、授权与扩展，建立实测兼容矩阵。先完成只读接入，再解锁有变更的操作。每一项在公有云和 Apsara 独立记录版本、授权、证据和清理结果。
 
 | 顺序 | 工作 | 进入下一步的条件 |
 | --- | --- | --- |

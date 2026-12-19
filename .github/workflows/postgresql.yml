@@ -47,3 +47,29 @@ jobs:
             artifacts/postgresql/redhat-${{ matrix.arch }}.json
           retention-days: 7
           if-no-files-found: error
+  postgresql-pair:
+    name: PostgreSQL 16 · redhat pair
+    needs: official
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ansible-core==2.18.20
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: pg16-redhat-*
+          path: artifacts/postgresql
+          merge-multiple: true
+      - name: Require matching native reports from this run and checkout
+        run: ansible-playbook -i localhost, verify-postgresql-pair.yml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pg16-pair-redhat
+          path: artifacts/postgresql/pair-redhat-*.json
+          retention-days: 7
+          if-no-files-found: error
