@@ -18,7 +18,7 @@
 
 ## 接口
 
-路径均以 `/api/v1/` 开头。非 SSO 请求使用 `Authorization: Bearer <当前模式的访问令牌>`，写请求使用 application/json，默认限制 1024 字节，库存生成、采集、导入和计划复算四个接口限 16384 字节。link-evidence 请求限 262144 字节。拒绝重复 JSON 键。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。
+路径均以 `/api/v1/` 开头。非 SSO 请求使用 `Authorization: Bearer <当前模式的访问令牌>`，写请求使用 application/json，默认限制 1024 字节，库存生成、采集、导入和两种计划复算共五个接口限 16384 字节。link-evidence 请求限 262144 字节。拒绝重复 JSON 键。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。
 
 | 方法与路径 | 角色 | 输入及结果 |
 | --- | --- | --- |
@@ -27,6 +27,8 @@
 | POST set-budget | reviewer | version 和 monthlyFen。版本从 0 开始，人民币分须为正整数 |
 | POST freeze-install | engineer | digest 为评估摘要。验证费用、库存和授权后生成独立冻结摘要 |
 | POST approve-install / reject-install | reviewer | digest 为冻结摘要。复核人不能是提交人，每条只允许一次决定 |
+| POST plan-deployment | engineer | inventory 为已采集库存摘要，wizard 含 hubMode 与 clusters，按 GET workspace 的 planning.wizard.defaults 填写。后端独立生成六阶段、组件字段与固定路由。成功后按评估摘要 freeze-install，再由 reviewer 复核 |
+| POST run-deployment | engineer | 仅接受 digest，必须对应已批准的部署冻结计划。复用 Installation 原子预留与幂等键，禁止与 run-install 互换。planning.deployments 返回最近 20 批，活动优先。cancel 和 retry 只接收执行 id |
 | POST run-install | engineer | digest 为已批准的冻结摘要。复核人不可派单。相同摘要只创建一个 Installation 作业。入队和预留同一事务提交，超出项目并发额度返回 409 |
 | POST link-evidence | reviewer | frozen 为冻结摘要，report 为脱敏 v3 对象。复核人须与提交及执行身份分离。相同复核幂等，禁止覆盖。见[独立验签](OPERATIONS.md#关联回执与独立验签) |
 | POST sample-inventory / import-inventory | engineer | 空对象生成当前样例，或提交[库存快照](../fixtures/inventory.json)。account 只能匹配已登录项目 |
@@ -45,6 +47,8 @@
 | POST backup | engineer | 空对象。运行 Ansible 备份本租户的数据库 |
 | POST request-restore | engineer | id。可对 Ready 或 Rejected 记录发起恢复申请 |
 | POST verify-restore / reject-restore | reviewer | id。只处理 Requested 记录，验证还原或驳回 |
+
+[集群部署](OPERATIONS.md#从界面部署-openshift-集群)使用固定 Local Playbook 或本机 AAP 模拟器。调度方式由冻结输入决定。下载的部署回执单独核验，link-evidence 仅处理预检回执。
 
 GET workspace 同时返回 registry 和 queue。日志与任务可供三个角色查看。排队、取消、超时和显式重试见[操作说明](OPERATIONS.md#集群注册和执行队列)。
 

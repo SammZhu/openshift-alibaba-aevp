@@ -4,6 +4,8 @@
 
 ## 部署范围
 
+启动管理服务后可进入[集群部署向导](OPERATIONS.md#从界面部署-openshift-集群)。容器内 Local 只在本地运行六阶段 Ansible 检查，AAP 仅模拟调度。请勿挂载云密钥或真实安装工作目录。
+
 目标主机是独立 RHEL 9 管理机。[架构基线](../src/architecture.json)默认推荐 AMD64（x86_64），同时适配 ARM64（aarch64）。Podman 依据引擎所在的 Linux 主机自动选择原生镜像。浏览器和目标集群的架构不参与选择。构建、拉取、导入、启动和部署遇到不支持的架构时停止，已有实例仍可查询状态和停机。上游目录中的 s390x 和 ppc64le 不在本项目适配范围。P0 使用相互独立的非 root Portal 和 PostgreSQL 16 容器，不依赖 OpenShift、ACM、GitOps 或 AAP。Portal 采用 UBI 10，x86_64 主机需支持 x86-64-v3。数据库使用 [Red Hat 官方 RHEL 9 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142)。CI 使用 Linux Podman，尚未完成 RHEL 实机、SELinux enforcing、断电恢复和生产验收。
 
 仅供可信单用户机器短期使用。每次服务会话最长一小时，结束后需手动 start。容器不配置开机自启、外部路由或 TLS 登录。临时令牌可访问本机演练数据，不要共享、转发端口或上传数据目录。

@@ -83,6 +83,14 @@ def close(db, ident, phase, signer=None):
                 inputDigest=digest(doc["request"]), taskDigest=digest(projection(doc)),
                 hubMode=doc["request"]["hubMode"], reservation=digest(hold), monthlyFen=hold["monthlyFen"],
                 acquired=start.isoformat(), finished=end.isoformat(), outcome=phase, verdict="NOT_TESTED")
+    if "deployment" in doc["result"]:
+        from deployment import results
+        body["deployment"] = results(db, ident)
+        body["mode"] = "Simulation"
+        body["workflowDigest"] = digest(doc["result"]["deployment"])
+        if phase == "Succeeded":
+            require({t["name"] for t in body["deployment"]} == {t["name"] for t in doc["result"]["targets"]})
+            require(all(t["state"] == "Succeeded" and t["completed"] == 6 for t in body["deployment"]))
     require(phase != "Succeeded" or signer is not None)
     proof = signed(signer, body)["signature"] if signer else None
     db.execute("""UPDATE installation_attempts SET released=%s,receipt=%s,proof=%s
@@ -92,6 +100,7 @@ def close(db, ident, phase, signer=None):
 def check_report(report, receipt):
     validate(encode(report))
     require(report["format"] == "aevp-evidence/v3" and report["quota"] == 0 and report["state"] == "passed")
+    require("deployment" not in receipt)
     require(receipt["outcome"] == "Succeeded" and receipt["verdict"] == "NOT_TESTED")
     require(report["receiptDigest"] == digest(receipt) and report["inputDigest"] == receipt["inputDigest"])
     require(report["hubMode"] == receipt["hubMode"])

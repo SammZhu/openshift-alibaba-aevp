@@ -15,11 +15,14 @@ import native
 import install_gate
 import receipts
 import registration
+import deployment
 from repository import Conflict
 
 
 def log(db, ident, phase, message, signer=None):
     if phase in ("Succeeded","Failed","Cancelled"):
+        if phase != "Succeeded":
+            deployment.finish(db, ident, phase)
         receipts.close(db, ident, phase, signer)
     db.execute("""UPDATE executions SET phase=%s,updated_at=clock_timestamp(),
                  logs=array_append(logs, to_char(clock_timestamp() AT TIME ZONE 'UTC','HH24:MI:SS') || ' UTC ' || %s)
@@ -129,7 +132,20 @@ def allowed_fields(kind, fields):
 def run_play(kind, fields, stopped, timeout=60):
     if not allowed_fields(kind, fields):
         raise Conflict()
-    play = PLAYS[kind]
+    return subprocess_play(PLAYS[kind], fields, stopped, timeout)
+
+
+def run_local(item, intent, count, stopped, update):
+    # Only the compiler's frozen, server-validated target may reach this private entry.
+    from deploy_plan import PLAY
+    if item["route"]["executor"] != "Local" or not re.fullmatch("[a-f0-9]{64}", intent):
+        raise Conflict()
+    fields = dict(simulation=True, intent=intent, cluster=item, checkpoint=count)
+    return subprocess_play(PLAY, fields, stopped, 60, update)
+
+
+def subprocess_play(play, fields, stopped, timeout, update=None):
+    from pathlib import Path
     # No caller-provided command, inventory, environment, callbacks or remote credentials.
     with tempfile.TemporaryDirectory() as home:
         env = dict(PATH=os.environ["PATH"], HOME=home, LANG="en_US.UTF-8" if os.uname().sysname == "Darwin" else "C.UTF-8",
@@ -140,13 +156,23 @@ def run_play(kind, fields, stopped, timeout=60):
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic()+timeout
         try:
-            while child.poll() is None:
+            count = fields.get("checkpoint", 0)
+            while True:
+                status = child.poll()
+                if update:
+                    while count < 6 and (marker := Path(home)/("stage-"+str(count))).is_file():
+                        if marker.read_text().strip() != fields["intent"]:
+                            raise Conflict()
+                        count += 1
+                        update(None, count, "Running")
+                if status is not None:
+                    break
                 if stopped():
                     return "Cancelled"
                 if time.monotonic() >= deadline:
                     return "Timed out"
                 time.sleep(0.15)
-            return "Passed" if child.returncode == 0 else "Playbook failed"
+            return "Passed" if child.returncode == 0 and (not update or count == 6) else "Playbook failed"
         finally:
             if child.poll() is None:
                 terminate(child)
@@ -196,7 +222,7 @@ class Worker(threading.Thread):
                 with self.lock, connect(space.database) as db:
                     if key != "install-"+payload["frozen"]:
                         raise Conflict()
-                    install_gate.check_hold(db, space, ident, payload["frozen"])
+                    doc = install_gate.check_hold(db, space, ident, payload["frozen"])
                     args = install_gate.prepare(db, space, payload)
             elif kind == "Review":
                 info = registration.probe(space.account, target)
@@ -209,10 +235,15 @@ class Worker(threading.Thread):
                     if space.route(db, target, payload["revision"], self.validators) != payload:
                         raise Conflict()
                 args = dict(target=target, revision=payload["revision"], replicas=payload["replicas"])
+            deploying = kind == "Installation" and "deployment" in doc["result"]
             with connect(space.database) as db:
                 if db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0] == "Running":
-                    log(db, ident, "Running", "Identity verified. Starting fixed Ansible check")
-            result = run_play(kind, args, lambda: self.cancelled(ident)) if not self.cancelled(ident) else "Cancelled"
+                    log(db, ident, "Running", "Starting approved offline deployment" if deploying
+                        else "Identity verified. Starting fixed Ansible check")
+            if deploying:
+                result = deployment.perform(self, ident, payload["frozen"], doc)
+            else:
+                result = run_play(kind, args, lambda: self.cancelled(ident)) if not self.cancelled(ident) else "Cancelled"
             with self.lock, connect(space.database) as db:
                 phase = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0]
                 if self.shutdown.is_set() or phase == "Cancelling":
@@ -228,7 +259,8 @@ class Worker(threading.Thread):
                         record_release(db, self.validators, target, key.removeprefix("release-"+target+"-"), payload)
                     else:
                         registration.register(db, space.account, target)
-                    log(db, ident, "Succeeded", "Ansible checks passed. No cluster writes", space.signer)
+                    log(db, ident, "Succeeded", "Simulation completed. NOT_TESTED" if deploying
+                        else "Ansible checks passed. No cluster writes", space.signer)
         except Exception as error:
             with self.lock, connect(space.database) as db:
                 phase = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0]

@@ -1,5 +1,7 @@
 # AEVP 操作指南
 
+**先确认部署对象。** 本指南可安装 AEVP 管理服务。使用[集群部署向导](#从界面部署-openshift-集群)演练新建 OpenShift 集群，或通过「安装评估」导入已有计划做预检。两个入口都不会写入云环境。实机交付条件见[开发路线](ROADMAP.md#从-portal-部署-openshift-集群)。
+
 独立主机参阅 [RHEL 与 Podman 部署及离线交付](STANDALONE.md)。从源码运行 Lite 请按下一节操作。若只体验单文件安装原型，解压后打开仓库根目录的 [index.html](../index.html) 即可使用。页面自带脚本、样式和目录快照，无需服务器、网络、账号或安装依赖。请用支持 JavaScript 的浏览器打开。刷新会重置样例与历史，保留记录请先导出 JSON 或打印。
 
 管理机推荐 AMD64（x86_64），同时适配 ARM64（aarch64）。项目控制台「快速开始」展示 Portal 服务端架构，单文件安装向导只展示规划建议。Standalone 的数据库由 Podman 按宿主机自动选择，详见[双架构专项验证](STANDALONE.md#双架构专项验证)。下文临时 API Server 的工具缓存支持范围单独列出。
@@ -12,7 +14,7 @@ ansible-playbook -i localhost, verify-postgresql.yml
 
 ## 项目控制台
 
-本机服务和单文件向导使用不同的入口。项目控制台提供平台初始化、后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者仅通过手工导出的计划输入交换安装选项，见[安装评估](#安装评估与凭据授权)。
+项目控制台提供部署向导、平台初始化、后端查询、发布演练和备份复核。拓扑、合成快照和完整参数目录可在根目录 index.html 单独浏览。单文件原型仅通过导出文件接入[安装评估](#安装评估与凭据授权)。
 
 从仓库根目录以普通用户运行。准备 Python 3.11–3.13、Node.js 22 或 24、Git、PostgreSQL 16 完整工具。首次安装依赖需包源。若 pg_config 不在 PATH 中，将 AEVP_PG_BIN 设置为 PostgreSQL bin 的绝对路径。
 
@@ -48,6 +50,35 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
 数据库、Git 和备份保存在 artifacts/web，服务正常停止时移除临时令牌文件。若意外中断，先检查 postgres.log 和进程归属。请勿将端口转发给其他用户。详细权限和错误码见[接口说明](BACKEND.md)。
+
+## 从界面部署 OpenShift 集群
+
+**P0-B 离线演练**　按[项目控制台](#项目控制台)前 3 步启用 Lite，保持服务运行。使用同一租户的 engineer 和 reviewer 分别登录。无需已注册集群、AAP、ACM 或 GitOps。使用内置样例授权，外部授权元数据模式仅可估算。以下流程与单文件原型的 JSON 导入相互独立。
+
+1. **准备授权和预算**　reviewer 打开「安装评估」，为 public-lab/lab 和 apsara-lab/lab 签发授权，已有有效授权可复用。将项目并发预算设为 80000 元用于此样例。保存预算会更新版本，已冻结计划须重新核对。不要在演练中途重新采集库存或更改授权。
+2. **选择环境**　engineer 进入「集群部署」，点击「双云只读采集与询价」，确认库存有效。点击「新建部署」，保留默认隔离双域和两个目标。也可单选，或为另两个 east 槽位签发 lab 授权后选择最多四个。共享网络须使用不重叠的 VPC。每个槽位在活动预留中只能使用一次。
+3. **配置集群**　按目标页签分别填写名称，如 new-public 和 new-private。使用 2–24 位小写字母、数字或连字符，以字母起始、字母或数字结尾。公有云可选 Assisted 或 Agent-based，Apsara 固定 Agent-based。核对地域、域名、VPC、可用区、每区 Worker 数量、规格、系统盘、CCM、云盘、NAS 及验证范围。当前锁定 OpenShift 4.20.50、三个控制节点和内网镜像。保留 Local 可离线独立执行。若要对照两条路径，将 Apsara 改为 AAP 工作流模拟。
+4. **核对与送审**　点击「复算全部目标」，检查 720 小时峰值费用、容量、任务和组件配置。若存在阻断项，退回修正或重新采集后载入配置复算。选择「冻结并送审」。此时可退出浏览器。未复算的草稿仅保存在当前页面。
+5. **执行与验收**　reviewer 在「集群部署」核对摘要、版本、每个目标的调度位置与授权后点击「批准部署演练」。engineer 点击「启动离线部署」。从「部署批次」查看每个目标的六阶段进度、模拟工作流编号及子作业，展开执行记录查看摘要。刷新或重新登录可回到原作业。只有全部目标完成才可下载签名回执。结果始终为 NOT_TESTED。
+6. **取消和恢复**　「取消部署」停止后续调度，保留成功目标。重启时遗留的运行中任务转为失败，取消中任务转为已取消。确认原审批仍有效后点击「从检查点重试」。Local 从已记录阶段继续，AAP 先核对已有工作流，已取消的模拟工作流使用新请求重新启动。若授权、库存、组合或预算已变化，重新复算并审批。每次离线尝试结束释放预留，不涉及云资源清理。
+
+**独立复核**　把下载的部署回执绝对路径赋给 BUNDLE。按[独立验签](#关联回执与独立验签)准备同租户独立保管的 TRUST 公钥。从可信执行记录取得 FROZEN、EXECUTION 和 ATTEMPT，分别为冻结摘要、作业 ID 和本次尝试序号。不要从待验文件提取信任依据。此处只核验部署回执，不接受单文件向导的 v3 报告。
+
+```sh
+ansible-playbook -i localhost, verify-linked.yml -e artifact_type=deployment -e "bundle_file=$BUNDLE" -e "trust_file=$TRUST" -e "expected_frozen=$FROZEN" -e "expected_execution=$EXECUTION" -e "expected_attempt=$ATTEMPT"
+```
+
+**自动化回归**　从已安装源码依赖的仓库根目录执行。第一条验证随包版本、六阶段、双执行方式和非法输入。随后按[项目控制台测试](#项目控制台测试)分别运行两种形态，覆盖浏览器送审、断链对账、取消、失败恢复和验签。
+
+```sh
+ansible-playbook -i localhost, verify-deployment.yml
+```
+
+具备三个本地 Git 仓库时，另设 PROJECTS_ROOT 为其共同父目录的绝对路径。子目录必须分别名为 alibaba-openshift、openshift-capi-alicloud、alibaba-cloud-csi-operator，且含[组合锁](../fixtures/deployment-lock.json)对应的提交对象。以下命令只读 Git 对象并比较镜像锁、模板和 CRD，不切分支、不联网。缺对象或内容漂移时失败。
+
+```sh
+ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT"
+```
 
 ### 集群注册和执行队列
 
@@ -153,7 +184,7 @@ ansible-playbook -i localhost, verify-apiserver.yml
 3. 在复算栏选择 [fixtures/plan.json](../fixtures/plan.json)，点击「复算并保存」。预期为 31,183.20 元。把上限改为 31,183.19 元会阻止送审。恢复预算后刷新，点击「冻结并送审」。清单包含输入、任务、策略和目录版本、目标 UID、本地 Git 提交、库存摘要、预算、授权版本及预检文件摘要。演练冻结时间为一小时，自提交开始。
 4. 同租户 reviewer 展开「核对冻结清单与任务」，确认后批准或驳回。提交人与复核人必须不同。默认令牌仅区分模拟角色，不能证明两个自然人独立。批准后 engineer 点击「加入安装预检队列」。队列显示「安装预检」，刷新查看结果。重复入队不会新建作业。
 5. 审批、入队、显式重试、Worker 启动和完成前都复查冻结版本及库存。可在批准后且尚未入队时调整预算、轮换授权或采集新库存，确认旧审批停止生效。被驳回、已过期或需重新发起时，重新采集、复算并送审。同一摘要重复提交不能刷新期限。
-6. Worker 每次启动通过[凭据适配器](../backend/secret_store.py)按项目、目标及用途读取当前版本，核验一次性样例值后丢弃。拒绝错误版本、错误身份、异常响应和获取失败。密钥不进入请求参数、环境变量、数据库或执行日志。只运行[安装预检](../backend/installation-check.yml)，不执行部署、不创建云资源、不生成实机通过结论。
+6. Worker 每次启动通过[凭据适配器](../backend/secret_store.py)按项目、目标及用途读取当前版本，核验一次性样例值后丢弃。拒绝错误版本、错误身份、异常响应和获取失败。密钥不进入请求参数、环境变量、数据库或执行日志。这个导入入口只运行[安装预检](../backend/installation-check.yml)，不执行部署、不创建云资源、不生成实机通过结论。
 
 回归使用已准备的源码环境。第二条还需按[临时控制面指南](#临时-kubernetes-api-server)准备缓存。
 

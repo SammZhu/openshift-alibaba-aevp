@@ -19,6 +19,26 @@ def read(name, limit):
     return raw
 
 
+def verify_deployment(bundle, trust, frozen, execution, attempt):
+    key = serialization.load_pem_public_key(read(trust, 4096))
+    require(isinstance(key, Ed25519PublicKey))
+    entry = json.loads(read(bundle, 524288), object_pairs_hook=unique)
+    require(set(entry) == {"receipt","digest","proof"})
+    receipt = check_signature(key, dict(body=entry["receipt"], signature=entry["proof"]))
+    require(receipt["format"] == "aevp-receipt/v1" and digest(receipt) == entry["digest"])
+    require(receipt["mode"] == "Simulation" and receipt["verdict"] == "NOT_TESTED")
+    require((receipt["frozen"], receipt["execution"], str(receipt["attempt"])) == (frozen, execution, attempt))
+    require(receipt["outcome"] == "Succeeded" and receipt["reviewer"] not in (receipt["author"],receipt["actor"]))
+    require(1 <= len(receipt["deployment"]) <= 4)
+    for target in receipt["deployment"]:
+        require(target["state"] == "Succeeded" and target["completed"] == 6)
+        if target["provider"] == "Local":
+            require(target["workflow"] is None and not target["jobs"])
+        else:
+            require(target["provider"] == "AAP" and target["workflow"] > 0 and len(target["jobs"]) == 6)
+    return entry["digest"]
+
+
 def verify(bundle, trust, frozen, execution, attempt):
     key = serialization.load_pem_public_key(read(trust, 4096))
     require(isinstance(key, Ed25519PublicKey))
@@ -37,6 +57,9 @@ def verify(bundle, trust, frozen, execution, attempt):
 
 if __name__ == "__main__":
     try:
-        print("NOT_TESTED", verify(*sys.argv[1:]))
+        if sys.argv[1] == "--deployment":
+            print("NOT_TESTED", verify_deployment(*sys.argv[2:]))
+        else:
+            print("NOT_TESTED", verify(*sys.argv[1:]))
     except Exception:
         sys.exit("Linked evidence rejected")

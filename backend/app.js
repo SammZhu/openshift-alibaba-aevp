@@ -2,7 +2,7 @@
 let key='', model=null, tab='overview', busy=false, timer
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const tabs={overview:'项目概览',quick:'快速开始',planning:'安装评估',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
+const tabs={overview:'项目概览',quick:'快速开始',deploy:'集群部署',planning:'安装评估',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
 const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
 const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
 function notify(message){
@@ -29,6 +29,7 @@ async function logout(){
   clearLogin()
 }
 function clearLogin(){
+  clearDeployment()
   model=null
   key=''
   tab='overview'
@@ -47,7 +48,8 @@ function badge(label,ok){
 function overview(){
   const fields=[['Git 主分支',model.repository.head.slice(0,8)],['发布作业',model.jobs.length],
     ['备份数',model.backups.length],['等待恢复复核',model.backups.filter(b=>b.state==='Requested').length]]
-  return welcome()+'<div class="panel numbers">'+fields.map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+
+  return welcome()+
+    '<section class="panel space"><div><h2>部署 OpenShift 集群</h2><small>公有云与 Apsara · 六阶段离线演练</small></div><button class="primary" data-tab="deploy">进入部署中心 →</button></section>'+'<div class="panel numbers">'+fields.map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+
     '</div><div class="splitview"><section class="panel"><h2>近期作业事件</h2>'+
     (model.events.map(([e,p,t])=>'<div class="history"><b>'+esc(e)+' · '+esc(p)+'</b><small>'+esc(t)+'</small></div>').join('')||
     '<p>在「作业与发布」中选择目标，演练当前 Git 版本。</p>')+
@@ -80,10 +82,10 @@ function clusters(){
 }
 function queue(){
   const labels={Queued:'排队中',Running:'执行中',Cancelling:'正在取消',Cancelled:'已取消',Failed:'失败',Succeeded:'完成'}
-  return '<section class="panel"><div class="space"><h2>本地 Ansible 任务</h2>'+
+  return '<section class="panel"><div class="space"><h2>执行任务</h2>'+
     badge('活动 '+model.queue.filter(t=>['Running','Queued','Cancelling'].includes(t.phase)).length,true)+'</div>'+
     '<p>每个租户串行执行。显示活动任务和近期记录，点「刷新数据」查看最新状态。</p>'+
-    (model.queue.map(t=>'<div class="entry"><div><b>'+esc(t.target)+' · '+(t.kind==='Review'?'只读检查':t.kind==='Installation'?'安装预检':'发布校验')+
+    (model.queue.map(t=>'<div class="entry"><div><b>'+esc(t.target)+' · '+(t.kind==='Review'?'只读检查':t.kind==='Installation'?(model.planning.deployments.some(d=>d.id===t.id)?'部署演练':'安装预检'):'发布校验')+
       '</b><small>'+new Date(t.created).toLocaleString()+' · '+esc(t.id)+'</small></div><div class="row">'+badge(labels[t.phase],t.phase==='Succeeded')+
       (['Queued','Running'].includes(t.phase)?button('cancel','取消任务',t.id):
       ['Cancelled','Failed'].includes(t.phase)?button('retry','重试',t.id):'')+'</div>'+
@@ -124,7 +126,7 @@ function consumption(){
 }
 function receiptsPanel(){
   return '<section class="panel"><h2>预检回执与关联证据</h2><p>将成功回执导入原向导的核对页，再由复核员上传已完成的 v3 报告。签名仅证明离线关联。</p>'+
-    (model.planning.receipts.map(({receipt:r,digest,bundle})=>{
+    (model.planning.receipts.filter(x=>!x.receipt.deployment).map(({receipt:r,digest,bundle})=>{
       const download=(kind,label)=>'<button data-download="'+kind+'" data-id="'+digest+'">'+label+'</button>'
       return '<div class="history"><div class="space"><b>'+r.execution+' · 第 '+r.attempt+' 次</b>'+badge(r.outcome,r.outcome==='Succeeded')+'</div>'+
         '<small>冻结摘要 '+r.frozen+' · '+r.finished+'</small><div class="row">'+
@@ -157,7 +159,7 @@ function reviewInstallations(){
     (model.permissions.includes('set-budget')?'<div class="row"><label>新上限（元）<input id="cap" type="number" min="0.01" step="0.01"></label>'+button('set-budget','保存预算')+'</div>':'')+
     '<p>仅受控采集的离线库存可送审。入队时合并核算所有活动计划，结束即释放。存在预留时不可调整预算或替换库存。</p></section>'+
     '<section class="panel"><h2>冻结与审批 · 最近 20 条</h2><p>审批窗口一小时。执行前动态核验模拟身份，只运行本地 Ansible 预检。</p>'+
-    (reviews.map(r=>{
+    (reviews.filter(r=>!r.manifest.result.deployment).map(r=>{
       const m=r.manifest
       const actions=!r.current||r.job?'':r.state==='Pending'?button('approve-install','批准',r.digest,true)+button('reject-install','驳回',r.digest):
         r.state==='Approved'?button('run-install','加入安装预检队列',r.digest,true):''
@@ -183,7 +185,7 @@ function planning(){
       (!model.planning.external&&r.state==='Active'?button('revoke-reference','撤销',r.slot):'')+'</div></div>').join('')+'</section>'+
     consumption()+reviewInstallations()+receiptsPanel()+'<section class="panel"><h2>复算与历史 · 最近 20 条</h2><p>从单文件向导导出复算输入。仅提交样例 JSON，禁止上传密钥。费用按峰值 × 720 小时估算，仅供演练。</p>'+
     (!i?.fresh?'<p>需要有效库存。</p>':upload('plan','复算并保存','assess-plan'))+
-    history.map(h=>'<div class="history"><div class="space"><b>'+h.digest.slice(0,12)+' · ¥'+(h.monthlyFen/100).toFixed(2)+'</b>'+
+    history.filter(h=>!h.deployment).map(h=>'<div class="history"><div class="space"><b>'+h.digest.slice(0,12)+' · ¥'+(h.monthlyFen/100).toFixed(2)+'</b>'+
       badge(!h.current?'需重新复算':h.blocked?'容量或网络阻塞':'离线可容纳',h.current&&!h.blocked)+'</div>'+
       '<small>'+h.recorded+' · 库存 '+h.inventory.slice(0,12)+' · NOT_TESTED</small>'+
       (!model.planning.external&&h.current&&!h.blocked&&i?.collected?(model.planning.budget.monthlyFen>=h.monthlyFen?button('freeze-install','冻结并送审',h.digest):'<p class="issue">超预算或尚未设置上限</p>'):'')+
@@ -210,7 +212,7 @@ function render(){
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
     '<div class="row">'+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>'+({overview,quick,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
+    '<button data-refresh>刷新数据</button></div>'+({overview,quick,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
 async function request(action='workspace',data,nextTab,probe=false){
   if(busy)return
@@ -222,7 +224,9 @@ async function request(action='workspace',data,nextTab,probe=false){
       headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:typeof data==='string'?data:JSON.stringify(data)})
     if(response.status===401){clearLogin();if(probe){$('notice').textContent='';return}return notify('令牌无效或已过期，请重新登录。')}
     if(response.status===409&&action==='link-evidence')return notify('报告与回执不匹配、身份冲突或已经签名。')
-    if(response.status===409&&['run-install','retry'].includes(action))return notify('请核对审批和项目预留，目标、网段、容量或预算可能已被占用。')
+    if(response.status===409&&action==='plan-deployment')return notify('请核对采集时间与所选目标的实验授权。')
+    if(response.status===400&&action==='plan-deployment')return notify('请核对名称、区域、网络与组件组合。')
+    if(response.status===409&&['run-install','run-deployment','retry'].includes(action))return notify('请核对审批和项目预留，目标、网段、容量或预算可能已被占用。')
     if(response.status===409&&action?.endsWith('-install'))return notify('计划、身份或预算已变化，请重新采集、复算并送审。')
     if(response.status===409&&action==='assess-plan')return notify('请刷新库存，并核对该项目每个目标与用途的有效授权。')
     if(!response.ok)return notify(response.status===409?'状态已改变、配置相同或校验未通过，请刷新核对。':'请求被拒绝或服务不可用。')
@@ -242,6 +246,7 @@ $('console').onclick=e=>{
   if(busy)return
   const b=e.target.closest('button')
   if(!b)return
+  if(b.dataset.deploy)return deploymentAction(b)
   if(b.id==='logout')return logout()
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
@@ -258,8 +263,8 @@ $('console').onclick=e=>{
     if(!/^[0-9]{1,11}(\.[0-9]{1,2})?$/.test(raw)||Number(raw)<=0)return notify('请输入正数，最多两位小数。')
     return request(action,{monthlyFen:Math.round(Number(raw)*100),version:model.planning.budget.version})
   }
-  if(['freeze-install','approve-install','reject-install','run-install'].includes(action))
-    return request(action,{digest:value},action==='run-install'?'queue':'planning')
+  if(['freeze-install','approve-install','reject-install','run-install','run-deployment'].includes(action))
+    return request(action,{digest:value},tab==='deploy'?'deploy':action==='run-install'?'queue':'planning')
   if(action==='lite'){
     return request('discover',{profile:'Lite'},'platform')
   }

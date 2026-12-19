@@ -1,0 +1,159 @@
+'use strict'
+let draft, step, editing, activeDraft, submitted
+function clearDeployment(){
+  draft=null; step=0; editing=false; activeDraft=0; submitted=null
+}
+clearDeployment()
+const deployNames=['选择环境','配置集群','核对与送审','执行与验收']
+const deployStatus={Queued:'等待执行',Running:'执行中',Succeeded:'模拟通过',Failed:'失败',Cancelled:'已取消',Cancelling:'取消中',Reconciling:'待对账'}
+const depButton=(cmd,label,value='',primary=false,disabled=false)=>
+  '<button data-deploy="'+cmd+'" data-id="'+esc(value)+'" class="'+(primary?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>'
+const cost=fen=>'¥'+(fen/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
+const privateSlot=x=>x.slot.startsWith('apsara')
+const cloudLabel=x=>privateSlot(x)?'Apsara 专有云':'阿里云公有云'
+function newDraft(wizard){
+  const defaults=model.planning.wizard.defaults
+  draft=structuredClone(wizard||{hubMode:'isolated',clusters:defaults.slice(0,2)})
+  step=0; activeDraft=0; editing=true; submitted=null
+}
+function deploy(){
+  const p=model.planning, {pins}=p.wizard, engineer=model.permissions.includes('plan-deployment')
+  const pending=p.reviews.filter(r=>r.manifest.result.deployment&&!r.job)
+  const plans=p.history.filter(h=>h.deployment)
+  const selected=plans.find(h=>h.digest===submitted)
+  const active=p.deployments.some(d=>['Queued','Running','Cancelling'].includes(d.phase))
+  if(active&&!editing)setTimeout(function poll(){
+    if(model?.planning!==p||tab!=='deploy'||editing)return
+    if(busy||document.querySelector('article details[open]'))return setTimeout(poll,2000)
+    request()
+  },2000)
+  const status=editing?step:active?3:pending.some(r=>r.current&&r.state!=='Rejected')?2:p.deployments.length?3:0
+  const header='<section class="panel deployHero"><div class="space"><div><small>OPENSHIFT　/　离线演练</small>'+
+    '<h2>从环境规划到集群交付</h2><p>不会连接真实云或 AAP。新集群无需预先纳管。</p></div>'+
+    (engineer&&!editing?depButton('new','＋ 新建部署','',true):'')+'</div>'+
+    '<div class="deployPath">'+deployNames.map((s,i)=>'<span class="'+(i===status?'here':'')+'"><b>0'+(i+1)+'</b> '+s+'</span>').join('')+'</div></section>'
+  const track='<section class="panel"><div class="space"><b>组合版本</b>'+badge('NOT_TESTED',false)+'</div>'+
+    '<p>alibaba-openshift '+esc(pins.source.slice(0,10))+'　·　CAPI '+esc(pins.core)+' / CAPA '+esc(pins.capa.tag)+'　·　CSI Operator '+esc(pins.csi.tag)+'　·　CCM '+esc(pins.ccm)+'</p>'+
+    '<details><summary>核对来源与公有云镜像摘要</summary><pre>'+esc(JSON.stringify(pins,null,2))+'</pre></details></section>'
+  if(editing&&engineer){
+    const content=step===0?selectEnvironments(p):step===1?configureTarget(p):
+      selected?reviewDraft(selected,p):'<p>历史已更新，请返回复算。</p>'
+    return header+'<section class="panel deployForm">'+content+'<div class="space deployFoot">'+
+      depButton('exit','返回部署中心')+'<div class="row">'+(step>0?depButton('back','上一步'):'')+
+      (step===0?depButton('next','配置集群 →','',true,!draft.clusters.length):
+       step===1?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track
+  }
+  const ready=p.inventory?.fresh&&p.inventory.collected
+  return header+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
+    '<button data-tab="planning">授权与预算设置 →</button></div><div class="numbers">'+
+    [['受控库存',ready?'有效':'待采集'],['项目可用预算',cost(p.budget.monthlyFen-p.reserved.monthlyFen)],['待审批',pending.filter(r=>!r.state||r.state==='Pending').length]].map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'+
+    '<p>复核员在「安装评估」签发各目标的 lab 授权并设置预算，工程师采集库存后即可配置。</p>'+
+    button('collect-inventory','双云只读采集与询价')+'</section>'+
+    pending.map(r=>frozenCard(r)).join('')+
+    '<section class="panel"><h2>部署批次</h2>'+ (p.deployments.map(d=>runCard(d,p)).join('')||
+    '<p>暂无作业。新建部署，复算费用并交由复核员审批。</p>')+'</section>'+
+    (plans.length?'<section class="panel"><h2>已保存的配置</h2>'+plans.map(h=>'<div class="entry"><div><b>'+
+      h.targets.map(t=>esc(t.name)).join(' / ')+'</b><small>'+esc(h.digest.slice(0,12))+' · '+cost(h.monthlyFen)+' · '+(h.current?'当前库存':'需复算')+'</small></div>'+
+      (engineer?depButton('copy','载入配置',h.digest):'')+'</div>').join('')+'</section>':'')+track
+}
+function selectEnvironments(p){
+  return '<h2>选择目标与网络范围</h2><p>每个实验授权可绑定一个新集群。选择一至四个目标，稍后可分别设置调度方式。</p>'+
+    '<div class="depGrid">'+p.wizard.defaults.map(x=>{
+      const chosen=draft.clusters.some(y=>y.slot===x.slot)
+      const ref=p.references.find(r=>r.slot===x.slot+'/lab')
+      return '<button class="depPick" data-deploy="toggle" data-id="'+esc(x.slot)+'" aria-pressed="'+chosen+'">'+
+        '<b>'+(chosen?'✓　':'＋　')+cloudLabel(x)+'</b><span>'+esc(x.slot)+'/lab · '+(ref.state==='Active'?'已授权 v'+ref.version:'待授权')+'</span></button>'
+    }).join('')+'</div><label>网络关系'+selectBox('deploy-network',['isolated','shared'],draft.hubMode,{isolated:'隔离双域',shared:'共享网络'})+'</label>'
+}
+function configureTarget(p){
+  const x=draft.clusters[activeDraft], priv=privateSlot(x)
+  const field=(k,label,choices,names={})=>'<label>'+label+selectBox('dep-'+k,choices,x[k],names)+'</label>'
+  const toggle=(k,label)=>field(k,label,[true,false],{true:'启用',false:'停用'})
+  return '<div class="row">'+draft.clusters.map((y,i)=>depButton('target',y.slot,i,i===activeDraft)).join('')+'</div>'+
+    '<h2>'+cloudLabel(x)+' · OpenShift 4.20.50</h2><p>授权引用 '+esc(x.slot)+'/lab　·　3 个控制节点　·　内网镜像</p>'+
+    '<div class="depGrid"><label>集群名称<input id="dep-name" maxlength="24" value="'+esc(x.name)+'"></label>'+
+    field('executor','执行方式',['Local','AAP'],{Local:'Local · 独立 Ansible',AAP:'AAP · 工作流模拟'})+
+    field('region','地域',priv?['apsara-lab']:['cn-wulanchabu','cn-hangzhou'])+
+    field('method','安装方式',priv?['Agent-based']:['Assisted','Agent-based'])+
+    field('domain','基础域名',['example.test','lab.example.test'])+
+    field('net','VPC 网段',Array.from({length:16},(_,i)=>i),Object.fromEntries(Array.from({length:16},(_,i)=>[i,'10.'+i+'.0.0/16'])))+
+    field('zone','可用区数',priv?[1,2]:[1,2,3])+field('rep','每区 Worker',[1,2,3])+
+    field('model','Worker 规格',priv?[1]:[1,2],{1:priv?'8 核 / 16 GiB':'4 核 / 16 GiB',2:'8 核 / 32 GiB'})+
+    field('size','系统盘 GiB',[120,160,200])+toggle('ccm','云控制器')+toggle('disk','CSI 云盘')+toggle('nas','CSI NAS')+
+    field('verify','验证范围',x.disk?[0,1]:[0],{0:'平台检查',1:'平台检查和云盘测试模拟'})+
+    '</div><div class="feedback">'+x.zone+' 区 × '+x.rep+' 台 = '+x.zone*x.rep+' 台 Worker　·　'+
+    (x.executor==='AAP'?'工作流模板 '+(priv?42:41)+' · 本机模拟控制器':'无需 AAP、ACM 或 GitOps')+'</div>'
+}
+function projectionView(plan){
+  return plan.items.map(i=>'<div class="history"><b>'+esc(i.name)+'　·　'+esc(i.route.executor)+'　·　'+esc(i.region)+'</b>'+
+    '<p>'+esc(i.method)+' · '+esc(i.vpc)+' · '+i.workers+' 台 Worker · 云盘 '+(i.driver.spec.disk.enabled?'开':'关')+' / NAS '+(i.driver.spec.nas.enabled?'开':'关')+'</p>'+
+    '<details><summary>查看阶段与组件配置</summary><ol>'+i.stages.map((s,n)=>'<li>'+model.planning.wizard.stages[n]+' · '+s.length+' 项任务</li>').join('')+'</ol><pre>'+esc(JSON.stringify(i,null,2))+'</pre></details></div>').join('')
+}
+function reviewDraft(h,p){
+  const ok=h.current&&!h.blocked&&p.inventory?.collected&&!p.external&&p.budget.monthlyFen>=h.monthlyFen
+  return '<div class="space"><h2>峰值估算 · 720 小时</h2><b>'+cost(h.monthlyFen)+'</b></div>'+
+    projectionView(h.deployment)+h.targets.map(t=>'<p>'+esc(t.name)+' · '+cost(t.hourlyFen)+'/小时　'+esc([...t.errors,...t.warnings].join(' · '))+'</p>').join('')+
+    (ok?depButton('freeze','冻结并送审',h.digest,true):'<p class="issue">请核对预算、受控库存、授权与容量后重新复算。</p>')
+}
+function frozenCard(r){
+  const m=r.manifest
+  return '<section class="panel"><div class="space"><h2>冻结计划 · '+cost(m.result.monthlyFen)+'</h2>'+badge(!r.current?'已失效':({Pending:'待复核',Approved:'已批准',Rejected:'已驳回'})[r.state],r.current&&r.state==='Approved')+'</div>'+
+    projectionView(m.result.deployment)+'<details><summary>冻结摘要与授权版本</summary><pre>'+esc(r.digest+'\n'+JSON.stringify(m,null,2))+'</pre></details><div class="row">'+
+    (r.state==='Pending'?(r.current?button('approve-install','批准部署演练',r.digest,true):'')+button('reject-install','驳回',r.digest):
+      r.current&&r.state==='Approved'?button('run-deployment','启动离线部署',r.digest,true):'')+'</div></section>'
+}
+function runCard(d,p){
+  const entry=p.receipts.find(e=>e.frozen===d.frozen)
+  return '<div class="depRun"><div class="space"><b>'+esc(d.id)+'</b>'+badge(deployStatus[d.phase],d.phase==='Succeeded')+'</div>'+
+    d.targets.map(t=>'<div class="depResult"><b>'+esc(t.name)+'　·　'+t.provider+'</b>　'+deployStatus[t.state]+
+      (t.workflow?' · 工作流 #'+t.workflow+' · 子作业 '+t.jobs.join(', '):'')+
+      '<div class="depSteps">'+p.wizard.stages.map((s,i)=>'<span class="'+(i<t.completed?'done':i===t.completed?'current':'')+'">'+
+      (i<t.completed?'✓ ':i+1+'. ')+s+'</span>').join('')+'</div><small>'+esc(t.updated)+' · '+t.completed+'/6　现场未实测</small></div>').join('')+
+    '<details><summary>执行记录与验收范围</summary><small>冻结摘要 '+esc(d.frozen)+' · '+cost(d.monthlyFen)+(entry?' · 第 '+entry.receipt.attempt+' 次':'')+'</small><pre>'+esc(d.logs.join('\n'))+'</pre>'+projectionView(d.plan)+'</details><div class="row">'+
+    (['Running','Queued'].includes(d.phase)?button('cancel','取消部署',d.id):['Failed','Cancelled'].includes(d.phase)?button('retry','从检查点重试',d.id):'')+
+    (entry?.proof?'<button data-download="receipt" data-id="'+entry.digest+'">下载签名回执</button>':'')+'</div></div>'
+}
+document.addEventListener('change',e=>{
+  if(tab!=='deploy'||!editing)return
+  const id=e.target.id
+  if(id==='deploy-network'){draft.hubMode=e.target.value;return}
+  if(!id.startsWith('dep-'))return
+  const k=id.slice(4), x=draft.clusters[activeDraft], raw=e.target.value
+  x[k]=typeof x[k]==='boolean'?raw==='true':typeof x[k]==='number'?Number(raw):raw
+  if(!x.disk)x.verify=0
+  if(k!=='name')render()
+})
+async function deploymentAction(b){
+  const cmd=b.dataset.deploy,id=b.dataset.id,p=model.planning
+  if(cmd==='new')newDraft()
+  if(cmd==='exit')clearDeployment()
+  if(cmd==='copy')newDraft(p.history.find(h=>h.digest===id).wizard)
+  if(cmd==='toggle'){
+    const i=draft.clusters.findIndex(x=>x.slot===id)
+    if(i===-1)draft.clusters.push(structuredClone(p.wizard.defaults.find(x=>x.slot===id)))
+    else draft.clusters.splice(i,1)
+    activeDraft=0
+  }
+  if(cmd==='target')activeDraft=Number(id)
+  if(cmd==='back')step--
+  if(cmd==='next')step++
+  if(cmd==='assess'){
+    if(!p.inventory?.collected||!p.inventory.fresh)return notify('请先在部署中心采集受控库存。')
+    if(draft.clusters.some(x=>!p.references.some(r=>r.slot===x.slot+'/lab'&&r.state==='Active')))return notify('所选目标需要有效的 lab 授权。')
+    const prev=model
+    await request('plan-deployment',{inventory:p.inventory.digest,wizard:draft})
+    if(!model||model===prev)return
+    const equal=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k])
+    const match=model.planning.history.find(h=>h.wizard&&h.wizard.hubMode===draft.hubMode&&
+      h.wizard.clusters.length===draft.clusters.length&&h.wizard.clusters.every((c,i)=>equal(c,draft.clusters[i]))&&h.current)
+    if(!match)return notify('未找到最新复算结果，请刷新后重试。')
+    submitted=match.digest;step=2
+  }
+  if(cmd==='freeze'){
+    const prev=model
+    await request('freeze-install',{digest:id})
+    if(!model||model===prev)return
+    clearDeployment()
+  }
+  render()
+}

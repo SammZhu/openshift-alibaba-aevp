@@ -1,5 +1,5 @@
 ---
-- name: Verify the signed offline report against an independent key and expected execution
+- name: Verify the signed offline artifact against an independent key and expected execution
   hosts: localhost
   connection: local
   gather_facts: false
@@ -8,12 +8,14 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
+          - artifact_type | default('linked') in ['linked', 'deployment']
           - bundle_file is match('^/')
           - trust_file is match('^/')
           - expected_frozen is match('^[a-f0-9]{64}$')
           - expected_execution is match('^[a-f0-9]{24}$')
           - expected_attempt | string is match('^[1-9][0-9]*$')
-    - name: Verify both signatures and compare the plan, receipt and task projection
+    - name: Verify linked report and signed receipt independently
+      when: artifact_type | default('linked') == 'linked'
       ansible.builtin.command:
         argv:
           - "{{ ansible_playbook_python }}"
@@ -26,5 +28,20 @@
         chdir: "{{ playbook_dir }}"
       changed_when: false
       register: checked
+    - name: Verify a deployment receipt and its target outcomes
+      when: artifact_type | default('linked') == 'deployment'
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - backend/verify_linked.py
+          - --deployment
+          - "{{ bundle_file }}"
+          - "{{ trust_file }}"
+          - "{{ expected_frozen }}"
+          - "{{ expected_execution }}"
+          - "{{ expected_attempt }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: deployment_check
     - ansible.builtin.debug:
-        msg: "{{ checked.stdout }}"
+        msg: "{{ checked.stdout | default(deployment_check.stdout | default('')) }}"

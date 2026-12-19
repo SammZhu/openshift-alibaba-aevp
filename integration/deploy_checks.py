@@ -1,0 +1,196 @@
+"""Authenticated deployment wizard, dispatch and restart tests in both Portal modes."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import install_gate
+from bootstrap import digest
+from unittest.mock import patch
+from ledger import connect
+import execution
+import workflow
+import receipts
+
+
+def exercise(page, server, request, keys, wait_for, finished):
+    space = server.spaces["north"]
+    budget = request()["planning"]["budget"]
+    request("set-budget", "reviewer", dict(version=budget["version"], monthlyFen=8000000))
+    p = request("collect-inventory", "engineer", {})["planning"]
+    wizard = dict(hubMode="isolated", clusters=p["wizard"]["defaults"][:2])
+    data = dict(inventory=p["inventory"]["digest"], wizard=wizard)
+    request("plan-deployment", "viewer", data, 403)
+    for delta in [dict(executor="Shell"), dict(name="../path"), dict(extra_vars={}), dict(model=True),
+                  dict(region="apsara-lab"), dict(slot="arbitrary"), dict(verify=2), dict(rep=0)]:
+        bad = deepcopy(data)
+        bad["wizard"]["clusters"][0].update(delta)
+        request("plan-deployment", "engineer", bad, 400)
+
+    def login(role):
+        page.locator("#key").fill(keys["north"][role])
+        page.locator("#login").click()
+        page.locator("nav [data-tab=deploy]").click()
+
+    def send(action, selector=None):
+        with page.expect_response("**/"+action) as result:
+            page.locator(selector or f"[data-action={action}]").first.click()
+        assert result.value.ok, (action,result.value.status)
+        page.wait_for_function("!busy")
+        return result.value.json()["planning"]
+
+    login("engineer")
+    page.locator("[data-deploy=new]").click()
+    page.locator("[data-deploy=next]").click()
+    page.locator("#dep-name").fill("new-public")
+    page.locator("#dep-method").select_option("Agent-based")
+    assert page.locator("#dep-name").input_value() == "new-public"
+    page.locator("#dep-rep").select_option("2")
+    page.locator('[data-deploy=target][data-id="1"]').click()
+    page.locator("#dep-name").fill("new-private")
+    page.locator("#dep-executor").select_option("AAP")
+    page.locator("#dep-verify").select_option("1")
+    view = send("plan-deployment","[data-deploy=assess]")
+    planned = view["history"][0]
+    local, aap = planned["deployment"]["items"]
+    assert local["workers"] == 4 and local["name"] == "new-public" and local["route"]["executor"] == "Local"
+    assert "07-install-cluster-agent" in local["stages"][2]
+    assert aap["name"] == "new-private" and "apsara/12/12" in aap["stages"][4]
+    assert aap["route"]["template"] == 42 and aap["diskTest"]
+    assert all("acm" not in i["stages"][5] and "gitops" not in i["stages"][5] for i in (local,aap))
+    page.locator("[data-deploy=freeze]").wait_for()
+    frozen = send("freeze-install","[data-deploy=freeze]")["reviews"][0]["digest"]
+    payload = dict(digest=frozen)
+    request("run-deployment","engineer",payload,409)
+    request("approve-install","engineer",payload,403)
+    page.locator("#logout").click()
+    login("reviewer")
+    send("approve-install", f'[data-action=approve-install][data-value="{frozen}"]')
+    request("run-install","engineer",payload,409)
+    request("run-deployment","reviewer",payload,403)
+    request("run-deployment","engineer",payload,409,"south")
+    request("run-deployment","engineer",dict(payload, executor="Local"),400)
+    page.locator("#logout").click()
+    login("engineer")
+
+    # Lose the first HTTP response after the mock inbox has committed the workflow.
+    call = workflow.Controller.call
+    launches = []
+    def drop(client, path, body=None):
+        result = call(client, path, body)
+        if path.endswith("/launch/"):
+            launches.append(result)
+            raise ConnectionResetError()
+        return result
+
+    with patch.object(workflow.Controller, "call", drop):
+        queued = send("run-deployment",f'[data-action=run-deployment][data-value="{frozen}"]')
+        ident = queued["deployments"][0]["id"]
+        assert request("run-deployment","engineer",payload)["planning"]["deployments"][0]["id"] == ident
+        page.reload()
+        done = wait_for("north", finished, 95)["planning"]
+    assert len(launches) == 1
+    row = done["deployments"][0]
+    assert row["phase"] == "Succeeded" and all(r["completed"] == 6 for r in row["targets"]), row["targets"]
+    assert len(next(t for t in row["targets"] if t["provider"]=="AAP")["jobs"]) == 6
+    assert done["reserved"]["active"] == 0
+    login("engineer")
+    page.locator(".depRun").first.get_by_text(ident, exact=True).wait_for()
+    with page.expect_download() as download:
+        page.locator(".depRun [data-download=receipt]").first.click()
+    artifact = space.folder/"deployment.json"
+    download.value.save_as(artifact)
+    signed = json.loads(artifact.read_bytes())
+    body = receipts.check_signature(space.signer.public_key(), dict(body=signed["receipt"],signature=signed["proof"]))
+    assert body["verdict"] == "NOT_TESTED" and body["deployment"] == row["targets"]
+    page.locator("#logout").click()
+    assert body["play"] == planned["deployment"]["localPlay"]
+    args = dict(artifact_type="deployment", bundle_file=str(artifact.resolve()),
+                trust_file=str((space.folder/"preflight.pem").resolve()), expected_frozen=frozen,
+                expected_execution=ident, expected_attempt=str(body["attempt"]))
+    check = subprocess.run([str(Path(sys.executable).parent/"ansible-playbook"), "-i", "localhost,",
+                            "verify-linked.yml", "-e", json.dumps(args)], capture_output=True, text=True)
+    assert check.returncode == 0 and "NOT_TESTED" in check.stdout, check.stdout[-500:]
+    from verify_linked import verify_deployment
+    from repository import Conflict
+    tampered = deepcopy(signed)
+    tampered["receipt"]["deployment"][0]["completed"] = 5
+    corrupt = space.folder/"tampered-deployment.json"
+    corrupt.write_text(json.dumps(tampered))
+    try:
+        verify_deployment(str(corrupt.resolve()),args["trust_file"],frozen,ident,args["expected_attempt"])
+    except Conflict:
+        pass
+    else:
+        raise AssertionError("tampered deployment was accepted")
+    print("PASS: mixed deployment wizard, RBAC, reload, signed results, lost launch response and lookup")
+
+    def submit(form):
+        result = request("plan-deployment","engineer",dict(data,wizard=form))["planning"]["history"][0]
+        review = request("freeze-install","engineer",dict(digest=result["digest"]))["planning"]["reviews"][0]
+        key = dict(digest=review["digest"])
+        request("approve-install","reviewer",key)
+        return key
+
+    key = submit(wizard)
+    with patch.object(workflow, "run", side_effect=AssertionError("Local must not contact AAP")), \
+            patch.object(execution, "run_local", side_effect=["Failed","Failed"]) as runner:
+        request("run-deployment","engineer",key)
+        failed = wait_for("north",finished)["planning"]["deployments"][0]
+        assert failed["phase"] == "Failed" and runner.call_count == 2
+    # A completed target must survive a failed sibling and must not be reissued.
+    mixed = deepcopy(wizard)
+    mixed["clusters"][0]["executor"] = "AAP"
+    key = submit(mixed)
+    with patch.object(execution, "run_local", return_value="Failed"):
+        request("run-deployment","engineer",key)
+        failed = wait_for("north",finished)["planning"]["deployments"][0]
+    assert sorted(t["state"] for t in failed["targets"]) == ["Failed","Succeeded"]
+    with patch.object(workflow, "run", side_effect=AssertionError("duplicate dispatch")) as duplicate:
+        request("retry","engineer",dict(id=failed["id"]))
+        assert wait_for("north",finished)["planning"]["deployments"][0]["phase"] == "Succeeded"
+        assert not duplicate.called
+    with connect(space.database) as db:
+        assert db.execute("SELECT count(*) FROM mock_workflows WHERE intent=%s",
+                          (next(t for t in failed["targets"] if t["provider"]=="AAP")["intent"],)).fetchone()[0] == 1
+    print("PASS: Local isolation, partial failure, no duplicate successful target on retry")
+
+    key = submit(dict(hubMode="shared", clusters=[dict(wizard["clusters"][0], name="resume-public")]))
+    with space.worker.lock, connect(space.database) as db:
+        install_gate.handle(db,space,"run-deployment",key,digest(["lab","north","engineer"]))
+        ident = db.execute("SELECT id FROM executions WHERE request_key=%s",
+                           ("install-"+key["digest"],)).fetchone()[0]
+        execution.log(db, ident, "Running", "Interrupted rehearsal")
+        db.execute("UPDATE deployment_targets SET state='Running',completed=2 WHERE execution=%s", (ident,))
+        execution.recover(db)
+    state = request()["planning"]
+    assert state["reserved"]["active"] == 0 and state["deployments"][0]["phase"] == "Failed"
+    with patch.object(execution, "run_local", wraps=execution.run_local) as runner:
+        request("retry","engineer",dict(id=ident))
+        assert wait_for("north",finished)["planning"]["deployments"][0]["phase"] == "Succeeded"
+        assert runner.call_args.args[2] == 2
+
+    key = submit(dict(hubMode="shared", clusters=[dict(wizard["clusters"][0], executor="AAP", name="cancel-public")]))
+    launched, release = threading.Event(), threading.Event()
+    cancelled = []
+    def pause(client, path, body=None):
+        result = call(client, path, body)
+        if path.endswith("/launch/"):
+            launched.set()
+            assert release.wait(20)
+        if path.endswith("/cancel/"):
+            cancelled.append(result["status"])
+        return result
+
+    with patch.object(workflow.Controller, "call", pause):
+        row = request("run-deployment","engineer",key)["planning"]["deployments"][0]
+        try:
+            assert launched.wait(20)
+            request("cancel","engineer",dict(id=row["id"]))
+        finally:
+            release.set()
+        state = wait_for("north",finished)["planning"]
+    assert cancelled == ["canceled"] and state["reserved"]["active"] == 0
+    assert state["deployments"][0]["targets"][0]["state"] == "Cancelled"
+    print("PASS: checkpoint recovery and confirmed AAP workflow cancellation")

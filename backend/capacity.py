@@ -13,18 +13,22 @@ def reservation(plan, result):
         rows.append(dict(target=row["name"], pool=row["pool"], demand=row["demand"],
                          net=item["net"], cloud=item["cloud"], isolated=plan["hubMode"] == "isolated",
                          workers=[row["peak"] // zones]*zones))
+        if "deployment" in result:
+            rows[-1]["slot"] = row["binding"]["slot"]
     return dict(targets=rows, monthlyFen=result["monthlyFen"])
 
 
 def totals(holds):
-    pools, targets, networks = {}, set(), []
+    pools, targets, slots, networks = {}, set(), set(), []
     errors = []
     for hold in holds:
         for row in hold["targets"]:
             name = row["target"]
-            if name in targets:
+            slot = row.get("slot", name+"/lab").split("/")[0]
+            if name in targets or slot in slots:
                 errors.append("目标已预留")
             targets.add(name)
+            slots.add(slot)
             for net, cloud, isolated in networks:
                 if row["net"] == net and (cloud == row["cloud"] or not (row["isolated"] and isolated)):
                     errors.append("预留 VPC 重叠")

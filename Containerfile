@@ -27,6 +27,7 @@ RUN grep -v '^playwright==' requirements-ci.txt > /tmp/runtime.txt \
 ENV AEVP_PROFILES=/opt/aevp/artifacts/profiles ANSIBLE_LOCAL_TEMP=/tmp/portal-tmp ANSIBLE_REMOTE_TEMP=/tmp/portal-remote HOME=/tmp
 COPY ansible.cfg portal.yml metadata.yml ./
 COPY backend/ backend/
+COPY executor/aap.py executor/aap.py
 COPY config/ config/
 COPY fixtures/ fixtures/
 COPY gitops/ gitops/

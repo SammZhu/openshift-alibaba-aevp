@@ -10,6 +10,7 @@
 | --- | --- |
 | 云环境及部署可行性 | OCP 与组件版本、CPU 架构、镜像可达性、配额、DNS、VPC 和权限缺口，逐项给出可行、有条件或阻塞 |
 | 架构设计与资源规划 | 管理域、可用区、控制面及 Worker 规格、磁盘等级、拓扑、容量、成本上限和故障域 |
+| 图形化集群部署 | 冻结配置、组合版本、调度位置、阶段回执、集群身份与就绪状态、访问交接记录 |
 | 存储、网络、身份验证 | PVC 读写与快照恢复校验、LB 与 DNS 探测、OIDC/LDAP 登录及越权拒绝证据 |
 | 自动化与验收报告 | 固定输入、作业 ID、每个目标的状态、重试、脱敏证据摘要、现场复核人和清理结果 |
 | 可复用工程 Skill | 版本、适用条件、参数白名单、风险、审批要求、固定 Ansible 入口、证据格式和恢复流程 |
@@ -20,10 +21,13 @@
 ```mermaid
 flowchart LR
   U[授权用户] --> P[Portal]
-  P --> O[AEVP API 与 Operator]
+  P --> O[AEVP API 与协调器]
   H[本域 ACM Hub] -->|只读清单、决策与治理| O
   O --> DB[(PostgreSQL 元数据)]
-  O -->|批准的作业模板| A[本域 AAP / Ansible]
+  O -->|已选 AAP| T[本域 AAP 工作流与调度]
+  O -->|已选 Local| L[本域持久队列与独立执行器]
+  T --> A[批准的 Ansible 安装步骤]
+  L --> A
   A --> C[OpenShift on Alibaba Cloud]
   H -->|PlacementDecision| G[OpenShift GitOps]
   G -->|ApplicationSet| C
@@ -40,6 +44,47 @@ flowchart LR
 - **Ansible / AAP** 复用 alibaba-openshift。按公有云与专有云分开执行。CAPI 控制 Worker，CSI Operator 管理驱动。只允许经复核的变量进入模板，同一资源字段只交给一个控制器修改。
 - **GitOps** 在每个域内根据 ACM 放置结果和批准的目标集合分发应用。校验 ApplicationSet 生成目标与决策一致，回读每个应用的版本、同步和健康状态。空决策暂停发布，禁止默认扩展至全量集群。撤销选择前需核实应用删除策略和数据保留。
 - **Agent 与 Skill** 只生成建议和可复核的草稿。项目资料与日志按不可信输入处理。模型不能获取密钥、发起任意命令、代替审批或自行签发验收结果。Lightwell 作为后续待评估集成点，接口、许可与离线可用性需先验证。
+
+## 集群部署与调度
+
+[图形化部署路线](ROADMAP.md#从-portal-部署-openshift-集群)面向新集群。下述设计尚未开放实机执行。首个目标是在一台获授权的 RHEL 管理机上，仅凭 Standalone、PostgreSQL 与本域 Ansible 环境完成安装。待装集群本身不能成为启动执行器的前置依赖。已有管理集群的客户可以使用 Operator 运行 AEVP。
+
+### 当前离线实现
+
+1. [部署向导](../backend/deploy.js)只提交库存摘要和结构化参数。后端按[部署模型](../backend/deploy_plan.py)重新生成计划，绑定每个目标的授权槽位、版本锁、镜像、预算、调度域和执行方式。自定义名称不授予新权限。原有预检和部署使用不同入口，不能相互派单。
+2. [部署组合锁](../fixtures/deployment-lock.json)来自 alibaba-openshift 的镜像锁、清单模板与两个控制器的 CRD。使用[离线比对](../verify-deployment.yml)核验固定提交对象。当前只投影机器模板的实例类型与地域、分区副本、CSI 云盘、默认存储类和 NAS 开关。生成的片段用于核对字段和类型，不可直接提交给 API Server。
+3. 同一项目队列串行处理目标。审批后一次性预留整批容量和费用。Local 使用隔离临时目录调用[固定 Ansible Playbook](../backend/deploy-local.yml)，逐阶段检查任务顺序和配置，持久化已确认的进度。AAP 使用[回环控制器](../backend/workflow.py)，仅提交模拟标志、意图摘要、冻结摘要和库存引用。公有云模板 41、专有云模板 42 均为样例。工作流查询、子作业编号、受理后断链与取消均在本机模拟。无法确认时停止，不切换 Local。
+4. [逐目标记录](../backend/deployment.py)与模拟接收记录保存在租户 PostgreSQL。成功目标跳过重试，失败后重新核对冻结内容并预留。成功签名回执绑定工作流摘要和各目标结果。独立验签只证明签名和离线结果匹配，无法证明云上状态。
+
+以下表格和实机步骤是授权接入目标。当前没有运行上游安装任务、向集群提交 CR、连接外部 AAP 或签发实机报告。
+
+### 复用现有三个工程
+
+| 工程 | AEVP 负责的衔接 | 执行与验收 |
+| --- | --- | --- |
+| [alibaba-openshift](https://github.com/SammZhu/alibaba-openshift/tree/a88301c806e1f3fc21fd3d132b3f039624a9ec9a) | 将向导参数映射到该版本的 inventory、配置样例和受控变量。冻结部署仓库提交、[组合版本锁](https://github.com/SammZhu/alibaba-openshift/blob/a88301c806e1f3fc21fd3d132b3f039624a9ec9a/ansible/vars/images.yml)及目标域镜像摘要 | Ansible 编排镜像、网络与基础设施、OpenShift 安装、CCM、CAPI、CSI 和平台回归。保留原有归属登记、安全审计与清理流程 |
+| [openshift-capi-alicloud](https://github.com/SammZhu/openshift-capi-alicloud) | 向导收集 Worker 池、实例规格、可用区、副本与伸缩范围 | 由上游 Ansible 创建 MachineDeployment，CAPI 管理 Worker 和 ECS 生命周期。回读期望与就绪副本、节点、实例及归属，禁止 Portal 绕过控制器直接删机 |
+| [alibaba-cloud-csi-operator](https://github.com/SammZhu/alibaba-cloud-csi-operator) | 配置云盘、NAS、StorageClass 和快照验证范围 | 通过上游部署流程配置 AlibabaCloudCSIDriver，复核驱动状态和实际卷读写，按授权验证快照恢复。停用和卸载独立审批，保留消费者及资源归属保护 |
+
+版本以部署工程锁定的源码和镜像为准。公有云核对发布摘要，Apsara 核对对应源码及域内重建摘要。AEVP 管理机架构与 OpenShift 目标平台、组件镜像架构分别校验。目录快照用于展示，实际派单只接受与审批版本一致的签名交付物和固定入口。
+
+- **公有云**　按[安装指南](https://github.com/SammZhu/alibaba-openshift/blob/a88301c806e1f3fc21fd3d132b3f039624a9ec9a/QUICKSTART.md)选择 Assisted 的 `site.yml` 或 Agent-based 的 `site-agent.yml`。首次安装按[安全指南](https://github.com/SammZhu/alibaba-openshift/blob/a88301c806e1f3fc21fd3d132b3f039624a9ec9a/docs/PLATFORM-SECURITY.md)分步核验 07 后的集群身份、OLM 基线、08a、08、10、专用 Worker 客户端与 12。首次安装不直接一键重跑 `site-post.yml`。
+- **Apsara**　按[专有云指南](https://github.com/SammZhu/alibaba-openshift/blob/a88301c806e1f3fc21fd3d132b3f039624a9ec9a/docs/apsara/QUICKSTART.md)在域内执行 `site-apsara.yml`，使用受控的阶段范围。需要 OADP 时在 07 后等待订阅审批。至 10 后核验安全基线并创建专用 Worker 客户端，再进入 12。后续计费测试单独授权，禁止包装入口与分步任务重复执行。
+
+### 两种执行方式
+
+AEVP 的运行形态（Standalone 或 Operator）和每个目标的执行方式（Local 或 AAP）独立选择。Portal 提交同一份结构化部署计划。后端校验权限、冻结输入、预留资源、分域派单并汇总结果。调度方及其绑定写入每个目标的审批摘要。
+
+| 执行方式 | 谁负责调度 | 必须验证 |
+| --- | --- | --- |
+| Local，默认 | 本域持久队列负责排队、锁、并发上限与恢复。独立执行器在受控 Ansible 环境中运行批准的 Playbook 和 Role | 无 AAP、ACM、GitOps 及其社区版本也能完成安装、状态查询、取消、恢复和证据交接。浏览器退出后作业继续 |
+| AAP，可选 | AAP 负责工作流依赖、审批节点、作业模板、Inventory、Credential、执行环境、实例组、队列并发和定时调度。AEVP 仅提交已批准的工作流并跟踪其子作业和事件 | 模板、项目提交、环境摘要和调度域与计划一致。回传工作流及子作业 ID。等待调度后在实际写入前重新校验授权和预算。独立定时触发也要经过同样的校验 |
+
+- **新建身份**　安装前锁定租户、云账号、域、地域、集群名与目标 ID。首次安装后核验资源栈归属、API 和 clusterID，建立不可静默替换的身份绑定，再开放后续操作。ACM 可在安装完成后接管多集群纳管与治理。
+- **状态与凭据**　沿用原工程每集群唯一的持久安装目录。AAP 作业在不同节点运行时须访问同一受控状态或固定到原操作机。工作区、凭据、镜像和证据留在授权域内。执行时解析短期引用，浏览器不能传入任意命令、额外变量、跳过任务或原始密钥。
+- **调度与故障**　每个目标同时只有一个调度方。按部署 ID、目标、冻结版本和阶段记录幂等键。对于 AAP 受理后超时、本地进程失联等情况，保持占用并显示「待对账」。先按作业 ID 与资源归属确认执行结果，禁止自动切换到另一执行器重发。切换需排空原调度、核对状态、重新冻结并审批。Worker 续期另按[原工程的交接流程](https://github.com/SammZhu/alibaba-openshift/blob/a88301c806e1f3fc21fd3d132b3f039624a9ec9a/docs/ACM-OFFLINE.md)办理。
+- **取消与成本**　取消请求先停止新阶段，确认在途任务及已创建资源。将已创建的资源转为实际占用，未核实部分保留预留，只释放已确认未使用的额度。销毁另行预览、审批和归属核验。实机路径不得沿用离线预检结束即释放全部额度的规则。
+- **证据**　执行器回传阶段回执，验收方通过目标 API 和上游验收结果独立核对。记录部署版本、集群身份、作业、检查项及实测结论。模拟回执和预检签名不得作为实机成功依据。
 
 ## 平台初始化与集成
 
