@@ -11,10 +11,17 @@ const selectBox=(id,choices,value,names={},locked=false)=>'<select id="'+id+'" '
   (value===x?'selected':'')+'>'+esc(names[x]||x)+'</option>').join('')+'</select>'
 const productNames={Direct:'直接清单',Manual:'手动交付',Local:'本地 Ansible',OpenShiftGitOps:'OpenShift GitOps',ArgoCD:'Argo CD'}
 const stateNames={Basic:'基础',Enhanced:'已接入',Blocked:'阻塞',Disabled:'已停用',Preview:'仅预览',Pending:'待生效'}
+function architectureNote(p){
+  const a=p.architecture
+  const options=a.supported.map(cpu=>cpu.toUpperCase()+(cpu===a.recommended?'（推荐）':'')).join(' / ')
+  const server=a.supported.includes(a.server)?a.server.toUpperCase():'未适配'
+  return '<p data-architecture>AEVP 管理机 · '+esc(options)+'<br>当前 Portal 服务端 · '+esc(server)+
+    '。Standalone 的 PostgreSQL 16 随 Podman 宿主机自动选择镜像。</p>'
+}
 function welcome(){
   const p=model.platform
   return '<div class="panel space start"><div><small>'+p.runtime+' · 离线演练</small><h2>'+p.profile+
-    (p.plan?' · '+phaseNames[p.plan.phase]:' · 默认配置')+'</h2></div><div class="row">'+
+    (p.plan?' · '+phaseNames[p.plan.phase]:' · 默认配置')+'</h2>'+architectureNote(p)+'</div><div class="row">'+
     '<button data-tab="quick" class="primary">快速开始</button><button data-tab="platform">集成中心</button></div></div>'
 }
 function quick(){
@@ -22,7 +29,7 @@ function quick(){
   const current=p.profile==='Lite'&&p.plan?.phase==='Complete'
   const action=current?'<button class="primary" data-tab="jobs">选择演练目标</button>':
     button('lite',p.plan?'提议切换到 Lite':'启用 Lite','',true)
-  return '<div class="panel"><h2>Lite · 本机快速开始</h2><p>使用当前租户和内置的公有云、Apsara 样例。无需管理平台账号。</p>'+
+  return '<div class="panel"><h2>Lite · 本机快速开始</h2><p>使用当前租户和内置的公有云、Apsara 样例。无需管理平台账号。</p>'+architectureNote(p)+
     '<div class="entry"><b>01　确认项目</b><span>'+model.account+' / storefront · '+p.runtime+'</span></div>'+
     '<div class="entry"><b>02　使用原生能力</b><span>直接清单 · 手动交付 · 本地 Ansible</span></div>'+
     '<div class="entry"><b>03　选择目标</b><span>初始化完成后，在作业与发布中选择单个目标。</span></div>'+

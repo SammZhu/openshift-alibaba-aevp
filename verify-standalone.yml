@@ -4,6 +4,15 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Enforce isolated test settings before deployment
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - standalone_action is undefined and action is undefined
+          - standalone_name is undefined and standalone_port is undefined
+          - instance is undefined and port is undefined and fixture is undefined
+          - public_test is undefined and source is undefined and report is undefined
+          - not (official_runtime | default(false) | bool and standalone_test_fixture | default(false) | bool)
     - name: Pull the immutable PostgreSQL 16 fixture for public CI
       when: standalone_test_fixture | default(false) | bool
       ansible.builtin.command:
@@ -61,3 +70,33 @@
     standalone_action: stop
     standalone_name: "{{ 'aevp-check-pg16' if standalone_test_fixture | default(false) | bool else 'aevp-check-redhat' }}"
     standalone_port: 18769
+- name: Record the tested runtime only after successful restart and shutdown
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    public_test: "{{ standalone_test_fixture | default(false) | bool }}"
+    lock: "{{ lookup('file', 'standalone/postgresql.yml') | from_yaml }}"
+    source: "{{ 'fixture' if public_test else 'redhat' }}"
+    report:
+      source: "{{ source }}"
+      architecture: "{{ native_arch }}"
+      manifest: "{{ pg_image.Digest }}"
+      image_id: "{{ pg_image.Id }}"
+      version: "{{ tested_postgres }}"
+      restart_restore: PASS
+      official_runtime: "{{ 'NOT_RUN' if public_test else 'PASS' }}"
+  tasks:
+    - name: Bind official evidence to the lock and the actual running platform
+      ansible.builtin.assert:
+        that:
+          - native_arch == pg_image.Architecture
+          - public_test or pg_image.Digest == lock.platforms[native_arch]
+          - public_test or pg_image.Config.Labels.name == 'rhel9/postgresql-16'
+          - tested_postgres.startswith('postgres (PostgreSQL) 16.')
+    - ansible.builtin.file:
+        path: "{{ playbook_dir }}/artifacts/postgresql"
+        state: directory
+    - ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/artifacts/postgresql/{{ source }}-{{ native_arch }}.json"
+        content: "{{ report | to_nice_json }}"

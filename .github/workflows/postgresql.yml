@@ -1,0 +1,49 @@
+name: Red Hat PostgreSQL 16 native acceptance
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official:
+    if: github.repository == 'SammZhu/openshift-alibaba-aevp' && github.ref == 'refs/heads/main'
+    environment: postgresql-acceptance
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ansible-core==2.18.20
+      - name: Prepare native rootless Podman
+        run: |
+          if ! command -v podman; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+      - run: ansible-playbook -i localhost, standalone.yml -e standalone_action=build -e expected_arch=${{ matrix.arch }}
+      - name: Pull the pinned official image with a temporary auth file
+        env:
+          RH_REGISTRY_USER: ${{ secrets.RH_REGISTRY_USER }}
+          RH_REGISTRY_TOKEN: ${{ secrets.RH_REGISTRY_TOKEN }}
+        run: ansible-playbook -i localhost, standalone.yml -e standalone_action=pull-db -e temporary_login=true -e expected_arch=${{ matrix.arch }}
+      - name: Confirm both live catalog entries and run native acceptance
+        run: ansible-playbook -i localhost, verify-postgresql-runtime.yml -e refresh_catalog=true -e expected_arch=${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pg16-redhat-${{ matrix.arch }}
+          path: |
+            artifacts/postgresql/live.json
+            artifacts/postgresql/redhat-${{ matrix.arch }}.json
+          retention-days: 7
+          if-no-files-found: error

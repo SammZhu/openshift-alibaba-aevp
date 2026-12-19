@@ -15,7 +15,7 @@
     db_dir: "{{ home_dir }}.pg16"
     db_socket: "{{ instance }}-socket"
     db_lock: "{{ lookup('file', playbook_dir ~ '/standalone/postgresql.yml') | from_yaml }}"
-    arch: "{{ (engine.stdout | from_json).host.arch }}"
+    arch: "{{ native_arch }}"
     pg_ref: "{{ db_lock.repository }}@{{ db_lock.platforms[arch] }}"
     fixture: "{{ standalone_test_fixture | default(false) | bool }}"
     db_uid: "{{ 999 if fixture else 26 }}"
@@ -44,6 +44,15 @@
     - name: Require a rootless engine
       ansible.builtin.assert:
         that: (engine.stdout | from_json).host.security.rootless | bool
+    - name: Select images from the engine, even with a remote Podman client
+      ansible.builtin.include_tasks: integration/native.yml
+      vars:
+        podman_host: "{{ (engine.stdout | from_json).host }}"
+      when: action not in ['status','stop']
+    - name: Disallow a forced platform for image operations
+      ansible.builtin.assert:
+        that: arch == native_arch
+      when: action not in ['status','stop']
     - name: Build the execution image only on the preparation host
       ansible.builtin.command:
         argv: [podman, build, --layers, -t, "{{ image }}", "{{ playbook_dir }}"]

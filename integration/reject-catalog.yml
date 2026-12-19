@@ -1,0 +1,11 @@
+---
+- block:
+    - ansible.builtin.include_tasks: "{{ playbook_dir }}/standalone/catalog.yml"
+      vars:
+        record: "{{ item }}"
+        cpu: amd64
+    - ansible.builtin.fail:
+        msg: Substituted catalog data accepted
+  rescue:
+    - ansible.builtin.assert:
+        that: ansible_failed_task.name == 'Match one published Red Hat image to its native lock' and ansible_failed_result.assertion is defined

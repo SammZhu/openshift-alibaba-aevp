@@ -6,10 +6,40 @@
       - db_lock.index is match('^sha256:[0-9a-f]{64}$')
       - arch in db_lock.platforms
       - db_lock.platforms[arch] is match('^sha256:[0-9a-f]{64}$')
-- name: Pull only the pinned server using the preparation user's registry login
-  ansible.builtin.command:
-    argv: [podman, pull, "{{ pg_ref }}"]
+- name: Pull only the locked manifest on an authorized preparation host
   when: action == 'pull-db'
+  vars:
+    temporary: "{{ temporary_login | default(false) | bool }}"
+  block:
+    - name: Require registry credentials for unattended acceptance
+      when: temporary
+      ansible.builtin.assert:
+        that:
+          - lookup('env','RH_REGISTRY_USER') | length > 0
+          - lookup('env','RH_REGISTRY_TOKEN') | length > 0
+        fail_msg: Configure the protected registry environment first.
+      no_log: true
+    - name: Allocate a private directory for one login
+      when: temporary
+      ansible.builtin.tempfile:
+        state: directory
+      register: auth_dir
+    - name: Authenticate without touching the default login
+      when: temporary
+      ansible.builtin.command:
+        argv: [podman, login, --authfile, "{{ auth_dir.path }}/auth.json", --username,
+               "{{ lookup('env','RH_REGISTRY_USER') }}", --password-stdin, registry.redhat.io]
+        stdin: "{{ lookup('env','RH_REGISTRY_TOKEN') }}"
+      no_log: true
+    - name: Fetch the selected server
+      ansible.builtin.command:
+        argv: "{{ ['podman','pull'] + (['--authfile', auth_dir.path ~ '/auth.json'] if temporary else []) + [pg_ref] }}"
+  always:
+    - name: Discard the temporary registry login even on failure
+      when: temporary and auth_dir.path is defined
+      ansible.builtin.file:
+        path: "{{ auth_dir.path }}"
+        state: absent
 - name: Inspect database transfer directory
   ansible.builtin.stat:
     path: "{{ db_bundle }}"
@@ -44,11 +74,15 @@
 - name: Select one immutable server image
   ansible.builtin.set_fact:
     pg_image: "{{ (pg_inspect.stdout | from_json)[0] }}"
+- name: Require a native Linux database image including public fixtures
+  ansible.builtin.assert:
+    that:
+      - pg_image.Os == 'linux'
+      - pg_image.Architecture == native_arch
 - name: Require the exact server manifest and product identity
   when: not fixture
   ansible.builtin.assert:
     that:
-      - pg_image.Architecture == arch
       - pg_image.Digest == db_lock.platforms[arch]
       - pg_image.Config.Labels.name == 'rhel9/postgresql-16'
       - pg_image.Config.Labels['com.redhat.component'] == 'postgresql-16-container'
@@ -62,6 +96,10 @@
   register: pg_version
   failed_when: pg_version.rc != 0 or not pg_version.stdout.startswith('postgres (PostgreSQL) 16.')
   changed_when: false
+- name: Remember the tested server version across the restart
+  when: action == 'deploy' and instance in ['aevp-check-redhat', 'aevp-check-pg16']
+  ansible.builtin.set_fact:
+    tested_postgres: "{{ pg_version.stdout }}"
 - name: Preserve the registry manifest during authorized offline transfer
   when: action == 'export'
   block:

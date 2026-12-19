@@ -1,0 +1,62 @@
+{
+  "amd64": {
+    "_id": "6b24485ac708d9fb949dc6b5",
+    "architecture": "amd64",
+    "image_id": "sha256:2d4ccc6439b65f799ea1360f84f6bf72f96ba432c85049a5c11d2e6fea5ca000",
+    "parsed_data": {
+      "architecture": "amd64",
+      "labels": [
+        {
+          "name": "com.redhat.component",
+          "value": "postgresql-16-container"
+        },
+        {
+          "name": "name",
+          "value": "rhel9/postgresql-16"
+        }
+      ],
+      "env_variables": [
+        "POSTGRESQL_VERSION=16"
+      ]
+    },
+    "repositories": [
+      {
+        "registry": "registry.access.redhat.com",
+        "repository": "rhel9/postgresql-16",
+        "published": true,
+        "manifest_list_digest": "sha256:3a347e55347ee31237675769c6dc2c4fd0a5b9c9272146055378eb5a7c37b75b",
+        "manifest_schema2_digest": "sha256:2d4ccc6439b65f799ea1360f84f6bf72f96ba432c85049a5c11d2e6fea5ca000"
+      }
+    ]
+  },
+  "arm64": {
+    "_id": "6b244864ca013ceb99a37717",
+    "architecture": "arm64",
+    "image_id": "sha256:df5457a74f2e72bf81b1f9023a7588a240fd76e3958a7826890ae656af1486dc",
+    "parsed_data": {
+      "architecture": "arm64",
+      "labels": [
+        {
+          "name": "com.redhat.component",
+          "value": "postgresql-16-container"
+        },
+        {
+          "name": "name",
+          "value": "rhel9/postgresql-16"
+        }
+      ],
+      "env_variables": [
+        "POSTGRESQL_VERSION=16"
+      ]
+    },
+    "repositories": [
+      {
+        "registry": "registry.access.redhat.com",
+        "repository": "rhel9/postgresql-16",
+        "published": true,
+        "manifest_list_digest": "sha256:3a347e55347ee31237675769c6dc2c4fd0a5b9c9272146055378eb5a7c37b75b",
+        "manifest_schema2_digest": "sha256:df5457a74f2e72bf81b1f9023a7588a240fd76e3958a7826890ae656af1486dc"
+      }
+    ]
+  }
+}

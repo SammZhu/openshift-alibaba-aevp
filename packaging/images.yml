@@ -7,6 +7,10 @@
 - name: Refuse a rootful image build
   ansible.builtin.assert:
     that: (op_engine.stdout | from_json).host.security.rootless | bool
+- name: Select the native Operator platform
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/integration/native.yml"
+  vars:
+    podman_host: "{{ (op_engine.stdout | from_json).host }}"
 - name: Build the UBI manager without Portal or PostgreSQL
   ansible.builtin.command:
     argv: [podman, build, --layers, -f, packaging/Containerfile, -t, "{{ manager }}", .]
@@ -28,6 +32,8 @@
     digest: "{{ runtime.Labels['org.opencontainers.image.base.digest'] }}"
   ansible.builtin.assert:
     that:
+      - (built.stdout | from_json) | map(attribute='Architecture') | list == [native_arch, native_arch]
+      - (built.stdout | from_json) | map(attribute='Os') | list == ['linux', 'linux']
       - runtime.User == '1001:0'
       - runtime.Entrypoint == ['/usr/bin/node','/opt/aevp/operator/manager.cjs']
       - base == 'registry.access.redhat.com/ubi10/ubi'

@@ -4,7 +4,7 @@
   gather_facts: false
   connection: local
   vars:
-    host_id: "{{ lookup('pipe','uname -s') | lower }}-{{ 'arm64' if lookup('pipe','uname -m') in ['arm64','aarch64'] else 'amd64' }}"
+    host_id: "{{ lookup('pipe','uname -s') | lower }}-{{ (lookup('file', playbook_dir ~ '/src/architecture.json') | from_json).aliases[lookup('pipe','uname -m')] }}"
     binary: "{{ playbook_dir }}/.ansible/preflight-1.23.0"
     digests:
       linux-amd64: f90880b27b586529acab8b950b65bd2793557e4a679672cfc2376b9aeaeee138

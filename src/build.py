@@ -14,6 +14,7 @@ def inline(name, path):
 
 scripts = [
     inline("catalog", src / "catalog.json"),
+    inline("architecture", src / "architecture.json"),
     inline("storefront", root / "gitops/storefront.json"),
     inline("acmFixture", root / "fixtures/acm.json"),
     *((src / (name + ".js")).read_text(encoding="utf8")

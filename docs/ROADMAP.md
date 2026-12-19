@@ -32,7 +32,7 @@
 
 ## P1 · 授权试点
 
-先在有订阅的 RHEL 主机验证 Red Hat PostgreSQL 16、Skopeo 保留摘要的离线传输及 Podman 部署，再验证常驻 Operator 的 SCC、OLM 安装升级与最小权限、双形态数据迁移和故障恢复演练。在获授权的环境逐项验证 ACM / OCM、OpenShift GitOps / Argo CD 和 AAP / AWX 的真实 API、证书、授权与扩展，建立实测兼容矩阵。先完成只读接入，再解锁有变更的操作。每一项在公有云和 Apsara 独立记录版本、授权、证据和清理结果。
+先在有订阅的 AMD64 和 ARM64 RHEL 主机分别完成 [Red Hat PostgreSQL 16 官方镜像验收](STANDALONE.md#双架构专项验证)、Skopeo 保留摘要的离线传输及 Podman 部署，再验证常驻 Operator 的 SCC、OLM 安装升级与最小权限、双形态数据迁移和故障恢复演练。在获授权的环境逐项验证 ACM / OCM、OpenShift GitOps / Argo CD 和 AAP / AWX 的真实 API、证书、授权与扩展，建立实测兼容矩阵。先完成只读接入，再解锁有变更的操作。每一项在公有云和 Apsara 独立记录版本、授权、证据和清理结果。
 
 | 顺序 | 工作 | 进入下一步的条件 |
 | --- | --- | --- |

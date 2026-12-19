@@ -1,0 +1,25 @@
+---
+- name: Reserve this entry point for the official native runtime
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - not standalone_test_fixture | default(false) | bool
+          - fixture is undefined and public_test is undefined and source is undefined
+          - action is undefined and standalone_action is undefined
+          - expected_arch is undefined or expected_arch in ['amd64','arm64']
+- name: Validate both official records against the reviewed lock
+  ansible.builtin.import_playbook: verify-postgresql.yml
+  vars:
+    official_runtime: true
+- name: Verify locally prepared images without pulling
+  ansible.builtin.import_playbook: standalone.yml
+  vars:
+    standalone_action: verify
+- name: Test the real server, backups and restart on this native engine
+  ansible.builtin.import_playbook: verify-standalone.yml
+  vars:
+    official_runtime: true

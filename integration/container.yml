@@ -40,6 +40,9 @@
     - name: Confirm one successful check across restarts
       ansible.builtin.assert:
         that:
+          - check_task.json.platform.architecture.server == native_arch
+          - check_task.json.platform.architecture.recommended == 'amd64'
+          - check_task.json.platform.architecture.supported == ['amd64','arm64']
           - check_task.json.registry.clusters[0].name == 'public-lab'
           - check_task.json.queue | length == 1
           - check_task.json.queue[0].phase == 'Succeeded'

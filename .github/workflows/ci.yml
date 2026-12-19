@@ -9,8 +9,14 @@ permissions:
 
 jobs:
   standalone:
-    name: UBI Portal and PostgreSQL 16 fixture · restart and restore
-    runs-on: ubuntu-24.04
+    name: UBI Portal · Red Hat catalog + PG16 fixture · ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -20,6 +26,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install ansible-core==2.18.20
+      - name: Verify Red Hat PostgreSQL 16 catalog snapshot and negative cases
+        run: ansible-playbook -i localhost, verify-postgresql.yml
       - name: Prepare the container engine
         run: |
           if ! command -v podman; then
@@ -27,7 +35,7 @@ jobs:
             sudo apt-get install -y podman
           fi
           podman --version
-      - run: ansible-playbook -i localhost, standalone.yml -e standalone_action=build
+      - run: ansible-playbook -i localhost, standalone.yml -e standalone_action=build -e expected_arch=${{ matrix.arch }}
       - name: Exercise OCI transfer and reject a mismatched digest
         run: |
           ansible-playbook -i localhost, standalone.yml -e standalone_action=export-portal
@@ -46,8 +54,22 @@ jobs:
           grep 'manifest.stat.checksum' reject.log
           if ansible-playbook -i localhost, standalone.yml -e standalone_test_fixture=true > reject.log 2>&1; then exit 1; fi
           grep 'not fixture or' reject.log
+      - name: Reject public fixtures in official acceptance and absent registry credentials
+        run: |
+          if ansible-playbook -i localhost, verify-postgresql-runtime.yml -e standalone_test_fixture=true > reject.log 2>&1; then exit 1; fi
+          grep 'not standalone_test_fixture' reject.log
+          if ansible-playbook -i localhost, standalone.yml -e standalone_action=pull-db -e temporary_login=true > reject.log 2>&1; then exit 1; fi
+          grep 'Require registry credentials' reject.log
       - name: Run isolated dual-container tests with a public fixture only
-        run: ansible-playbook -i localhost, verify-standalone.yml -e standalone_test_fixture=true
+        run: ansible-playbook -i localhost, verify-standalone.yml -e standalone_test_fixture=true -e expected_arch=${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pg16-fixture-${{ matrix.arch }}
+          path: |
+            artifacts/postgresql/snapshot.json
+            artifacts/postgresql/fixture-${{ matrix.arch }}.json
+          retention-days: 7
+          if-no-files-found: error
       - name: Show container startup diagnostics on failure
         if: failure()
         run: podman logs --tail 30 aevp-check-pg16
@@ -80,6 +102,11 @@ jobs:
           fi
       - name: Rehearse the complete manual release entry point without registry writes
         run: ansible-playbook -i localhost, rehearse-release.yml -e download_assets=true
+      - name: Exercise Kubernetes API admission and manager on native ARM64
+        if: matrix.arch == 'arm64'
+        run: |
+          python -m pip install -r requirements-ci.txt
+          ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e test_manager=true
       - name: Reject attempts to enable publishing
         run: |
           if ansible-playbook -i localhost, rehearse-release.yml -e publish=true > rejected-entry.log 2>&1; then exit 1; fi
