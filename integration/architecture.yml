@@ -1,0 +1,22 @@
+---
+- name: Check canonical and alternative host names independently of the controller
+  ansible.builtin.include_tasks: native.yml
+  vars:
+    podman_host: {os: linux, arch: "{{ item.key }}"}
+    expected_arch: "{{ item.value }}"
+  loop: "{{ baseline.aliases | dict2items }}"
+- name: Reject unsupported and mismatched platforms before touching images
+  ansible.builtin.include_tasks: reject-platform.yml
+  loop:
+    - {os: linux, arch: s390x, expected: amd64}
+    - {os: linux, arch: ppc64le, expected: arm64}
+    - {os: linux, arch: arm64, expected: amd64}
+    - {os: windows, arch: amd64, expected: amd64}
+- name: Reject stale or substituted catalog data
+  ansible.builtin.include_tasks: reject-catalog.yml
+  loop:
+    - "{{ snapshot.arm64 }}"
+    - "{{ snapshot.amd64 | combine({'repositories':[snapshot.amd64.repositories[0] | combine({'manifest_list_digest':lock.platforms.arm64})]}) }}"
+    - "{{ snapshot.amd64 | combine({'repositories':[snapshot.amd64.repositories[0] | combine({'manifest_schema2_digest':lock.platforms.arm64})]}) }}"
+    - "{{ snapshot.amd64 | combine({'parsed_data':{'env_variables':['POSTGRESQL_VERSION=15']}}, recursive=true) }}"
+  loop_control: {label: "{{ item._id }}"}

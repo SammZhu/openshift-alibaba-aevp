@@ -1,7 +1,7 @@
 ---
 - name: Verify the SDK for this control host
   vars:
-    sdk_host: "{{ lookup('pipe','uname -s') | lower }}_{{ 'arm64' if lookup('pipe','uname -m') in ['arm64','aarch64'] else 'amd64' }}"
+    sdk_host: "{{ lookup('pipe','uname -s') | lower }}_{{ (lookup('file', playbook_dir ~ '/src/architecture.json') | from_json).aliases[lookup('pipe','uname -m')] }}"
     sdk_sums:
       darwin_arm64: 098ae8b9dbe7dfd557e8e7ed0f1996736922dd4b984621df2aa033f225cae161
       darwin_amd64: 7cb0f24bb63b6383a117291ee4c808953c5dd789d5877da98051aa68b41f40ac

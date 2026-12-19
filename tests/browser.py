@@ -28,6 +28,8 @@ with sync_playwright() as play:
     click("nav:groups")
     field("binding:hub-private:0").check()
     click("matchInstall")
+    note = page.locator("[data-architecture]").inner_text()
+    assert "AMD64（推荐） / ARM64" in note and "未探测服务端" in note
     click("step:4")
     field("run-override").select_option("3")
     click("review")

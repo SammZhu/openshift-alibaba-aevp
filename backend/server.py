@@ -1,6 +1,7 @@
 """Loopback-only AEVP demo API. Explicit static paths, local sessions, bearer verification or synthetic SSO."""
 import json
 import os
+from platform import machine
 import re
 import secrets
 import subprocess
@@ -15,6 +16,7 @@ import native
 from controlplane import runtime
 
 ROOT = Path(__file__).resolve().parents[1]
+BASELINE = json.loads((ROOT / "src/architecture.json").read_text())
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "persistence"))
 import execution
@@ -70,6 +72,10 @@ class Workspace:
     def snapshot(self, role):
         with connect(self.database) as db:
             platform = bootstrap.load(db, self.account)
+            platform["architecture"] = {
+                "recommended": BASELINE["recommended"], "supported": BASELINE["supported"],
+                "server": BASELINE["aliases"].get(machine().lower(), "unsupported"),
+            }
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)

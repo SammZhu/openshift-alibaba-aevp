@@ -2,6 +2,8 @@
 
 独立主机参阅 [RHEL 与 Podman 部署及离线交付](STANDALONE.md)。从源码运行 Lite 请按下一节操作。若只体验单文件安装原型，解压后打开仓库根目录的 [index.html](../index.html) 即可使用。页面自带脚本、样式和目录快照，无需服务器、网络、账号或安装依赖。请用支持 JavaScript 的浏览器打开。刷新会重置样例与历史，保留记录请先导出 JSON 或打印。
 
+管理机推荐 AMD64（x86_64），同时适配 ARM64（aarch64）。项目控制台「快速开始」展示 Portal 服务端架构，单文件安装向导只展示规划建议。Standalone 的数据库由 Podman 按宿主机自动选择，详见[双架构专项验证](STANDALONE.md#双架构专项验证)。下文临时 API Server 的工具缓存支持范围单独列出。
+
 ## 项目控制台
 
 本机服务和单文件向导使用不同的入口。项目控制台提供平台初始化、后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者不会交换浏览器草稿。
@@ -93,7 +95,7 @@ ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true
 ansible-playbook -i localhost, verify-apiserver.yml
 ```
 
-断网环境可提前将对应的 envtest-v1.33.0-darwin-arm64.tar.gz 或 envtest-v1.33.0-linux-amd64.tar.gz 放到 .ansible/envtest/，只执行第二条。每次先核对 SHA-512。临时 etcd 和 API Server 仅监听本机随机回环端口，使用独立证书和临时目录，不读取现有 kubeconfig。验证 11 类 CRD、状态子资源、CEL、取消方向、资源版本冲突、跨命名空间 RBAC 以及 Apsara 模拟协调。成功时 Ansible 报告 failed=0。测试结束后关闭临时进程。
+断网环境可提前将对应的 envtest-v1.33.0-linux-amd64.tar.gz、envtest-v1.33.0-linux-arm64.tar.gz 或 envtest-v1.33.0-darwin-arm64.tar.gz 放到 .ansible/envtest/，只执行第二条。每次先核对 SHA-512。临时 etcd 和 API Server 仅监听本机随机回环端口，使用独立证书和临时目录，不读取现有 kubeconfig。验证 11 类 CRD、状态子资源、CEL、取消方向、资源版本冲突、跨命名空间 RBAC 以及 Apsara 模拟协调。成功时 Ansible 报告 failed=0。测试结束后关闭临时进程。
 
 ## 建议演示路径
 

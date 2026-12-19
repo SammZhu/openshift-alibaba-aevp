@@ -1,0 +1,17 @@
+---
+- name: Require a supported native Linux Podman host
+  vars:
+    baseline: "{{ lookup('file', playbook_dir ~ '/src/architecture.json') | from_json }}"
+  ansible.builtin.assert:
+    that:
+      - podman_host.os == 'linux'
+      - baseline.aliases.get(podman_host.arch) in baseline.supported
+      - expected_arch | default(baseline.aliases[podman_host.arch]) == baseline.aliases[podman_host.arch]
+    fail_msg: "Podman host {{ podman_host.os }}/{{ podman_host.arch }} must match the requested native platform (linux/amd64 or linux/arm64)."
+- name: Remember the engine architecture for image and runtime checks
+  ansible.builtin.set_fact:
+    native_arch: "{{ (lookup('file', playbook_dir ~ '/src/architecture.json') | from_json).aliases[podman_host.arch] }}"
+- name: Reject architecture overrides
+  ansible.builtin.assert:
+    that:
+      - native_arch == (lookup('file', playbook_dir ~ '/src/architecture.json') | from_json).aliases[podman_host.arch]

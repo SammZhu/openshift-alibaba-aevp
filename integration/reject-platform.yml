@@ -1,0 +1,11 @@
+---
+- block:
+    - ansible.builtin.include_tasks: native.yml
+      vars:
+        podman_host: "{{ item }}"
+        expected_arch: "{{ item.expected }}"
+    - ansible.builtin.fail:
+        msg: Unexpected platform accepted
+  rescue:
+    - ansible.builtin.assert:
+        that: ansible_failed_task.name == 'Require a supported native Linux Podman host' and ansible_failed_result.assertion is defined

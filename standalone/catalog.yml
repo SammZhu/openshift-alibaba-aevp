@@ -1,0 +1,20 @@
+---
+- name: Match one published Red Hat image to its native lock
+  vars:
+    product: "{{ record.parsed_data }}"
+    labels: "{{ product.labels | items2dict(key_name='name', value_name='value') }}"
+    repos: >-
+      {{ record.repositories | selectattr('registry','equalto','registry.access.redhat.com')
+         | selectattr('repository','equalto','rhel9/postgresql-16') | list }}
+  ansible.builtin.assert:
+    that:
+      - record._id == lock.catalog_ids[cpu]
+      - record.architecture == cpu and product.architecture == cpu
+      - record.image_id == lock.platforms[cpu]
+      - repos | length == 1 and repos[0].published is true
+      - repos[0].manifest_list_digest == lock.index
+      - repos[0].manifest_schema2_digest == lock.platforms[cpu]
+      - labels.name == 'rhel9/postgresql-16'
+      - labels['com.redhat.component'] == 'postgresql-16-container'
+      - product.env_variables | select('match','^POSTGRESQL_VERSION=') | list == ['POSTGRESQL_VERSION=16']
+    success_msg: "Red Hat PostgreSQL 16 · linux/{{ cpu }} · {{ lock.platforms[cpu] }}"

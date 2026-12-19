@@ -139,6 +139,11 @@ def tests():
         page.locator("#key").fill(keys["south"]["engineer"])
         page.locator("#login").click()
         page.locator("nav [data-tab=quick]").click()
+        arch = request(account="south")["platform"]["architecture"]
+        assert arch["recommended"] == "amd64" and arch["supported"] == ["amd64", "arm64"]
+        note = page.locator("[data-architecture]").inner_text()
+        assert "AMD64（推荐） / ARM64" in note and "服务端 · " + arch["server"].upper() in note
+        assert "随 Podman 宿主机自动选择" in note
         if request(account="south")["platform"]["plan"] is None:
             page.locator("[data-action=lite]").click()
             page.get_by_text("演练完成", exact=True).first.wait_for()

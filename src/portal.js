@@ -140,7 +140,9 @@ function install(){
  const previous=sections.reduce((n,x,j)=>j<section&&(j===0||active(i,j))?j:n,0)
  const next=sections.findIndex((x,j)=>j>section&&active(i,j))
  return title('安装流程向导',clouds[i]+' / '+hub(c)+' / '+groups[c.set]+' · 每个目标独立保存草稿',action('review','核对全部计划 →','primary'))+
- targetBar()+'<div class="wizard topgap"><div class="panel stepper">'+sections.map((name,j)=>action('step:'+j,'<span class="disc">'+(j+1)+'</span><span>'+name+'<small>'+(tasks[j].length?tasks[j].length+' 项任务':j?'不在本次范围':'范围选择')+'</small></span>',section===j?'on':'',j>0&&!active(i,j))).join('')+'</div><div class="panel">'+guide(i)+'<div class="space endbar">'+action('step:'+previous,'上一步','',!section)+(next<0?action('review','核对全部计划','primary'):action('step:'+next,'下一步 →','primary'))+'</div></div></div>'
+ targetBar()+'<div class="panel topgap" data-architecture>AEVP 管理机 · '+
+ architecture.supported.map(cpu=>cpu.toUpperCase()+(cpu===architecture.recommended?'（推荐）':'')).join(' / ')+
+ '。Standalone 的 PostgreSQL 16 随 Podman 宿主机自动选择镜像。离线预览未探测服务端。</div><div class="wizard topgap"><div class="panel stepper">'+sections.map((name,j)=>action('step:'+j,'<span class="disc">'+(j+1)+'</span><span>'+name+'<small>'+(tasks[j].length?tasks[j].length+' 项任务':j?'不在本次范围':'范围选择')+'</small></span>',section===j?'on':'',j>0&&!active(i,j))).join('')+'</div><div class="panel">'+guide(i)+'<div class="space endbar">'+action('step:'+previous,'上一步','',!section)+(next<0?action('review','核对全部计划','primary'):action('step:'+next,'下一步 →','primary'))+'</div></div></div>'
 }
 function conflicts(batch){
  const seen=new Set(),issues=[]

@@ -11,7 +11,7 @@
     images: [manager, bundle]
     build_record: "{{ lookup('file', output ~ '/readiness.json') | from_json }}"
     system: "{{ lookup('pipe','uname -s') | lower }}"
-    arch: "{{ {'x86_64':'amd64','arm64':'arm64','aarch64':'arm64'}[lookup('pipe','uname -m')] }}"
+    arch: "{{ (lookup('file', playbook_dir ~ '/src/architecture.json') | from_json).aliases[lookup('pipe','uname -m')] }}"
     syft_host: "{{ system }}_{{ arch }}"
     archive: "{{ playbook_dir }}/.ansible/syft_1.58.0_{{ syft_host }}.tar.gz"
     sums:

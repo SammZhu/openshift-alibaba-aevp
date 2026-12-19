@@ -16,6 +16,8 @@
          | map('trim') | select('match', '(?i)^from\s+') | list }}
   ansible.builtin.assert:
     that:
+      - (desired.stdout | from_json)[0].Architecture == native_arch
+      - (desired.stdout | from_json)[0].Os == 'linux'
       - config.User == '1001:1001'
       - labels['org.opencontainers.image.base.name'] == base
       - digest is match('^sha256:[a-f0-9]{64}$')

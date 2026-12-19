@@ -4,7 +4,7 @@
 
 ## 部署范围
 
-目标主机是独立 RHEL 9 管理机。P0 使用相互独立的非 root Portal 和 PostgreSQL 16 容器，不依赖 OpenShift、ACM、GitOps 或 AAP。Portal 采用 UBI 10，x86_64 主机需支持 x86-64-v3。数据库使用 [Red Hat 官方 RHEL 9 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142)。CI 使用 Linux Podman，尚未完成 RHEL 实机、SELinux enforcing、断电恢复和生产验收。
+目标主机是独立 RHEL 9 管理机。[架构基线](../src/architecture.json)默认推荐 AMD64（x86_64），同时适配 ARM64（aarch64）。Podman 依据引擎所在的 Linux 主机自动选择原生镜像。浏览器和目标集群的架构不参与选择。构建、拉取、导入、启动和部署遇到不支持的架构时停止，已有实例仍可查询状态和停机。上游目录中的 s390x 和 ppc64le 不在本项目适配范围。P0 使用相互独立的非 root Portal 和 PostgreSQL 16 容器，不依赖 OpenShift、ACM、GitOps 或 AAP。Portal 采用 UBI 10，x86_64 主机需支持 x86-64-v3。数据库使用 [Red Hat 官方 RHEL 9 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142)。CI 使用 Linux Podman，尚未完成 RHEL 实机、SELinux enforcing、断电恢复和生产验收。
 
 仅供可信单用户机器短期使用。每次服务会话最长一小时，结束后需手动 start。容器不配置开机自启、外部路由或 TLS 登录。临时令牌可访问本机演练数据，不要共享、转发端口或上传数据目录。
 
@@ -99,9 +99,30 @@ rules:
 
 [只读适配器](../backend/registration.py) 使用 mTLS，拒绝跳转和环境代理。注册时记录 kube-system UID、版本和读取时间，别名或 UID 冲突时拒绝覆盖。不读取用户 kubeconfig。无实际环境时不要配置任何外部连接。
 
+## 双架构专项验证
+
+在仓库根目录使用前述 Ansible 环境。第一条只读取[快照](../fixtures/postgresql-16.json)和锁文件，无需 Podman 或登录。第二条还会访问 Red Hat 目录的 [AMD64 记录](https://catalog.redhat.com/api/containers/v1/images/id/6b24485ac708d9fb949dc6b5)和 [ARM64 记录](https://catalog.redhat.com/api/containers/v1/images/id/6b244864ca013ceb99a37717)，联网失败即终止。目录中登记的 registry.access.redhat.com 仅用于核对产品信息，拉取使用 registry.redhat.io。
+
+```sh
+ansible-playbook -i localhost, verify-postgresql.yml
+ansible-playbook -i localhost, verify-postgresql.yml -e refresh_catalog=true
+```
+
+核对已发布状态、共同索引、两个独立平台摘要、组件标签及版本。报告位于 `artifacts/postgresql/snapshot.json` 和 `live.json`，均标记 `runtime: NOT_RUN`。升级时从上述 API 按新记录 ID 取回对应字段，保留快照现有结构，同步更新锁、快照和文档链接，再运行这两条命令。请按本次退出状态和产物时间判断结果，旧报告不能证明新一次执行成功。
+
+**授权实跑**　在 AMD64 和 ARM64 各准备一台干净的原生 Linux 主机，使用同一提交。每台先按“准备”拉取并构建，或按“隔离环境交付”导入同架构镜像。然后在各自的仓库根目录执行下列入口。可加 `-e expected_arch=amd64` 或 `-e expected_arch=arm64` 校验主机，参数不会改变镜像选择。
+
+```sh
+ansible-playbook -i localhost, verify-postgresql-runtime.yml
+```
+
+入口会检查锁、已准备的 UBI 和官方镜像，然后执行下节回归。禁止传入公开测试镜像。验收需要同一提交的 `artifacts/postgresql/redhat-amd64.json` 和 `redhat-arm64.json` 均为 `official_runtime: PASS`，且 manifest 分别匹配锁。报告只含镜像标识、版本与结果，归档时一并记录提交 SHA。
+
+也可在合并后手动运行 [Red Hat PostgreSQL 16 native acceptance](../.github/workflows/postgresql.yml)。管理员先确认服务账号获准在 GitHub 托管运行器使用，创建仅限 main、要求审批的 `postgresql-acceptance` 环境，设置环境机密 `RH_REGISTRY_USER` 和 `RH_REGISTRY_TOKEN`。在 Actions 选择该工作流并从 main 运行，检查两个原生任务与 `pg16-redhat-*` 产物。Ansible 只在拉取时写临时登录文件，完成或失败后清除。此流程会联网复核目录，不发布镜像。没有授权时不要运行。
+
 ## 回归
 
-先准备本地镜像，再运行以下命令。使用 aevp-check-redhat、18769 和 .ansible/aevp-check-redhat 及相邻 .pg16 目录，测试后保留已停止的实验容器及数据。重建镜像后如有旧的同名实验实例，请使用独立干净的测试机或 Podman 用户环境。
+专项入口已包含本节官方镜像测试。如需单独复查，先准备本地镜像，再运行以下命令。使用 aevp-check-redhat、18769 和 .ansible/aevp-check-redhat 及相邻 .pg16 目录，测试后保留已停止的实验容器及数据。重建镜像后如有旧的同名实验实例，请使用独立干净的测试机或 Podman 用户环境。
 
 ```sh
 ansible-playbook -i localhost, verify-standalone.yml
@@ -109,7 +130,7 @@ ansible-playbook -i localhost, verify-standalone.yml
 
 验证重复部署、未登录拒绝、只读注册、容器内 Ansible 执行、租户备份和独立库恢复、优雅停机与重启后的同一份任务记录。真实云端安装、可用性和 RHEL 支持状态仍未验收。
 
-公开 CI 和未登录的开发机可在构建 Portal 后使用下列隔离测试。它只允许在 aevp-check-pg16 和 18769 上使用锁定的公开 PostgreSQL 16 替身，需访问 Docker Hub，不能据此认定 Red Hat 镜像已验收。两种测试不能同时占用该端口。
+公开 CI 在 AMD64、ARM64 运行快照核验和下列测试，分别保留 `pg16-fixture-*` 产物，`official_runtime` 为 `NOT_RUN`。未登录的开发机可在构建 Portal 后使用下列隔离测试。它只允许在 aevp-check-pg16 和 18769 上使用锁定的公开 PostgreSQL 16 替身，需访问 Docker Hub，不能据此认定 Red Hat 镜像已验收。两种测试不能同时占用该端口。
 
 ```sh
 ansible-playbook -i localhost, verify-standalone.yml -e standalone_test_fixture=true

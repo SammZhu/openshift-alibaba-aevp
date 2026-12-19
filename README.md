@@ -6,6 +6,8 @@
 
 ## Standalone 独立部署
 
+**管理机默认推荐 AMD64（x86_64，需 x86-64-v3），同时适配 ARM64（aarch64）。** [架构基线](src/architecture.json)适用于 Linux Standalone、Operator 和 Bundle。Podman 根据引擎所在主机选择原生镜像，ARM64 无需切换参数。红帽目录页面可能展示其他架构，部署以[双架构锁](standalone/postgresql.yml)为准。
+
 Standalone 使用两个非 root 容器。Portal 采用 UBI 10 和 PostgreSQL 16 客户端，数据库使用 [Red Hat 官方 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142) 独立镜像，按架构锁定摘要。该开发镜像用于[认证前准备](docs/STANDALONE.md#镜像基线与认证准备)，尚未获得 Operator 认证。
 
 RHEL 管理机可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。联网准备机需有 Red Hat 仓库访问权限。隔离主机按指南导入两份镜像后从 `verify` 开始。
@@ -19,6 +21,14 @@ ansible-playbook -i localhost, standalone.yml
 ```
 
 打开 `http://127.0.0.1:8765/`。容器方式临时登录令牌位于 `~/.local/share/aevp-lite/web/sessions.json`。使用 engineer 登录「集群注册」，选择样例并点击「注册或复查 → 加入检查队列」。从「执行队列」查看日志、取消和重试。可选的 Kubernetes 只读连接由管理员预置。详见[操作与权限](docs/OPERATIONS.md#集群注册和执行队列)。
+
+**PostgreSQL 16 双架构验证**　有 Ansible 即可离线核对官方目录快照。加 `-e refresh_catalog=true` 可联网复核红帽的 [AMD64](https://catalog.redhat.com/api/containers/v1/images/id/6b24485ac708d9fb949dc6b5) 和 [ARM64](https://catalog.redhat.com/api/containers/v1/images/id/6b244864ca013ceb99a37717) 记录。
+
+```sh
+ansible-playbook -i localhost, verify-postgresql.yml
+```
+
+公开 CI 在两种原生架构上使用隔离的 PostgreSQL 16 测试镜像验证重启和恢复。官方镜像实跑另按[授权验收步骤](docs/STANDALONE.md#双架构专项验证)执行，需两种架构分别通过。
 
 ## 源码入口 · Lite 项目控制台
 
@@ -78,7 +88,7 @@ ansible-playbook -i localhost, portal-oidc.yml
 
 ## 独立 Operator 与 Bundle
 
-从仓库根目录使用 Python 3.11–3.13、Node.js 22 或 24、OpenSSL。首次下载校验工具和临时控制面需要网络，构建镜像另需 rootless Podman 与 UBI 软件源。完整命令适用于 Linux amd64 或 macOS arm64。
+从仓库根目录使用 Python 3.11–3.13、Node.js 22 或 24、OpenSSL。首次下载校验工具和临时控制面需要网络，构建镜像另需 rootless Podman 与 UBI 软件源。以下命令适用于 Linux AMD64、Linux ARM64 或 macOS ARM64。
 
 ```sh
 python3 -m venv .venv

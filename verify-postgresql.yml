@@ -1,0 +1,77 @@
+---
+- name: Verify both official PostgreSQL 16 manifests without registry access
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    baseline: "{{ lookup('file', 'src/architecture.json') | from_json }}"
+    lock: "{{ lookup('file', 'standalone/postgresql.yml') | from_yaml }}"
+    snapshot: "{{ lookup('file', 'fixtures/postgresql-16.json') | from_json }}"
+    live: "{{ refresh_catalog | default(false) | bool }}"
+  tasks:
+    - name: Require both platforms under a single immutable index
+      ansible.builtin.assert:
+        that:
+          - baseline.recommended == 'amd64'
+          - baseline.supported == ['amd64','arm64']
+          - baseline.aliases == {'amd64':'amd64','x86_64':'amd64','arm64':'arm64','aarch64':'arm64'}
+          - lock.repository == 'registry.redhat.io/rhel9/postgresql-16'
+          - lock.platforms.keys() | sort == baseline.supported
+          - lock.catalog_ids.keys() | sort == baseline.supported
+          - snapshot.keys() | sort == baseline.supported
+          - lock.catalog_ids.values() | select('match','^[0-9a-f]{24}$') | unique | length == 2
+          - ([lock.index] + lock.platforms.values() | list) | select('match','^sha256:[a-f0-9]{64}$') | unique | length == 3
+    - name: Verify both native runners and isolate the official workflow
+      vars:
+        ci: "{{ lookup('file', '.github/workflows/ci.yml') | from_yaml }}"
+        acceptance: "{{ lookup('file', '.github/workflows/postgresql.yml') | from_yaml }}"
+        job: "{{ acceptance.jobs.official }}"
+        runners:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+      ansible.builtin.assert:
+        that:
+          - ci.jobs.standalone.strategy.matrix.include == runners
+          - ci.jobs.operator.strategy.matrix.include == runners
+          - job.strategy.matrix.include == runners
+          - acceptance['on'] == {'workflow_dispatch':none}
+          - acceptance.permissions == {'contents':'read'}
+          - job.environment == 'postgresql-acceptance' and 'refs/heads/main' in job['if']
+          - "'secrets.RH_REGISTRY' not in (ci | to_json)"
+          - "'standalone_test_fixture' not in (job | to_json)"
+      when: not official_runtime | default(false) | bool
+    - name: Replay the checked-in Red Hat catalog fields
+      ansible.builtin.include_tasks: standalone/catalog.yml
+      vars:
+        record: "{{ snapshot[cpu] }}"
+      loop: "{{ baseline.supported }}"
+      loop_control: {loop_var: cpu}
+    - name: Retrieve the pinned Red Hat catalog records without credentials
+      ansible.builtin.uri:
+        url: "https://catalog.redhat.com/api/containers/v1/images/id/{{ lock.catalog_ids[item] }}"
+        return_content: true
+        use_netrc: false
+        timeout: 30
+      register: catalog
+      retries: 3
+      delay: 3
+      loop: "{{ baseline.supported }}"
+      when: live
+    - name: Check current publication and identity without falling back to cache
+      ansible.builtin.include_tasks: standalone/catalog.yml
+      vars:
+        record: "{{ catalog.results[idx].content | from_json }}"
+      loop: "{{ baseline.supported }}"
+      loop_control: {loop_var: cpu, index_var: idx}
+      when: live
+    - name: Exercise host resolution and refusal paths
+      ansible.builtin.include_tasks: integration/architecture.yml
+      when: not official_runtime | default(false) | bool
+    - name: Prepare report directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/artifacts/postgresql"
+        state: directory
+    - name: Keep metadata validation separate from database runtime evidence
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/artifacts/postgresql/{{ 'live' if live else 'snapshot' }}.json"
+        content: "{{ (lock | combine({'source': ('catalog' if live else 'snapshot'), 'metadata':'PASS', 'runtime':'NOT_RUN'})) | to_nice_json }}"

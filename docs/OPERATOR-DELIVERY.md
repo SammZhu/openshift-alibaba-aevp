@@ -4,6 +4,8 @@
 
 ## 交付范围
 
+Linux 镜像默认推荐 AMD64，同时适配 ARM64。Operator 与 Bundle 按 [AEVP 架构基线](../src/architecture.json)核对 Podman 宿主机与构建结果。Standalone 的[数据库专项验证](STANDALONE.md#双架构专项验证)独立执行。
+
 独立控制器使用 [UBI 10 与 Node.js 22](../packaging/Containerfile)，应用层只复制协调代码、目录快照和合成数据。它不运行 Portal、PostgreSQL 或 Ansible 执行队列。运行状态由 Kubernetes 保存。OLM Classic 的 [CSV 模板](../packaging/csv.yaml.j2) 声明 11 类用户资源及 2 类内部记录，均为 v1alpha1。镜像开发版为 0.2.0-dev，通道 alpha。
 
 | 入口 | 适用场景 |
@@ -23,7 +25,7 @@
 
 ## 从源码准备
 
-在仓库根目录使用普通用户、Python 3.11–3.13、Node.js 22 或 24 和 OpenSSL。以下首次准备需要访问 Python 包源和 GitHub Releases。完整 API 回归支持 Linux amd64 和 macOS arm64，使用仓库锁定的 envtest 1.33.0。所有本机探针只用回环地址，测试不读用户 kubeconfig。
+在仓库根目录使用普通用户、Python 3.11–3.13、Node.js 22 或 24 和 OpenSSL。以下首次准备需要访问 Python 包源和 GitHub Releases。完整 API 回归支持 Linux AMD64、Linux ARM64 和 macOS ARM64，使用仓库锁定的 envtest 1.33.0。所有本机探针只用回环地址，测试不读用户 kubeconfig。
 
 ```sh
 python3 -m venv .venv
