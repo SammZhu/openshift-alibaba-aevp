@@ -93,6 +93,10 @@ def handle(db, space, action, data, actor):
         check((action == "run-deployment") == ("deployment" in doc["result"]))
         reviewer = db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (key,)).fetchone()[0]
         check(reviewer != actor)
+        if action == "run-deployment":
+            from install_guard import admit
+            plan = doc["result"]["deployment"]
+            admit(plan["mode"], plan["gate"])
         ident = enqueue(db, "Installation", "plan-"+key[:12], "install-"+key, dict(frozen=key))
         if ident:
             reserve(db, ident, key, doc, actor)
@@ -166,6 +170,7 @@ def decorate(db, space, view):
             ORDER BY submitted_at DESC LIMIT 20"""):
         deadline = submitted + timedelta(hours=1)
         active = (not view["external"] and submitted <= now < deadline and cap == doc["budget"] and head == doc["revision"]
+                  and ("deployment" not in doc["result"] or doc["result"]["deployment"].get("gate") == view["wizard"]["gate"])
                   and any(r["digest"] == doc["assessment"] and r["current"] for r in view["history"]))
         view["reviews"].append(dict(digest=key, manifest=doc, author=author, reviewer=reviewer, job=job,
                                     submitted=submitted.isoformat(), decided=decided.isoformat() if decided else None,

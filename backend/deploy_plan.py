@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 from bootstrap import digest
+import install_guard as guard
 from repository import Conflict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +61,8 @@ def workflow(plan, rows):
     pins = json.loads(LOCK.read_bytes())
     if pins["source"] != CATALOG["version"] or plan != compile_plan(plan["wizard"]):
         raise Conflict()
+    gate = guard.baseline()
+    guard.admit("Simulation", gate)
     items = []
     for t, row, form in zip(plan["targets"], rows, plan["wizard"]["clusters"], strict=True):
         private = t["cloud"]
@@ -78,17 +81,19 @@ def workflow(plan, rows):
         cloud = "apsara" if private else "public"
         route = dict(executor=form["executor"], domain=cloud, inventory=cloud+"-lab",
                      template=(42 if private else 41) if form["executor"] == "AAP" else None)
+        if route["executor"] == "AAP":
+            route["constraints"] = guard.binding(cloud, pins, gate["environment"])
         items.append(dict(name=t["name"], route=route, stages=stages, region=v["region"],
                           version=v["openshift_version"], method=v["installation_method"],
                           vpc="10.%d.0.0/16" % t["net"], domain=v["base_domain"], ccm=v["ccm_enabled"],
                           systemDisk=v["system_disk_size"], machine=machine, driver=driver,
                           pools=[dict(name="caworkers-"+z, replicas=t["rep"]) for z in "abc"[:t["zone"]]],
                           workers=row["target"], diskTest=bool(form["verify"])))
-    return dict(pins=pins, items=items, localPlay=digest([PLAY.read_text(), PLAY.with_name("deploy-stage.yml").read_text()]), mode="Simulation")
+    return dict(gate=gate, pins=pins, items=items, localPlay=digest([PLAY.read_text(), PLAY.with_name("deploy-stage.yml").read_text()]), mode="Simulation")
 
 
 def capabilities():
-    return dict(stages=STAGES, pins=json.loads(LOCK.read_bytes()), defaults=[
+    return dict(gate=guard.baseline(), stages=STAGES, pins=json.loads(LOCK.read_bytes()), defaults=[
         dict(slot=t["name"], name=t["name"], executor="Local", method=t["config"]["installation_method"],
              region=t["config"]["region"], zone=t["zone"], rep=t["rep"], net=t["net"], domain="example.test",
              disk=True, nas=not t["cloud"], ccm=True, size=120, model=1, verify=0)

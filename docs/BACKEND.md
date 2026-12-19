@@ -48,6 +48,8 @@
 | POST request-restore | engineer | id。可对 Ready 或 Rejected 记录发起恢复申请 |
 | POST verify-restore / reject-restore | reviewer | id。只处理 Requested 记录，验证还原或驳回 |
 
+GET workspace 的 planning.wizard.gate 显示 material、environment、rehearsal、live 和 reasons。冻结摘要与新签名回执保留当时的检查值。安装材料由管理员在进程启动前配置，不接受浏览器上传或指定路径。实机动作未注册（403），附加 simulation 等字段返回 400，失效的交付或审批返回 409。详见[部署门禁](OPERATIONS.md#安装交付包与执行门禁)。
+
 [集群部署](OPERATIONS.md#从界面部署-openshift-集群)使用固定 Local Playbook 或本机 AAP 模拟器。调度方式由冻结输入决定。下载的部署回执单独核验，link-evidence 仅处理预检回执。
 
 GET workspace 同时返回 registry 和 queue。日志与任务可供三个角色查看。排队、取消、超时和显式重试见[操作说明](OPERATIONS.md#集群注册和执行队列)。

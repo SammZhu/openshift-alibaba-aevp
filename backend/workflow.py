@@ -9,12 +9,30 @@ import time
 from psycopg.types.json import Jsonb
 from executor.aap import Controller, require
 from ledger import connect
+import install_guard as guard
+from bootstrap import digest
+
+
+def describe(template):
+    # The mock's template inventory is independent of what the caller requested.
+    observed = json.loads((guard.ROOT/"config/install-scheduling.json").read_bytes())[str(template)]
+    return dict(observed, project=json.loads(guard.delivery.LOCK.read_bytes())["source"],
+                environment=guard.runtime()["digest"], jobSlicing=1, concurrent=False,
+                schedules=False, prompts=False, approval=True)
+
+
+def check_template(client, route):
+    path = "workflow_job_templates/{}/".format(route["template"])
+    require(digest(client.call(path)) == digest(route["constraints"]))
 
 
 def receive(db, template, variables, path, body):
     intent = variables["aevp_job"]
+    if path == f"workflow_job_templates/{template}/" and body is None:
+        return describe(template)
     if path == f"workflow_job_templates/{template}/launch/":
-        require(body == {"extra_vars":variables})
+        require(digest(body) == digest({"extra_vars":variables}))
+        require(variables["simulation"] is True and variables["binding"] == digest(describe(template)))
         db.execute("""INSERT INTO mock_workflows(intent,template,variables,status)
                       VALUES (%s,%s,%s,'pending') ON CONFLICT(intent) DO NOTHING""",
                    (intent, template, Jsonb(variables)))
@@ -25,7 +43,7 @@ def receive(db, template, variables, path, body):
         require(path == search and body is None)
         return {"results":[]}
     ident, state, n, expected, saved = row
-    require(template == expected and variables == saved)
+    require(template == expected and digest(variables) == digest(saved))
     base = f"workflow_jobs/{ident}/"
     if path == f"workflow_job_templates/{template}/launch/":
         return {"workflow_job":ident}
@@ -36,6 +54,7 @@ def receive(db, template, variables, path, body):
     elif path == base:
         require(body is None)
         # Advance only the mock clock. Each poll observes one dependency becoming ready.
+        require(variables["binding"] == digest(describe(template)))
         if state == "pending":
             state = "running"
         elif state == "running":
@@ -91,23 +110,26 @@ def controller(database, template, variables):
             thread.join()
 
 
-def run(database, item, intent, frozen, stopped, update):
+def run(database, item, intent, frozen, stopped, update, recheck):
     route = item["route"]
     template = route["template"]
-    variables = dict(aevp_job=intent, aevp_plan=frozen, inventory_ref=route["inventory"], simulation=True)
+    variables = dict(aevp_job=intent, aevp_plan=frozen, inventory_ref=route["inventory"],
+                     simulation=True, binding=digest(route["constraints"]))
     with controller(database, template, variables) as api:
         def lookup():
             matches = api.call("workflow_jobs/?aevp_job="+intent)["results"]
             require(len(matches) <= 1)
             if matches:
                 job = matches[0]
-                require(job["workflow_job_template"] == template and job["extra_vars"] == variables)
+                require(job["workflow_job_template"] == template and digest(job["extra_vars"]) == digest(variables))
                 return job["id"]
 
+        check_template(api, route)
         remote = lookup()
         if remote is None:
             if stopped():
                 return "Cancelled"
+            recheck()
             try:
                 remote = api.call(f"workflow_job_templates/{template}/launch/",
                                   dict(extra_vars=variables))["workflow_job"]
@@ -118,9 +140,12 @@ def run(database, item, intent, frozen, stopped, update):
         for _ in range(15):
             cancel = stopped()
             path = f"workflow_jobs/{remote}/"
+            if not cancel:
+                check_template(api, route)
+                recheck()
             job = api.call(path+"cancel/", {}) if cancel else api.call(path)
             require(job["id"] == remote and job["workflow_job_template"] == template
-                    and job["extra_vars"] == variables)
+                    and digest(job["extra_vars"]) == digest(variables))
             n = len(job["nodes"])
             require(n <= 6 and job["nodes"] == [dict(job=remote*10+i, stage=i, status="successful")
                                                for i in range(n)])

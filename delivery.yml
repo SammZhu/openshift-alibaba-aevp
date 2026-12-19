@@ -1,0 +1,38 @@
+---
+- name: Build, sign or independently verify the pinned offline installation delivery
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require explicit absolute paths and a single operation
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - delivery_action | default('verify') in ['build','sign','verify']
+          - delivery_tar is match('^/')
+          - delivery_action | default('verify') != 'build' or projects_root is match('^/')
+          - delivery_action | default('verify') == 'build' or delivery_sig is match('^/')
+          - delivery_action | default('verify') != 'sign' or delivery_key is match('^/')
+          - delivery_action | default('verify') != 'verify' or delivery_trust is match('^/')
+    - name: Assemble only files from the three committed Git trees
+      when: delivery_action | default('verify') == 'build'
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/material.py, build, "{{ projects_root }}", "{{ delivery_tar }}"]
+        chdir: "{{ playbook_dir }}"
+    - name: Sign a matching package on the release host without exporting key material
+      when: delivery_action | default('verify') == 'sign'
+      no_log: true
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/material.py, sign, "{{ delivery_tar }}", "{{ delivery_key }}", "{{ delivery_sig }}"]
+        chdir: "{{ playbook_dir }}"
+    - name: Verify the signature, source tree and component lock without extracting files
+      when: delivery_action | default('verify') == 'verify'
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/material.py, verify, "{{ delivery_tar }}", "{{ delivery_sig }}", "{{ delivery_trust }}"]
+        chdir: "{{ playbook_dir }}"
+      register: verified
+      changed_when: false
+    - name: Display verified digests without granting installation access
+      when: delivery_action | default('verify') == 'verify'
+      ansible.builtin.debug:
+        msg: "{{ verified.stdout | from_json }} · NOT_TESTED"

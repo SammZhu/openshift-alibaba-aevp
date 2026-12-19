@@ -256,8 +256,26 @@ jobs:
         run: |
           echo "AEVP_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
           test -x "$(pg_config --bindir)/initdb"
-      - name: Validate offline deployment contracts and executor parity
-        run: ansible-playbook -i localhost, verify-deployment.yml
+      - uses: actions/checkout@v6
+        with:
+          repository: SammZhu/alibaba-openshift
+          ref: a88301c806e1f3fc21fd3d132b3f039624a9ec9a
+          path: .ansible/projects/alibaba-openshift
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: SammZhu/openshift-capi-alicloud
+          ref: d7c3e779f02b1e78f9741e9726fb0f810fbdca95
+          path: .ansible/projects/openshift-capi-alicloud
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: SammZhu/alibaba-cloud-csi-operator
+          ref: 40e316a66c682b6e60788f6547e575220d5b0535
+          path: .ansible/projects/alibaba-cloud-csi-operator
+          persist-credentials: false
+      - name: Verify real pinned sources, signing, execution isolation and deployment gates
+        run: ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PWD/.ansible/projects"
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows
         run: ansible-playbook -i localhost, portal.yml -e portal_action=test
       - name: Replay PostgreSQL restarts, concurrent dispatch and isolated recovery

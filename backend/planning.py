@@ -268,12 +268,14 @@ def snapshot(db, account):
                          rates={name:pool["fenPerHour"] for name,pool in current[2]["pools"].items()},
                          pools=list(current[2]["pools"]), fresh=current[1] <= now < expires)
     refs = {s: store.describe(s) for s in sorted(store.slots)}
+    wizard = deploy.capabilities()
     history = []
     for key, source, result, created, plan in db.execute(
             "SELECT digest,inventory,result,recorded_at,request FROM assessments ORDER BY recorded_at DESC LIMIT 20"):
         valid = (inventory and inventory["fresh"] and source == inventory["digest"] and result["model"] == MODEL
                  and all(refs.get(t["binding"]["slot"]) == t["binding"] for t in result["targets"]))
         if "deployment" in result:
+            valid = valid and result["deployment"].get("gate") == wizard["gate"]
             result["wizard"] = plan["wizard"]
         history.append(dict(digest=key, inventory=source, current=bool(valid), recorded=created.isoformat(), **result))
-    return dict(wizard=deploy.capabilities(), external=bool(store.provider), inventory=inventory, references=list(refs.values()), history=history)
+    return dict(wizard=wizard, external=bool(store.provider), inventory=inventory, references=list(refs.values()), history=history)

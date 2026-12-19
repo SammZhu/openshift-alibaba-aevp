@@ -41,6 +41,10 @@ def exercise(page, server, request, keys, wait_for, finished):
         return result.value.json()["planning"]
 
     login("engineer")
+    current_gate = page.locator("article > .depGate")
+    current_gate.get_by_text("实机执行已锁定",exact=True).wait_for()
+    if p["wizard"]["gate"]["material"]["status"] == "Verified":
+        current_gate.get_by_text("已验签 · 596 个源码文件",exact=True).wait_for()
     page.locator("[data-deploy=new]").click()
     page.locator("[data-deploy=next]").click()
     page.locator("#dep-name").fill("new-public")
@@ -71,6 +75,13 @@ def exercise(page, server, request, keys, wait_for, finished):
     request("run-deployment","reviewer",payload,403)
     request("run-deployment","engineer",payload,409,"south")
     request("run-deployment","engineer",dict(payload, executor="Local"),400)
+    request("run-deployment","engineer",dict(payload, simulation=False),400)
+    request("run-live","engineer",payload,403)
+    import os
+    with patch.dict(os.environ, {"AEVP_DELIVERY_SIG":"/missing.sig"}):
+        assert request()["planning"]["wizard"]["gate"]["material"]["status"] == "Rejected"
+        request("run-deployment","engineer",payload,409)
+        assert request()["planning"]["reserved"]["active"] == 0
     page.locator("#logout").click()
     login("engineer")
 
@@ -105,6 +116,7 @@ def exercise(page, server, request, keys, wait_for, finished):
     body = receipts.check_signature(space.signer.public_key(), dict(body=signed["receipt"],signature=signed["proof"]))
     assert body["verdict"] == "NOT_TESTED" and body["deployment"] == row["targets"]
     page.locator("#logout").click()
+    assert body["gate"]["live"] is False and body["gate"] == planned["deployment"]["gate"]
     assert body["play"] == planned["deployment"]["localPlay"]
     args = dict(artifact_type="deployment", bundle_file=str(artifact.resolve()),
                 trust_file=str((space.folder/"preflight.pem").resolve()), expected_frozen=frozen,
@@ -146,7 +158,7 @@ def exercise(page, server, request, keys, wait_for, finished):
     with patch.object(execution, "run_local", return_value="Failed"):
         request("run-deployment","engineer",key)
         failed = wait_for("north",finished)["planning"]["deployments"][0]
-    assert sorted(t["state"] for t in failed["targets"]) == ["Failed","Succeeded"]
+    assert sorted(t["state"] for t in failed["targets"]) == ["Failed","Succeeded"], failed["targets"]
     with patch.object(workflow, "run", side_effect=AssertionError("duplicate dispatch")) as duplicate:
         request("retry","engineer",dict(id=failed["id"]))
         assert wait_for("north",finished)["planning"]["deployments"][0]["phase"] == "Succeeded"
@@ -194,3 +206,26 @@ def exercise(page, server, request, keys, wait_for, finished):
     assert cancelled == ["canceled"] and state["reserved"]["active"] == 0
     assert state["deployments"][0]["targets"][0]["state"] == "Cancelled"
     print("PASS: checkpoint recovery and confirmed AAP workflow cancellation")
+
+    # Drift on a queued workflow must terminate locally, never fall back to Local.
+    for after in (False, True):
+        key = submit(dict(hubMode="shared", clusters=[dict(wizard["clusters"][0], executor="AAP",
+                                                           name="drift-late" if after else "drift-early")]))
+        seen = []
+        def drift(client, path, body=None):
+            result = call(client,path,body)
+            if path.endswith("/launch/"):
+                seen.append(result["workflow_job"])
+            if path == "workflow_job_templates/41/" and (seen or not after):
+                result["instanceGroup"] = "apsara-isolated"
+            return result
+        with patch.object(workflow.Controller,"call",drift), patch.object(execution,"run_local") as fallback:
+            request("run-deployment","engineer",key)
+            view = wait_for("north",finished)["planning"]
+            assert not fallback.called and view["reserved"]["active"] == 0
+        target = view["deployments"][0]["targets"][0]
+        assert target["state"] == "Failed" and target["completed"] == 0 and len(seen) == int(after)
+        if after:
+            with connect(space.database) as db:
+                assert db.execute("SELECT status FROM mock_workflows WHERE id=%s",(seen[0],)).fetchone()[0] == "canceled"
+    print("PASS: rejected live overrides, untrusted delivery, AAP drift before and after dispatch")

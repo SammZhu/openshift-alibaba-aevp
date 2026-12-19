@@ -53,7 +53,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 ## 从界面部署 OpenShift 集群
 
-**P0-B 离线演练**　按[项目控制台](#项目控制台)前 3 步启用 Lite，保持服务运行。使用同一租户的 engineer 和 reviewer 分别登录。无需已注册集群、AAP、ACM 或 GitOps。使用内置样例授权，外部授权元数据模式仅可估算。以下流程与单文件原型的 JSON 导入相互独立。
+**P0-C 离线演练**　先查看[安装交付包与执行门禁](#安装交付包与执行门禁)。　按[项目控制台](#项目控制台)前 3 步启用 Lite，保持服务运行。使用同一租户的 engineer 和 reviewer 分别登录。无需已注册集群、AAP、ACM 或 GitOps。使用内置样例授权，外部授权元数据模式仅可估算。以下流程与单文件原型的 JSON 导入相互独立。
 
 1. **准备授权和预算**　reviewer 打开「安装评估」，为 public-lab/lab 和 apsara-lab/lab 签发授权，已有有效授权可复用。将项目并发预算设为 80000 元用于此样例。保存预算会更新版本，已冻结计划须重新核对。不要在演练中途重新采集库存或更改授权。
 2. **选择环境**　engineer 进入「集群部署」，点击「双云只读采集与询价」，确认库存有效。点击「新建部署」，保留默认隔离双域和两个目标。也可单选，或为另两个 east 槽位签发 lab 授权后选择最多四个。共享网络须使用不重叠的 VPC。每个槽位在活动预留中只能使用一次。
@@ -74,13 +74,73 @@ ansible-playbook -i localhost, verify-linked.yml -e artifact_type=deployment -e 
 ansible-playbook -i localhost, verify-deployment.yml
 ```
 
-具备三个本地 Git 仓库时，另设 PROJECTS_ROOT 为其共同父目录的绝对路径。子目录必须分别名为 alibaba-openshift、openshift-capi-alicloud、alibaba-cloud-csi-operator，且含[组合锁](../fixtures/deployment-lock.json)对应的提交对象。以下命令只读 Git 对象并比较镜像锁、模板和 CRD，不切分支、不联网。缺对象或内容漂移时失败。
+具备三个本地 Git 仓库时，另设 PROJECTS_ROOT 为其共同父目录的绝对路径。子目录必须分别名为 alibaba-openshift、openshift-capi-alicloud、alibaba-cloud-csi-operator，且含[组合锁](../fixtures/deployment-lock.json)对应的提交对象。以下命令只读 Git 对象并比较镜像锁、模板和 CRD，另使用 OpenSSL 临时测试密钥验证源码交付包，不切分支、不联网。缺对象或内容漂移时失败。
 
 ```sh
 ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT"
 ```
 
-### 集群注册和执行队列
+## 安装交付包与执行门禁
+
+**先选验证范围。** 日常 Lite 演练不需要外部材料。打开「集群部署 → 部署前检查」查看来源、Local 环境与未满足条件。实机执行始终锁定，没有启用参数。以下交付包包含三个仓库的实际源码，不含 OpenShift 发行镜像、域内重建镜像、客户配置、凭据或安装状态。验证不会解包运行代码，也不向云平台写入。
+
+| 显示 | 含义与处理 |
+| --- | --- |
+| 随包样例（Fixture） | 三个交付变量均未设置。只可使用合成库存、身份和模拟回执 |
+| 已验签（Verified） | 独立公钥已验证签名，源码目录及组合锁与本版 AEVP 一致。结果仍为 NOT_TESTED |
+| 安装包校验失败（Rejected） | 变量缺失、空值、权限不符、文件变化或签名错误。停止部署演练，修复后重新复算和送审，不自动切回样例 |
+| Local 独立环境不可用 | 检查管理机架构与源码依赖，确认使用当前虚拟环境的 ansible-core 2.18.20。运行期文件校验失败也会阻止启动 |
+
+### 准备与核对源码交付包
+
+以普通用户按[源码准备步骤](#项目控制台)安装依赖，从仓库根目录执行。先将 PROJECTS_ROOT 设为三个已具备指定 Git 对象的本地仓库的共同父目录，目录名见[向导回归](#从界面部署-openshift-集群)。只需验证流程时直接执行下列命令，需要 OpenSSL 支持 Ed25519。它会在私有临时目录生成一次性测试密钥，按下面相同入口打包、签名、验签后清理临时材料。
+
+```sh
+ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT"
+```
+
+需要留存材料时，按下表在相应机器设置变量，使用规范绝对路径，避免符号链接、空格和组或其他用户可写文件。构建和签名输出的父目录需已存在且由当前用户控制。输出文件已存在时拒绝覆盖。
+
+| 变量 | 文件与信任来源 |
+| --- | --- |
+| DELIVERY | 构建机输出的未压缩 tar，接收机使用同一份原始字节 |
+| SIG | 签名机输出的 64 字节 Ed25519 分离签名 |
+| SIGNING_KEY | 仅在签名机使用的未加密 Ed25519 PKCS#8 PEM 私钥文件，当前用户所有且权限 0600。只传路径，勿把私钥放入仓库、Portal 或包内 |
+| TRUST | 接收方从独立可信渠道取得的 Ed25519 公钥 PEM。不能使用交付方随包提供的未知公钥，也不要混用预检回执公钥 |
+
+1. 在准备机上按[锁定版本](../fixtures/deployment-lock.json)构建。只读取固定 Git 对象，不读本地未提交配置。
+
+```sh
+ansible-playbook -i localhost, delivery.yml -e delivery_action=build -e "projects_root=$PROJECTS_ROOT" -e "delivery_tar=$DELIVERY"
+```
+
+2. 在隔离签名机上使用相同 AEVP 版本与源码索引核对后签名。转移原始 tar 和签名到接收机，私钥留在签名机。
+
+```sh
+ansible-playbook -i localhost, delivery.yml -e delivery_action=sign -e "delivery_tar=$DELIVERY" -e "delivery_key=$SIGNING_KEY" -e "delivery_sig=$SIG"
+```
+
+3. 接收方独立验签。检查输出中的文件数、源码树、组合锁、包与公钥摘要。任一检查失败均不得继续。
+
+```sh
+ansible-playbook -i localhost, delivery.yml -e "delivery_tar=$DELIVERY" -e "delivery_sig=$SIG" -e "delivery_trust=$TRUST"
+```
+
+4. 按[项目控制台](#项目控制台)说明停掉已有源码服务。在接收方启动终端设置以下三个路径后启动，进入「集群部署」确认显示「已验签」与「实机执行已锁定」。不要把变量写入浏览器或上传材料。更换材料或变更执行环境后，原审批无法继续使用。停服并执行 `unset AEVP_DELIVERY_TAR AEVP_DELIVERY_SIG AEVP_DELIVERY_TRUST` 后可另行启动样例演练。
+
+```sh
+export AEVP_DELIVERY_TAR="$DELIVERY" AEVP_DELIVERY_SIG="$SIG" AEVP_DELIVERY_TRUST="$TRUST"
+ansible-playbook -i localhost, portal.yml
+```
+
+### 作业隔离与故障处理
+
+- Local 使用专用临时目录、独立导入路径和固定 Ansible 入口。集群目录位于源码服务的 `artifacts/web/<租户>/deployments/<摘要>/`，目录 0700，归属文件 owner.json 为 0600。锁冲突时先确认原任务状态。目录缺失归属、权限不符或被链接替换时停止并由管理员核对，禁止手工伪造归属或复用其他集群目录。
+- 同一租户、云域和名称共用一把本机互斥锁。每次执行新建工作目录，正常或受控退出时清理。异常断电后先隔离残留目录并核实来源。PostgreSQL 保留演练检查点，不备份工作目录。
+- AAP 在「核对与送审」展示模板、库存与实例组。模拟控制器核验项目提交、凭据引用、执行环境和调度选项。受理后漂移会中止演练，检查模板与冻结内容后再重试。禁止切换执行器绕过原审批。
+- 升级前应等旧批次结束。P0-B 已有签名回执仍可复核。旧冻结计划缺少当前门禁，需重新载入配置、复算和送审。无论审批或验签是否成功，都不能据此认定已安装集群。
+
+## 集群注册和执行队列
 
 1. 以 engineer 登录「集群注册」。选择 public-lab 或 apsara-lab 并点击「注册或复查」。样例无需真实凭据。可选连接按[只读配置](STANDALONE.md#可选只读连接)预置。只记录别名、来源、版本、UID 和读取时间。无法确认身份时不覆盖旧记录，历史成功时间不代表当前可用。
 2. 点击「加入检查队列」。每个请求只执行固定的本地检查。登录身份决定租户，前端不能指定脚本、参数、凭据路径或 API 地址。注册集群只可读取，不会加入原有发布目标。

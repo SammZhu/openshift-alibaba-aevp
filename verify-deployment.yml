@@ -27,6 +27,51 @@
           changed_when: false
         - ansible.builtin.assert:
             that: upstream.stdout | from_json == deployment_lock
+    - name: Prepare local staging outside tracked files
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/.ansible"
+        state: directory
+      when: projects_root is defined
+    - name: Round-trip the real source bundle with an ephemeral non-release signer
+      when: projects_root is defined
+      block:
+        - name: Create a private disposable staging area
+          ansible.builtin.tempfile:
+            state: directory
+            path: "{{ playbook_dir }}/.ansible"
+          register: scratch
+        - name: Generate an offline test-only Ed25519 key
+          ansible.builtin.command:
+            argv: [openssl, genpkey, -algorithm, ED25519, -out, "{{ scratch.path }}/test.key"]
+          no_log: true
+        - name: Derive an independent PEM verification input
+          ansible.builtin.command:
+            argv: [openssl, pkey, -in, "{{ scratch.path }}/test.key", -pubout, -out, "{{ scratch.path }}/test.pem"]
+        - name: Run the documented build, sign and verification entry points
+          ansible.builtin.command:
+            argv:
+              - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+              - -i
+              - localhost,
+              - delivery.yml
+              - -e
+              - "{{ dict(delivery_action=item, projects_root=projects_root, delivery_tar=scratch.path ~ '/source.tar', delivery_sig=scratch.path ~ '/source.sig', delivery_key=scratch.path ~ '/test.key', delivery_trust=scratch.path ~ '/test.pem') | to_json }}"
+            chdir: "{{ playbook_dir }}"
+          loop: [build, sign, verify]
+          register: delivery_result
+        - ansible.builtin.assert:
+            that: "'NOT_TESTED' in delivery_result.results[2].stdout"
+      always:
+        - name: Discard the disposable key and staging area
+          ansible.builtin.file:
+            state: absent
+            path: "{{ scratch.path }}"
+          when: scratch.path is defined
+    - name: Exercise signed delivery, job isolation, workflow constraints and deny real execution
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/install_guard.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Check identical Local and AAP plans across both clouds and enforce rejection cases
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/deployment.py]

@@ -87,6 +87,8 @@ def close(db, ident, phase, signer=None):
         from deployment import results
         body["deployment"] = results(db, ident)
         body["mode"] = "Simulation"
+        if "gate" in doc["result"]["deployment"]:
+            body["gate"] = doc["result"]["deployment"]["gate"]
         body["workflowDigest"] = digest(doc["result"]["deployment"])
         if phase == "Succeeded":
             require({t["name"] for t in body["deployment"]} == {t["name"] for t in doc["result"]["targets"]})

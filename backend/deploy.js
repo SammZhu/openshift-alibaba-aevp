@@ -16,8 +16,21 @@ function newDraft(wizard){
   draft=structuredClone(wizard||{hubMode:'isolated',clusters:defaults.slice(0,2)})
   step=0; activeDraft=0; editing=true; submitted=null
 }
+function readiness(g, historical=false){
+  if(!g)return '<p>该计划没有部署前检查记录，请重新复算。</p>'
+  const source=g.material, env=g.environment
+  const status={Fixture:'随包样例 · 未提供安装包',Verified:'已验签 · '+source.files+' 个源码文件',Rejected:'安装包校验失败'}
+  return '<section class="panel depGate"><div class="space"><h2>'+(historical?'冻结时的检查记录':'部署前检查')+'</h2>'+badge('实机执行已锁定',false)+'</div>'+
+    '<div class="depGrid"><div><small>交付包</small><b>'+status[source.status]+'</b></div>'+
+    '<div><small>Local 独立环境</small><b>'+(env?'Ansible '+esc(env.core)+' · '+esc(env.arch):'不可用')+'</b></div>'+
+    '<div><small>作业目录</small><b>按租户、云域和集群隔离</b></div></div>'+
+    '<details><summary>查看校验依据与未满足条件</summary><p>缺少现场授权、云身份、镜像证明和实机执行适配。通过源码检查后仍只允许离线演练。</p>'+
+    '<pre>'+esc(JSON.stringify(g,null,2))+'</pre></details>'+
+    (g.rehearsal?'':'<p class="issue">演练已暂停。请管理员检查交付签名、组合版本与执行环境。</p>')+'</section>'
+}
 function deploy(){
   const p=model.planning, {pins}=p.wizard, engineer=model.permissions.includes('plan-deployment')
+  const gate=p.wizard.gate
   const pending=p.reviews.filter(r=>r.manifest.result.deployment&&!r.job)
   const plans=p.history.filter(h=>h.deployment)
   const selected=plans.find(h=>h.digest===submitted)
@@ -30,7 +43,7 @@ function deploy(){
   const status=editing?step:active?3:pending.some(r=>r.current&&r.state!=='Rejected')?2:p.deployments.length?3:0
   const header='<section class="panel deployHero"><div class="space"><div><small>OPENSHIFT　/　离线演练</small>'+
     '<h2>从环境规划到集群交付</h2><p>不会连接真实云或 AAP。新集群无需预先纳管。</p></div>'+
-    (engineer&&!editing?depButton('new','＋ 新建部署','',true):'')+'</div>'+
+    (engineer&&!editing&&gate.rehearsal?depButton('new','＋ 新建部署','',true):'')+'</div>'+
     '<div class="deployPath">'+deployNames.map((s,i)=>'<span class="'+(i===status?'here':'')+'"><b>0'+(i+1)+'</b> '+s+'</span>').join('')+'</div></section>'
   const track='<section class="panel"><div class="space"><b>组合版本</b>'+badge('NOT_TESTED',false)+'</div>'+
     '<p>alibaba-openshift '+esc(pins.source.slice(0,10))+'　·　CAPI '+esc(pins.core)+' / CAPA '+esc(pins.capa.tag)+'　·　CSI Operator '+esc(pins.csi.tag)+'　·　CCM '+esc(pins.ccm)+'</p>'+
@@ -44,7 +57,7 @@ function deploy(){
        step===1?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track
   }
   const ready=p.inventory?.fresh&&p.inventory.collected
-  return header+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
+  return header+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
     '<button data-tab="planning">授权与预算设置 →</button></div><div class="numbers">'+
     [['受控库存',ready?'有效':'待采集'],['项目可用预算',cost(p.budget.monthlyFen-p.reserved.monthlyFen)],['待审批',pending.filter(r=>!r.state||r.state==='Pending').length]].map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'+
     '<p>复核员在「安装评估」签发各目标的 lab 授权并设置预算，工程师采集库存后即可配置。</p>'+
@@ -87,18 +100,19 @@ function configureTarget(p){
 function projectionView(plan){
   return plan.items.map(i=>'<div class="history"><b>'+esc(i.name)+'　·　'+esc(i.route.executor)+'　·　'+esc(i.region)+'</b>'+
     '<p>'+esc(i.method)+' · '+esc(i.vpc)+' · '+i.workers+' 台 Worker · 云盘 '+(i.driver.spec.disk.enabled?'开':'关')+' / NAS '+(i.driver.spec.nas.enabled?'开':'关')+'</p>'+
+    (i.route.constraints?'<p>模板 '+i.route.template+' · '+esc(i.route.inventory)+' · 实例组 '+esc(i.route.constraints.instanceGroup)+' · 禁止并发与定时触发</p>':'')+
     '<details><summary>查看阶段与组件配置</summary><ol>'+i.stages.map((s,n)=>'<li>'+model.planning.wizard.stages[n]+' · '+s.length+' 项任务</li>').join('')+'</ol><pre>'+esc(JSON.stringify(i,null,2))+'</pre></details></div>').join('')
 }
 function reviewDraft(h,p){
-  const ok=h.current&&!h.blocked&&p.inventory?.collected&&!p.external&&p.budget.monthlyFen>=h.monthlyFen
+  const ok=p.wizard.gate.rehearsal&&h.current&&!h.blocked&&p.inventory?.collected&&!p.external&&p.budget.monthlyFen>=h.monthlyFen
   return '<div class="space"><h2>峰值估算 · 720 小时</h2><b>'+cost(h.monthlyFen)+'</b></div>'+
-    projectionView(h.deployment)+h.targets.map(t=>'<p>'+esc(t.name)+' · '+cost(t.hourlyFen)+'/小时　'+esc([...t.errors,...t.warnings].join(' · '))+'</p>').join('')+
+    readiness(h.deployment.gate)+projectionView(h.deployment)+h.targets.map(t=>'<p>'+esc(t.name)+' · '+cost(t.hourlyFen)+'/小时　'+esc([...t.errors,...t.warnings].join(' · '))+'</p>').join('')+
     (ok?depButton('freeze','冻结并送审',h.digest,true):'<p class="issue">请核对预算、受控库存、授权与容量后重新复算。</p>')
 }
 function frozenCard(r){
   const m=r.manifest
   return '<section class="panel"><div class="space"><h2>冻结计划 · '+cost(m.result.monthlyFen)+'</h2>'+badge(!r.current?'已失效':({Pending:'待复核',Approved:'已批准',Rejected:'已驳回'})[r.state],r.current&&r.state==='Approved')+'</div>'+
-    projectionView(m.result.deployment)+'<details><summary>冻结摘要与授权版本</summary><pre>'+esc(r.digest+'\n'+JSON.stringify(m,null,2))+'</pre></details><div class="row">'+
+    (m.result.deployment.gate?readiness(m.result.deployment.gate,true):'<p>旧版计划，请重新复算。</p>')+projectionView(m.result.deployment)+'<details><summary>冻结摘要与授权版本</summary><pre>'+esc(r.digest+'\n'+JSON.stringify(m,null,2))+'</pre></details><div class="row">'+
     (r.state==='Pending'?(r.current?button('approve-install','批准部署演练',r.digest,true):'')+button('reject-install','驳回',r.digest):
       r.current&&r.state==='Approved'?button('run-deployment','启动离线部署',r.digest,true):'')+'</div></section>'
 }
@@ -109,8 +123,8 @@ function runCard(d,p){
       (t.workflow?' · 工作流 #'+t.workflow+' · 子作业 '+t.jobs.join(', '):'')+
       '<div class="depSteps">'+p.wizard.stages.map((s,i)=>'<span class="'+(i<t.completed?'done':i===t.completed?'current':'')+'">'+
       (i<t.completed?'✓ ':i+1+'. ')+s+'</span>').join('')+'</div><small>'+esc(t.updated)+' · '+t.completed+'/6　现场未实测</small></div>').join('')+
-    '<details><summary>执行记录与验收范围</summary><small>冻结摘要 '+esc(d.frozen)+' · '+cost(d.monthlyFen)+(entry?' · 第 '+entry.receipt.attempt+' 次':'')+'</small><pre>'+esc(d.logs.join('\n'))+'</pre>'+projectionView(d.plan)+'</details><div class="row">'+
-    (['Running','Queued'].includes(d.phase)?button('cancel','取消部署',d.id):['Failed','Cancelled'].includes(d.phase)?button('retry','从检查点重试',d.id):'')+
+    '<details><summary>执行记录与验收范围</summary>'+(d.plan.gate?readiness(d.plan.gate,true):'')+'<small>冻结摘要 '+esc(d.frozen)+' · '+cost(d.monthlyFen)+(entry?' · 第 '+entry.receipt.attempt+' 次':'')+'</small><pre>'+esc(d.logs.join('\n'))+'</pre>'+projectionView(d.plan)+'</details><div class="row">'+
+    (['Running','Queued'].includes(d.phase)?button('cancel','取消部署',d.id):['Failed','Cancelled'].includes(d.phase)&&p.wizard.gate.rehearsal&&d.plan.gate?button('retry','从检查点重试',d.id):'')+
     (entry?.proof?'<button data-download="receipt" data-id="'+entry.digest+'">下载签名回执</button>':'')+'</div></div>'
 }
 // Preserve edits before a select or a refresh replaces the focused input.

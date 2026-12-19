@@ -9,6 +9,9 @@
         that:
           - simulation is sameas true
           - not ansible_check_mode
+          - runtime_digest is match('^[0-9a-f]{64}$')
+          - ansible_version.full == '2.18.20'
+          - lookup('env','HOME') == lookup('env','TMPDIR')
           - intent is match('^[a-f0-9]{64}$')
           - cluster.route.executor == 'Local'
           - cluster.route.domain in ['public', 'apsara']
