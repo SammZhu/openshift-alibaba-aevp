@@ -16,6 +16,12 @@ export AEVP_PG_BIN="$(pg_config --bindir)"
 ansible-playbook -i localhost, portal.yml
 ```
 
+如需浏览器登录，先按下方步骤停服，再执行 [SSO 演练](ENTERPRISE.md#浏览器-sso)，使用合成身份源验证授权码和退出。
+
+```sh
+ansible-playbook -i localhost, portal.yml -e sso_lab=true
+```
+
 如需验证企业访问令牌，先停止本地服务，再按 [OIDC 登录](ENTERPRISE.md#在-portal-体验-oidc)使用 portal-oidc.yml。该模式在终端提示的临时目录中生成 15 分钟合成令牌。下列 sessions.json 步骤仅适用默认模式。
 
 1. 等待终端显示连接说明并出现 artifacts/web/sessions.json。打开 `http://127.0.0.1:8765/`。如端口占用，可在启动命令末尾追加 `-e portal_port=8877` 并同步更改浏览器地址。
@@ -141,7 +147,7 @@ ansible-playbook -i localhost, verify-certification.yml -e operator_image=exampl
 
 临时控制面先检查 11 类用户 CRD，再单独安装含 2 类内部记录的 Bundle 清单。核对签名、脱敏归档、[AAP 模拟启动和对账](OPERATOR-DELIVERY.md#aap-离线对账)、并发去重、撤销与迟到回执。按[审批审计与执行回执](OPERATOR-DELIVERY.md#审批审计与执行回执)区分默认模拟和可选 ExternalSimulation。
 
-已按上面步骤生成 Bundle 并缓存临时控制面后，可在配置 PostgreSQL 16 的虚拟环境中继续运行[企业控制回归](ENTERPRISE.md)。测试会启动独立临时库，验证 OIDC 授权、审批更新持续采集、应用角色防删除、共享 AAP 账本和数据库重启恢复。
+已按上面步骤生成 Bundle 并缓存临时控制面后，可在配置 PostgreSQL 16（含 pg_basebackup）及 Google Chrome 的虚拟环境中继续运行[企业控制回归](ENTERPRISE.md)。测试会启动独立临时库，验证 OIDC 授权、审批更新持续采集、应用角色防删除、Chrome SSO 与撤权、共享 AAP 账本、重启及同机主备切换。终端应报告 Local audit digest，按[独立存储与 OSS WORM](ENTERPRISE.md#独立存储与-oss-worm)恢复到新目录。
 
 ```sh
 export AEVP_PG_BIN="$(pg_config --bindir)"
@@ -155,7 +161,13 @@ read -r AUDIT_DIR
 ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$AUDIT_DIR" -e "trusted_public_key=$AUDIT_DIR/archive.pem"
 ```
 
-完成带 build_images 的构建后，用 OpenSSL 3 和 tar 验证两份 OCI 归档。首次联网下载 Syft 与 Cosign，预置后省略 download_assets。下方公钥只用于自检，独立复核须换用另行保管的可信公钥。第三条演练 Cosign 验签和 SPDX 证明，核对 artifacts/operator/release/gate.json 的 releaseAuthorized 为 false，并检查[签名计划](ENTERPRISE.md#发行签名准备)的两条预演路线。详见[发行签名演练](OPERATOR-DELIVERY.md#发行签名演练)及[镜像签名与 SBOM](OPERATOR-DELIVERY.md#镜像签名与-sbom)。
+在 Git 工作副本用 rootless Podman、UBI 软件源、OpenSSL 3 和 tar 运行[完整发行预演](ENTERPRISE.md#发行签名准备)。预演重建镜像，核对 preflight.json 处于 OFFLINE_FIXTURE 并保持发布关闭。
+
+```sh
+ansible-playbook -i localhost, rehearse-release.yml -e download_assets=true
+```
+
+**分步复验**。完成带 build_images 的构建后，用 OpenSSL 3 和 tar 验证两份 OCI 归档。首次联网下载 Syft 与 Cosign，预置后省略 download_assets。下方公钥只用于自检，独立复核须换用另行保管的可信公钥。第三条演练 Cosign 验签和 SPDX 证明，核对 artifacts/operator/release/gate.json 的 releaseAuthorized 为 false，并检查[签名计划](ENTERPRISE.md#发行签名准备)的两条预演路线。详见[发行签名演练](OPERATOR-DELIVERY.md#发行签名演练)及[镜像签名与 SBOM](OPERATOR-DELIVERY.md#镜像签名与-sbom)。
 
 ```sh
 ansible-playbook -i localhost, verify-supply-chain.yml -e download_assets=true

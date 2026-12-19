@@ -81,10 +81,10 @@ def worker(port, item, run):
         return os.getpid(), "lost"
 
 
-def dispatch():
+def scenario(run_id):
     def digest(value):
         return hashlib.sha256(json.dumps(value,separators=(",",":")).encode()).hexdigest()
-    uid = ["operator-lab","run-123"]
+    uid = ["operator-lab",run_id]
     job = digest(uid+["a"*64])
     item = dict(kind="ExecutionRequest",metadata=dict(name="job-"+digest(uid),namespace=uid[0],uid="req"),
                 spec=dict(mode="Simulation",runUID=uid[1],runName="lab",jobID=job,planDigest="a"*64,
@@ -92,6 +92,11 @@ def dispatch():
     run = dict(kind="ValidationRun",metadata=dict(name="lab",namespace=uid[0],uid=uid[1],
                labels={"aevp.sammzhu.github.io/managed":"true"}),spec=dict(cancel=False,executor="ExternalSimulation"),
                status=dict(phase="Running", requestUID="req",approvalRef=item["spec"]["approval"],jobID=job,planDigest="a"*64))
+    return item, run
+
+
+def dispatch():
+    item, run = scenario("run-123")
     with mock() as (state,port):
         state["drop"] = True
         ctx = multiprocessing.get_context("spawn")

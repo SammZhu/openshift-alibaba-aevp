@@ -1,0 +1,36 @@
+name: Operator release rehearsal
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: operator-release-rehearsal
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'SammZhu/openshift-alibaba-aevp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: python -m pip install ansible-core==2.18.20
+      - name: Build local artifacts and exercise release gates
+        run: ansible-playbook -i localhost, rehearse-release.yml -e download_assets=true
+      - name: Retain only public rehearsal evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: operator-release-rehearsal
+          path: |
+            artifacts/operator/release/*.json
+            artifacts/operator/release/cosign.pub
+            artifacts/operator/supply-chain/*.spdx.json
+          retention-days: 7
+          if-no-files-found: error

@@ -13,7 +13,7 @@
   ansible.builtin.debug:
     msg:
       - "Open http://127.0.0.1:{{ portal_port | default(8765) }}/ after the service starts."
-      - "{{ 'OIDC lab only. No local sessions.' if oidc_config is defined else 'Use the one-hour sessions in ' ~ lab ~ '/sessions.json.' }}"
+      - "{{ 'SSO lab only. Use browser login.' if sso_lab | default(false) | bool else 'OIDC lab only. No local sessions.' if oidc_config is defined else 'Use the one-hour sessions in ' ~ lab ~ '/sessions.json.' }}"
       - "From another terminal run ansible-playbook -i localhost, portal.yml -e portal_action=stop"
   when: metadata_action == 'portal'
 - name: Serve on loopback or exercise the HTTP and browser contracts
@@ -21,7 +21,7 @@
     argv: >-
       {{ [ansible_playbook_python, 'backend/server.py' if metadata_action == 'portal' else 'integration/portal.py',
           lab, portal_port | default(8765) | string, portal_runtime | default('Standalone')]
-          + ([oidc_config] if oidc_config is defined else []) }}
+          + ([oidc_config] if oidc_config is defined else (['--sso'] if sso_lab | default(false) | bool else [])) }}
     chdir: "{{ playbook_dir }}"
   environment:
     AEVP_PG_BIN: "{{ pg_bin }}"

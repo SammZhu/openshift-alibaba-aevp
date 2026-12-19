@@ -41,6 +41,12 @@ source .venv/bin/activate
 ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
+原服务停止后，可用以下入口体验[浏览器 SSO](docs/ENTERPRISE.md#浏览器-sso)。打开同一地址，点击「企业 SSO 登录演练」后核对 north 工程师身份。此模式使用合成身份源，不需要输入令牌。停止方式同上。
+
+```sh
+ansible-playbook -i localhost, portal.yml -e sso_lab=true
+```
+
 也可在原服务停止后用以下命令体验[OIDC 登录](docs/ENTERPRISE.md#在-portal-体验-oidc)。此模式只接受本机生成的短时访问令牌，从终端提示目录中的 `north-viewer.token` 开始，停止方式同上。
 
 ```sh
@@ -84,14 +90,20 @@ ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e t
 
 带 test_manager 的回归包含 [AAP 回环对账](docs/OPERATOR-DELIVERY.md#aap-离线对账)和[实名审批与独立归档](docs/OPERATOR-DELIVERY.md#实名审批与独立归档)。归档可在控制面退出后单独验签，审批人、API 提交人和归档密钥分开核对。未接入企业身份源或真实 AAP。
 
-在准备好 Bundle 后，另用完整 PostgreSQL 16 和 Git 运行[企业控制离线验收](docs/ENTERPRISE.md)，检查 Portal 访问令牌与租户授权、持续采集审批事件、应用角色防删除、签名检查点和 AAP 共享账本。采用同机多进程模拟跨主机竞争，生产身份源、WORM 保留及真实多机故障切换仍待验收。
+在准备好 Bundle 后，另用完整 PostgreSQL 16（含 pg_basebackup）、Google Chrome 和 Git 运行[企业控制离线验收](docs/ENTERPRISE.md)，检查 Portal 访问令牌与租户授权、持续采集审批事件、应用角色防删除、签名检查点和 AAP 共享账本。同时演练浏览器 SSO 与撤权、[独立审计存储和 OSS WORM 策略](docs/ENTERPRISE.md#独立存储与-oss-worm)、同机 PostgreSQL 主备切换。生产身份源、WORM 保留及真实多机故障切换仍待验收。
 
 ```sh
 export AEVP_PG_BIN="$(pg_config --bindir)"
 ansible-playbook -i localhost, verify-enterprise.yml -e download_assets=true
 ```
 
-已构建两个镜像时，可用 OpenSSL 3 和 tar 生成[本地 OCI 分离签名和 SBOM](docs/OPERATOR-DELIVERY.md#镜像签名与-sbom)。首次下载 Syft 和 Cosign 需要网络，默认使用一次性密钥。第二条使用随包公钥自检，正式复核需独立取得可信公钥。
+从 Git 工作副本完整[演练发行流程](docs/ENTERPRISE.md#发行签名准备)可用以下命令。它会重建两个本地镜像，使用合成标签、审批、注册表内容和临时签名密钥，不发布镜像。需要 rootless Podman、UBI 软件源、OpenSSL 3 和 tar。
+
+```sh
+ansible-playbook -i localhost, rehearse-release.yml -e download_assets=true
+```
+
+**分步复验**。已构建两个镜像时，可用 OpenSSL 3 和 tar 生成[本地 OCI 分离签名和 SBOM](docs/OPERATOR-DELIVERY.md#镜像签名与-sbom)。首次下载 Syft 和 Cosign 需要网络，默认使用一次性密钥。第二条使用随包公钥自检，正式复核需独立取得可信公钥。
 
 ```sh
 ansible-playbook -i localhost, verify-supply-chain.yml -e download_assets=true

@@ -1,4 +1,4 @@
-"""Loopback-only AEVP demo API. Explicit static paths, short-lived local sessions or verified access tokens."""
+"""Loopback-only AEVP demo API. Explicit static paths, local sessions, bearer verification or synthetic SSO."""
 import json
 import os
 import re
@@ -15,6 +15,7 @@ import native
 from controlplane import runtime
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "persistence"))
 import execution
 import registration
@@ -206,9 +207,12 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(5)
 
-    def reply(self, code, content, mime="application/json"):
+    def reply(self, code, content, mime="application/json", headers=()):
         body = content if isinstance(content, bytes) else json.dumps(content).encode()
         self.send_response(code)
+        for key, value in headers:
+            self.send_header(key, value)
+        self.send_header('Referrer-Policy','no-referrer')
         self.send_header("Content-Type", mime)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -230,10 +234,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path in assets:
             path, mime = assets[self.path]
             return self.reply(200, (ROOT/path).read_bytes(), mime)
-        token = self.headers.get("Authorization", "")
-        if len(self.headers.get_all("Authorization", [])) != 1:
-            return self.reply(401, {"error":"session"})
-        principal = server.oidc.authenticate(token) if server.oidc else server.identities.get(token)
+        if self.command == "GET" and self.path == "/auth-mode":
+            return self.reply(200, {"sso":bool(server.sso)})
+        if server.sso:
+            try:
+                principal = server.sso.handle(self)
+            except Exception:
+                return self.reply(401, {"error":"sso"})
+            if principal is None:
+                return
+        else:
+            token = self.headers.get("Authorization", "")
+            if len(self.headers.get_all("Authorization", [])) != 1:
+                return self.reply(401, {"error":"session"})
+            principal = server.oidc.authenticate(token) if server.oidc else server.identities.get(token)
         if not principal or time.monotonic() >= server.expires:
             return self.reply(401, {"error": "session"})
         account, role = principal[:2]
@@ -256,8 +270,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
         result = workspace.snapshot(role)
-        if server.oidc:
-            result["identity"] = {"provider":"OIDC", "subjectHash":principal[2]}
+        if server.oidc or server.sso:
+            result["identity"] = {"provider":"SSO" if server.sso else "OIDC", "subjectHash":principal[2]}
         self.reply(200, result)
 
     def do_GET(self):
@@ -278,6 +292,8 @@ class Handler(BaseHTTPRequestHandler):
 
 class Portal(HTTPServer):
     def server_close(self):
+        if getattr(self,'sso',None):
+            self.sso.provider.close()
         for space in getattr(self, "spaces", {}).values():
             space.worker.shutdown.set()
             space.worker.wake.set()
@@ -285,7 +301,9 @@ class Portal(HTTPServer):
         super().server_close()
 
 
-def create(lab, port, mirror=None, oidc_config=None):
+def create(lab, port, mirror=None, oidc_config=None, sso=False):
+    if sso and (oidc_config is not None or os.environ.get("AEVP_CONTAINER")):
+        raise ValueError("SSO requires an isolated source lab")
     verifier = None
     if oidc_config is not None:
         from oidc import Verifier
@@ -296,6 +314,10 @@ def create(lab, port, mirror=None, oidc_config=None):
     server.timeout = 0.5
     server.host = "127.0.0.1:" + str(server.server_port)
     server.origin = "http://" + server.host
+    server.sso = None
+    if sso:
+        from sso import SessionBroker
+        server.sso = SessionBroker(server, DATABASES, PERMISSIONS)
     server.validators = contracts()
     server.spaces = {name: Workspace(lab, name, mirror) for name in DATABASES}
     for space in server.spaces.values():
@@ -303,7 +325,7 @@ def create(lab, port, mirror=None, oidc_config=None):
         space.worker.start()
         space.worker.wake.set()
     server.expires = time.monotonic() + 3600
-    if verifier:
+    if verifier or sso:
         (lab / "sessions.json").unlink(missing_ok=True)
         return server
     keys = {name: {role: secrets.token_urlsafe(32) for role in PERMISSIONS} for name in DATABASES}
@@ -318,7 +340,9 @@ if __name__ == "__main__":
     lab = Path(sys.argv[1])
     sentinel = lab / "stop"
     sentinel.unlink(missing_ok=True)
-    with runtime(sys.argv[3]) as mirror, create(lab, int(sys.argv[2]), mirror, sys.argv[4] if len(sys.argv) > 4 else None) as server:
+    mode = sys.argv[4] if len(sys.argv) > 4 else None
+    with runtime(sys.argv[3]) as mirror, create(lab, int(sys.argv[2]), mirror,
+            None if mode == "--sso" else mode, sso=mode == "--sso") as server:
         try:
             while not sentinel.exists() and time.monotonic() < server.expires:
                 server.handle_request()

@@ -9,6 +9,12 @@
         that:
           - portal_action | default('serve') in ['serve','test','stop']
           - portal_runtime | default('Standalone') in ['Standalone','Operator']
+    - name: Keep SSO separate from bearer mode and containers
+      ansible.builtin.assert:
+        that:
+          - oidc_config is not defined and not lookup('env','AEVP_CONTAINER')
+          - portal_action | default('serve') == 'serve'
+      when: sso_lab | default(false) | bool
     - name: Limit optional OIDC configuration to the source lab
       ansible.builtin.assert:
         that:

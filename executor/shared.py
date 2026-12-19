@@ -24,3 +24,27 @@ def lab_connection(role):
         raise ValueError("private lab roles only")
     return psycopg.connect(host=socket, port=5432, dbname="postgres", user=role,
                            options="-c search_path=public", connect_timeout=5)
+
+
+def writable_pair(hosts, *, tls=None, lab=False):
+    """One primary selected by libpq per transaction. Never retry an ambiguous launch."""
+    from pathlib import Path
+    import re
+    if len(hosts) != 2 or hosts[0] == hosts[1]:
+        raise ValueError("two distinct endpoints required")
+    if lab:
+        import os
+        root = os.environ["PGHOST"]
+        if (not re.fullmatch(r"/tmp/aevp-[\w-]+", root) or
+                hosts != [root, root+"/secondary"] or tls is not None):
+            raise ValueError("lab sockets required")
+        options = {}
+    else:
+        if (not all(re.fullmatch(r"[a-zA-Z0-9.-]+", host) for host in hosts) or not tls
+                or set(tls) != {"sslrootcert", "sslcert", "sslkey"}
+                or not all(Path(s).is_absolute() for s in tls.values())):
+            raise ValueError("explicit server names and TLS credentials required")
+        options = dict(tls, sslmode="verify-full", gssencmode="disable")
+    return psycopg.connect(host=",".join(hosts), port=5432, dbname="postgres", user="aap_worker",
+                           target_session_attrs="read-write", connect_timeout=3,
+                           options="-c search_path=public", **options)
