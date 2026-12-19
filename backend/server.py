@@ -13,6 +13,7 @@ from pathlib import Path
 from repository import Conflict, Repository
 import bootstrap
 import planning
+import install_gate
 import native
 from controlplane import runtime
 
@@ -27,8 +28,8 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": planning.REVIEWER + ["accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
+    "engineer": install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "reviewer": install_gate.REVIEWER + planning.REVIEWER + ["accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -79,6 +80,7 @@ class Workspace:
             }
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
+            install_gate.decorate(db, self, assessment)
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -123,7 +125,10 @@ class Workspace:
         route["manifest"] = bootstrap.digest(overlay)
         return route
 
-    def handle(self, action, data, validators):
+    def handle(self, action, data, validators, actor):
+        if action in install_gate.ENGINEER + install_gate.REVIEWER:
+            with connect(self.database) as db:
+                return install_gate.handle(db, self, action, data, actor)
         if action in planning.ENGINEER + planning.REVIEWER:
             with connect(self.database) as db:
                 return planning.handle(db, self.account, action, data)
@@ -134,6 +139,7 @@ class Workspace:
                     if action == "cancel":
                         execution.cancel(db, data["id"])
                     else:
+                        install_gate.before_retry(db, self, data["id"], actor)
                         execution.retry(db, data["id"])
                 elif action == "register":
                     check(set(data) == {"name"})
@@ -276,7 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                     with connect(workspace.database) as db:
                         if db.execute("SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone():
                             raise Conflict()
-                workspace.handle(action, data, server.validators)
+                actor = principal[2] if len(principal) > 2 else bootstrap.digest(["lab", account, role])
+                workspace.handle(action, data, server.validators, actor)
             workspace.worker.wake.set()
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})

@@ -1,0 +1,49 @@
+---
+- name: Rehearse KMS signing and independent read-only OSS review
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    report: "{{ evidence_file | default(playbook_dir ~ '/tests/evidence-v1.json') }}"
+  tasks:
+    - name: Demand an absolute simulation input and isolated offline services
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - report is match('^/')
+    - ansible.builtin.tempfile:
+        state: directory
+      register: kms_lab
+    - name: Use a different process for each privilege boundary
+      vars:
+        folder: "{{ kms_lab.path | realpath }}"
+      block:
+        - name: Validate the report and request a pinned version from the ephemeral KMS fixture
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/kms_check.py, "{{ report }}", "{{ folder }}"]
+            chdir: "{{ playbook_dir }}"
+          register: signed
+        - name: Publish with cross-account OSS SDK access and reject overwrites
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/oss_check.py, "{{ folder }}", store, "{{ signed.stdout }}"]
+            chdir: "{{ playbook_dir }}"
+        - name: Recover with the read-only reviewer credential and separate trust anchor
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/oss_check.py, "{{ folder }}", restore, "{{ signed.stdout }}"]
+            chdir: "{{ playbook_dir }}"
+        - name: Recheck original bytes and detached signature independently
+          ansible.builtin.command:
+            argv: [openssl, dgst, -sha256, -verify, "{{ folder }}/trust.pem", -signature, report.sig, report.json]
+            chdir: "{{ folder }}/recovered"
+          changed_when: false
+        - ansible.builtin.stat:
+            path: "{{ folder }}/recovered/report.json"
+            checksum_algorithm: sha256
+          register: reviewed
+        - ansible.builtin.assert:
+            that: reviewed.stat.checksum == signed.stdout
+            success_msg: "Independent simulation review · lab-kms/lab-v2 · {{ signed.stdout }} · NOT_TESTED"
+      always:
+        - ansible.builtin.file:
+            path: "{{ kms_lab.path }}"
+            state: absent

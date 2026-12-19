@@ -1,0 +1,134 @@
+"""Bind a single offline rehearsal to an independently approved, reproducible manifest."""
+import hashlib
+import re
+from datetime import timedelta
+from psycopg.types.json import Jsonb
+
+from bootstrap import digest
+import cloud_read
+import native
+import planning as p
+from repository import Conflict
+from secret_store import ProjectStore, SecretReader, SyntheticGateway
+
+ENGINEER = ["freeze-install", "run-install"]
+REVIEWER = ["set-budget", "approve-install", "reject-install"]
+PLAY = native.ROOT / "backend/installation-check.yml"
+
+
+def check(ok):
+    if not ok:
+        raise Conflict()
+
+
+def budget(db):
+    row = db.execute("SELECT version,monthly_fen FROM spending_limits ORDER BY version DESC LIMIT 1").fetchone()
+    return dict(version=row[0], monthlyFen=row[1]) if row else dict(version=0, monthlyFen=0)
+
+
+def manifest(db, space, key, now):
+    cap = budget(db)
+    inventory = p.latest(db)
+    row = db.execute("SELECT inventory,request,result FROM assessments WHERE digest=%s", (key,)).fetchone()
+    check(row and inventory and inventory[3] and inventory[0] == row[0] == digest(inventory[2]))
+    p.check_inventory(inventory[2], space.account, now)
+    fresh = cloud_read.collect(cloud_read.Catalog(space.account), space.account, now)
+    p.check_inventory(fresh, space.account, now)
+    check(fresh["pools"] == inventory[2]["pools"])
+    store = ProjectStore(db, space.account, now, p.TARGETS)
+    # A projected metadata file cannot grant access to the synthetic value service.
+    check(store.provider is None)
+    result = p.calculate(row[1], inventory[2], store)
+    check(digest([space.account, dict(inventory=row[0], plan=row[1]), result]) == key and result == row[2])
+    check(not result["blocked"] and 0 < result["monthlyFen"] <= cap["monthlyFen"])
+    targets = native.Direct.inventory()
+    return dict(account=space.account, assessment=key, inventory=row[0], budget=cap,
+                revision=space.repository.head(), policy=p.POLICY["version"], source=p.SOURCE,
+                play=hashlib.sha256(PLAY.read_bytes()).hexdigest(), request=row[1], result=result,
+                prices={r["pool"]:fresh["pools"][r["pool"]]["fenPerHour"] for r in result["targets"]},
+                identities={t["name"]:targets[t["name"]]["uid"] for t in result["targets"]})
+
+
+def read(db, frozen):
+    row = db.execute("""SELECT manifest,author,decision,submitted_at FROM frozen_plans
+                        WHERE digest=%s FOR UPDATE""", (frozen,)).fetchone()
+    check(row and digest([row[0], row[1]]) == frozen)
+    return row
+
+
+def recheck(db, space, frozen, decision):
+    doc, author, status, submitted = read(db, frozen)
+    now = db.execute("SELECT clock_timestamp()").fetchone()[0]
+    check(status == decision and submitted <= now < submitted + timedelta(hours=1))
+    check(digest(manifest(db, space, doc["assessment"], now)) == digest(doc))
+    return doc, author
+
+
+def handle(db, space, action, data, actor):
+    if action == "set-budget":
+        p.fields(data, "version monthlyFen")
+        p.integer(data["version"], 0, 2147483646)
+        p.integer(data["monthlyFen"], 1, 10**12)
+        db.execute("LOCK TABLE spending_limits IN SHARE ROW EXCLUSIVE MODE")
+        check(data["version"] == budget(db)["version"])
+        db.execute("INSERT INTO spending_limits(version,monthly_fen,reviewer) VALUES (%s,%s,%s)",
+                   (data["version"]+1, data["monthlyFen"], actor))
+        return
+    p.fields(data, "digest")
+    key = data["digest"]
+    p.require(type(key) is str and re.fullmatch("[0-9a-f]{64}", key))
+    if action == "freeze-install":
+        doc = manifest(db, space, key, db.execute("SELECT clock_timestamp()").fetchone()[0])
+        db.execute("""INSERT INTO frozen_plans(digest,assessment,manifest,author)
+                      VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (digest([doc, actor]), key, Jsonb(doc), actor))
+        return
+    if action == "run-install":
+        from execution import enqueue
+        recheck(db, space, key, "Approved")
+        reviewer = db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (key,)).fetchone()[0]
+        check(reviewer != actor)
+        return enqueue(db, "Installation", "plan-"+key[:12], "install-"+key, dict(frozen=key))
+    check(action in ("approve-install", "reject-install"))
+    _, author, status, _ = read(db, key)
+    check(actor != author and status is None)
+    if action == "approve-install":
+        recheck(db, space, key, None)
+    db.execute("""UPDATE frozen_plans SET decision=%s,reviewer=%s,decided_at=clock_timestamp()
+                  WHERE digest=%s""", ("Approved" if action == "approve-install" else "Rejected", actor, key))
+
+
+def prepare(db, space, payload, gateway=None):
+    p.fields(payload, "frozen")
+    doc, _ = recheck(db, space, payload["frozen"], "Approved")
+    rows = doc["result"]["targets"]
+    client = gateway or SyntheticGateway(space.account, [row["binding"] for row in rows])
+    reader = SecretReader(client, space.account)
+    for row in rows:
+        reader.probe(row["binding"])
+    return dict(frozen=payload["frozen"], revision=doc["revision"], monthly_fen=doc["result"]["monthlyFen"],
+                limit_fen=doc["budget"]["monthlyFen"], targets=[r["name"] for r in rows],
+                sequences=[[t["stage"] for t in r["tasks"]] for r in rows])
+
+
+def before_retry(db, space, ident, actor):
+    row = db.execute("SELECT kind,payload FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()
+    if row and row[0] == "Installation":
+        frozen = row[1]["frozen"]
+        recheck(db, space, frozen, "Approved")
+        check(db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (frozen,)).fetchone()[0] != actor)
+
+
+def decorate(db, space, view):
+    cap = view["budget"] = budget(db)
+    view["reviews"] = []
+    now, head = db.execute("SELECT clock_timestamp()").fetchone()[0], space.repository.head()
+    for key, doc, author, state, reviewer, submitted, decided, job in db.execute("""
+            SELECT f.digest,manifest,author,decision,reviewer,submitted_at,decided_at,e.phase
+            FROM frozen_plans f LEFT JOIN executions e ON e.request_key='install-' || f.digest
+            ORDER BY submitted_at DESC LIMIT 20"""):
+        deadline = submitted + timedelta(hours=1)
+        active = (not view["external"] and submitted <= now < deadline and cap == doc["budget"] and head == doc["revision"]
+                  and any(r["digest"] == doc["assessment"] and r["current"] for r in view["history"]))
+        view["reviews"].append(dict(digest=key, manifest=doc, author=author, reviewer=reviewer, job=job,
+                                    submitted=submitted.isoformat(), decided=decided.isoformat() if decided else None,
+                                    state=state or "Pending", current=active, expires=deadline.isoformat()))

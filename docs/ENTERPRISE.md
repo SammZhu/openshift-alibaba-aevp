@@ -154,3 +154,23 @@ preflight.json 绑定本次演练的 Git 提交、签名计划、两份清单和
 - 工作流 OIDC 路线按 [GitHub OIDC](https://docs.github.com/en/actions/reference/security/oidc) 固定签发者，并要求精确匹配仓库、release.yml 和标签组成的证书身份。v0.0.0 和 release.yml 仅用于预演。当前 CI 只读，不申请 id-token。
 
 正式发布仍需受保护标签、独立环境审批、远端镜像与 SBOM 摘要比对、[注册表签名](https://docs.sigstore.dev/cosign/signing/signing_with_containers/)及[验签](https://docs.sigstore.dev/cosign/verifying/verify/)。仅本地临时密钥的离线演练降低透明日志和时间戳要求。未调用 KMS、企业 IdP 或正式镜像仓库。
+
+## 工程证据独立复核
+
+在根目录使用本页开头的虚拟环境，安装 requirements-enterprise.txt 和 OpenSSL 3。该专项只打开本机回环端点，无需集群或云账号。第一条使用随仓库的 v1 报告。第二条可选，先在[验收报告](OPERATIONS.md#工程证据签名与归档)下载 v2，按实际文件名修改绝对路径。
+
+```sh
+ansible-playbook -i localhost, verify-kms.yml
+REPORT="$HOME/Downloads/LAB-001-simulated.json"
+ansible-playbook -i localhost, verify-kms.yml -e "evidence_file=$REPORT"
+```
+
+1. [签名适配器](../enterprise/kms.py)按 [AsymmetricSign 接口](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/api-kms-2016-01-20-asymmetricsign)对离线替身请求指定版本的 RSA_PKCS1_SHA_256 签名，只发送 SHA-256 摘要和签名参数。复查返回的密钥标识、版本及签名。临时私钥留在签名进程内。
+2. 独立进程通过 OSS SDK V2 访问回环服务，写入 engineering/ 前缀，与 audit/ 分开。检查跨账号授权、归属、私有 ACL、版本状态、Locked 保留策略、365 天最低期限及防覆盖。重复写入须与原件一致。
+3. 另一个进程以只读演练身份恢复，用独立传递的公钥与期望摘要验签。再由 Ansible 调用 OpenSSL 验证原始字节，输出摘要与 NOT_TESTED。错误密钥版本、错误签名、归属不符、对象被替换及复核身份尝试写入应被拒绝。
+
+该入口会清理实验对象和密钥。独立身份、时间和存储隔离在同一台机器上模拟，未验证真实独立复核人、实际 KMS 权限或云端不可删除性。需留存报告时使用[本地签名和外部归档](OPERATIONS.md#轮换与外部归档)。浏览器生成的报告独立于后端预检作业，当前签名不证明两者属于同一冻结版本。
+
+## 动态凭据接口
+
+安装预检使用 [GetSecretValue 接口](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/getsecretvalue-2)的通用文本凭据字段，按目标和用途构造名称，核验 ACSCurrent、版本、类型及身份探测结果。实验将授权代号格式化为 32 位十进制版本号。模拟网关在进程内签发随机一次性值，仅限一次身份探测，不使用真实企业密钥。管理员挂载的只读元数据不能启用模拟取值。客户接入还需真实版本映射、身份授权、传输安全、撤销与独立审计。

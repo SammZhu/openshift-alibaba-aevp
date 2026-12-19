@@ -205,6 +205,11 @@ def planning_checks():
     ref["version"] += 1
     request("revoke-reference", "reviewer", ref)
     request("assess-plan", "engineer", body, 409)
+    ref["version"] += 1
+    request("issue-reference", "reviewer", ref)
+    fresh = request("assess-plan", "engineer", body)["planning"]["history"][0]
+    from install_checks import exercise
+    exercise(request, server, plan, fresh["digest"], wait_for, finished)
     request("sample-inventory", "engineer", {})
     request("import-inventory", "engineer", doc, 409)
     assert request(account="south")["planning"] == before
@@ -240,12 +245,17 @@ def tests():
             assert response.value.ok
             page.locator(f'[data-action=revoke-reference][data-value="{slot}"]').wait_for()
             page.wait_for_function("!busy")
+        page.locator("#cap").fill("40000")
+        with page.expect_response("**/set-budget") as cap:
+            page.locator("[data-action=set-budget]").click()
+        assert cap.value.ok
+        page.wait_for_function("!busy")
         page.locator("#logout").click()
         page.locator("#key").fill(keys["south"]["engineer"])
         page.locator("#login").click()
         page.locator("nav [data-tab=planning]").click()
-        with page.expect_response("**/sample-inventory") as sample:
-            page.locator("[data-action=sample-inventory]").click()
+        with page.expect_response("**/collect-inventory") as sample:
+            page.locator("[data-action=collect-inventory]").click()
         assert sample.value.ok
         page.wait_for_function("!busy")
         page.locator("#plan").set_input_files(ROOT / "fixtures/plan.json")
@@ -256,6 +266,21 @@ def tests():
         page.get_by_text("离线可容纳", exact=True).first.wait_for()
         page.get_by_text("复核任务顺序", exact=True).first.click()
         page.get_by_text("设置安装范围 · platform-versions", exact=True).first.wait_for()
+        with page.expect_response("**/freeze-install") as frozen:
+            page.locator("[data-action=freeze-install]").first.click()
+        assert frozen.value.ok
+        page.get_by_text("核对冻结清单与任务", exact=True).first.wait_for()
+        page.wait_for_function("!busy")
+        for role, action in [("reviewer","approve-install"), ("engineer","run-install")]:
+            page.locator("#logout").click()
+            page.locator("#key").fill(keys["south"][role])
+            page.locator("#login").click()
+            page.locator("nav [data-tab=planning]").click()
+            with page.expect_response("**/"+action) as resp:
+                page.locator(f"[data-action={action}]").first.click()
+            assert resp.value.ok
+            page.wait_for_function("!busy")
+        assert wait_for("south", finished)["queue"][0]["phase"] == "Succeeded"
         page.locator("nav [data-tab=quick]").click()
         arch = request(account="south")["platform"]["architecture"]
         assert arch["recommended"] == "amd64" and arch["supported"] == ["amd64", "arm64"]

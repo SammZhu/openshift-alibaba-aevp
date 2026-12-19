@@ -18,11 +18,16 @@
 
 ## 接口
 
-路径均以 `/api/v1/` 开头。非 SSO 请求使用 `Authorization: Bearer <当前模式的访问令牌>`，写请求使用 application/json，默认限制 1024 字节，三个安装评估工程师接口限 16384 字节。拒绝重复 JSON 键。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。
+路径均以 `/api/v1/` 开头。非 SSO 请求使用 `Authorization: Bearer <当前模式的访问令牌>`，写请求使用 application/json，默认限制 1024 字节，库存生成、采集、导入和计划复算四个接口限 16384 字节。拒绝重复 JSON 键。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。
 
 | 方法与路径 | 角色 | 输入及结果 |
 | --- | --- | --- |
-| GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态、planning 评估历史与授权元数据 |
+| GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态、planning 评估历史、授权元数据、费率、预算与最近 20 份冻结清单 |
+| POST collect-inventory | engineer | 空对象。仅服务端只读采集可生成供送审的双云快照 |
+| POST set-budget | reviewer | version 和 monthlyFen。版本从 0 开始，人民币分须为正整数 |
+| POST freeze-install | engineer | digest 为评估摘要。验证费用、库存和授权后生成独立冻结摘要 |
+| POST approve-install / reject-install | reviewer | digest 为冻结摘要。复核人不能是提交人，每条只允许一次决定 |
+| POST run-install | engineer | digest 为已批准的冻结摘要。复核人不可派单。相同摘要只创建一个 Installation 作业 |
 | POST sample-inventory / import-inventory | engineer | 空对象生成当前样例，或提交[库存快照](../fixtures/inventory.json)。account 只能匹配已登录项目 |
 | POST issue-reference / revoke-reference | reviewer | slot 和当前 version。新签或轮换、撤销生成下一版本，外部只读模式拒绝写入 |
 | POST assess-plan | engineer | inventory 为当前库存摘要，plan 为[完整输入](../fixtures/plan.json)。返回 planning 中的最近 20 次复算、授权状态和库存有效期 |
@@ -42,7 +47,7 @@
 
 GET workspace 同时返回 registry 和 queue。日志与任务可供三个角色查看。排队、取消、超时和显式重试见[操作说明](OPERATIONS.md#集群注册和执行队列)。
 
-启动本机 Ansible 子进程前，[执行队列](../backend/execution.py)再次校验固定动作和参数。Review 只接受登记别名、UID、来源、版本和 ReadOnly 标记，样例 UID 须与库存一致。Release 仅接受两个样例目标之一、40 位 Git 提交号和 1–10 的整数副本数。拒绝多余键、命令、原始凭据与替换入口。单文件向导的凭据引用和[安装白名单](OPERATIONS.md#安装参数与双云预评估)仅用于模拟，不是服务端授权。
+启动本机 Ansible 子进程前，[执行队列](../backend/execution.py)再次校验固定动作和参数。Review 只接受登记别名、UID、来源、版本和 ReadOnly 标记，样例 UID 须与库存一致。Release 仅接受两个样例目标之一、40 位 Git 提交号和 1–10 的整数副本数。Installation 的队列载荷只保存冻结摘要。预检只允许已核对的摘要、提交号、费用上限、估算金额、目标名与阶段序列。见[冻结审批与安装预检](OPERATIONS.md#冻结审批与安装预检)。拒绝多余键、命令、原始凭据与替换入口。单文件向导的凭据引用和[安装白名单](OPERATIONS.md#安装参数与双云预评估)仅用于模拟，不是服务端授权。
 
 ## 运行形态与能力
 

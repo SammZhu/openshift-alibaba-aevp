@@ -13,6 +13,11 @@ from alibabacloud_oss_v2.transport.requests_client import RequestsHttpClient
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from enterprise.oss import SDKBucket, grant_provider
 from enterprise.vault import store, restore
+from enterprise.evidence_store import transfer
+engineering = len(sys.argv) == 4
+reviewing = engineering and sys.argv[2] == "restore"
+access = "STS.review" if reviewing else "STS.fixture"
+token = "readonly-fixture" if reviewing else "temporary-fixture"
 
 source, target = "1"*16, "2"*16
 role = f"acs:ram::{target}:role/aevp-archive"
@@ -40,8 +45,8 @@ class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         global writes
         url = urlsplit(self.path)
-        if (not self.headers.get("Authorization","").startswith("OSS4-HMAC-SHA256 Credential=STS.fixture/")
-                or self.headers.get("x-oss-security-token") != "temporary-fixture"):
+        if (not self.headers.get("Authorization","").startswith(f"OSS4-HMAC-SHA256 Credential={access}/")
+                or self.headers.get("x-oss-security-token") != token or (reviewing and self.command != "GET")):
             return self.response(b"",403)
         if url.path.rstrip("/") == "/audit-lab" and self.command == "GET":
             if url.query == "acl=":
@@ -50,7 +55,7 @@ class Fixture(BaseHTTPRequestHandler):
                 return self.response(f"<VersioningConfiguration>{version}</VersioningConfiguration>".encode())
             if url.query == "worm=":
                 return self.response(Path("enterprise/locked.xml").read_bytes())
-        if url.path.startswith("/audit-lab/audit/"):
+        if url.path.startswith("/audit-lab/engineering/" if engineering else "/audit-lab/audit/"):
             if self.command == "GET" and url.path in objects:
                 return self.response(objects[url.path])
             if self.command == "PUT" and self.headers.get("x-oss-forbid-overwrite") == "true":
@@ -82,6 +87,8 @@ with HTTPServer(("127.0.0.1",0),Fixture) as server, requests.Session() as transp
     cfg = oss.config.load_default()
     cfg.region = "cn-hangzhou"
     cfg.credentials_provider = grant_provider(source,target,role,session,grant)
+    if reviewing:
+        cfg.credentials_provider = oss.credentials.StaticCredentialsProvider(access, "readonly-test", token)
     cfg.endpoint = f"http://127.0.0.1:{server.server_port}"
     cfg.use_path_style = True
     cfg.retry_max_attempts = 1
@@ -93,6 +100,32 @@ with HTTPServer(("127.0.0.1",0),Fixture) as server, requests.Session() as transp
     thread = Thread(target=server.serve_forever,daemon=True)
     thread.start()
     try:
+        if engineering:
+            digest = sys.argv[3]
+            key = "/audit-lab/engineering/"+digest+".json"
+            archive = path/"offline-object"
+            client = SDKBucket(oss.Client(cfg), "audit-lab", target, prefix="engineering", readonly=reviewing)
+            def operation():
+                return transfer(client, sys.argv[2], digest, path/("recovered" if reviewing else "sealed"),
+                                path/"trust.pem", "AEVP-LAB")
+            if reviewing:
+                refuse(lambda:client.put_object(digest+".json",b"x",{"x-oss-forbid-overwrite":"true"}))
+                objects[key] = b"{}"
+                refuse(operation)
+                assert not (path/"recovered").exists()
+                objects[key] = archive.read_bytes()
+                operation()
+                assert writes == 0
+            else:
+                owner = source
+                refuse(operation)
+                owner = target
+                assert operation() == operation() and writes == 1
+                archive.write_bytes(objects[key])
+                objects[key] = b"{}"
+                refuse(operation)
+                assert writes == 1
+            sys.exit(0)
         owner = source
         refuse(save)
         owner = target
