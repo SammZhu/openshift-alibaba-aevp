@@ -50,16 +50,18 @@ jobs:
           mkdir artifacts/postgresql-16.dir
           echo '{}' > artifacts/postgresql-16.dir/manifest.json
           digest="$(sha256sum artifacts/standalone.oci | cut -d' ' -f1)"
-          if ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e standalone_sha256="$digest" > reject.log 2>&1; then exit 1; fi
-          grep 'manifest.stat.checksum' reject.log
-          if ansible-playbook -i localhost, standalone.yml -e standalone_test_fixture=true > reject.log 2>&1; then exit 1; fi
-          grep 'not fixture or' reject.log
+          if ansible-playbook -i localhost, standalone.yml -e standalone_action=verify-transfer -e standalone_sha256="$digest" > .ansible/reject.log 2>&1; then exit 1; fi
+          grep 'manifest.stat.checksum' .ansible/reject.log
+          if ansible-playbook -i localhost, standalone.yml -e standalone_action=import -e standalone_sha256="$digest" > .ansible/reject.log 2>&1; then exit 1; fi
+          grep 'manifest.stat.checksum' .ansible/reject.log
+          if ansible-playbook -i localhost, standalone.yml -e standalone_test_fixture=true > .ansible/reject.log 2>&1; then exit 1; fi
+          grep 'not fixture or' .ansible/reject.log
       - name: Reject public fixtures in official acceptance and absent registry credentials
         run: |
-          if ansible-playbook -i localhost, verify-postgresql-runtime.yml -e standalone_test_fixture=true > reject.log 2>&1; then exit 1; fi
-          grep 'not standalone_test_fixture' reject.log
-          if ansible-playbook -i localhost, standalone.yml -e standalone_action=pull-db -e temporary_login=true > reject.log 2>&1; then exit 1; fi
-          grep 'Require registry credentials' reject.log
+          if ansible-playbook -i localhost, verify-postgresql-runtime.yml -e standalone_test_fixture=true > .ansible/reject.log 2>&1; then exit 1; fi
+          grep 'not standalone_test_fixture' .ansible/reject.log
+          if ansible-playbook -i localhost, standalone.yml -e standalone_action=pull-db -e temporary_login=true > .ansible/reject.log 2>&1; then exit 1; fi
+          grep 'Require registry credentials' .ansible/reject.log
       - name: Run isolated dual-container tests with a public fixture only
         run: ansible-playbook -i localhost, verify-standalone.yml -e standalone_test_fixture=true -e expected_arch=${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
@@ -73,6 +75,32 @@ jobs:
       - name: Show container startup diagnostics on failure
         if: failure()
         run: podman logs --tail 30 aevp-check-pg16
+  postgresql-pair:
+    name: PostgreSQL 16 · fixture pair
+    needs: standalone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ansible-core==2.18.20
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: pg16-fixture-*
+          path: artifacts/postgresql
+          merge-multiple: true
+      - name: Require matching native reports from this run and checkout
+        run: ansible-playbook -i localhost, verify-postgresql-pair.yml -e pg_source=fixture
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pg16-pair-fixture
+          path: artifacts/postgresql/pair-fixture-*.json
+          retention-days: 7
+          if-no-files-found: error
   operator:
     name: UBI Operator and OLM bundle · ${{ matrix.arch }}
     strategy:

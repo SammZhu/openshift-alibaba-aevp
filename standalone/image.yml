@@ -44,9 +44,9 @@
   ansible.builtin.stat:
     path: "{{ db_bundle }}"
   register: db_transfer
-  when: action in ['export','import']
+  when: action in ['export','import','verify-transfer']
 - name: Validate offline transfer before writing local images
-  when: action == 'import'
+  when: action in ['import','verify-transfer']
   block:
     - name: Require a separate local Skopeo directory
       ansible.builtin.assert:
@@ -59,9 +59,15 @@
     - name: Reject other architectures, altered or substituted manifests
       ansible.builtin.assert:
         that: "'sha256:' ~ manifest.stat.checksum == db_lock.platforms[arch]"
+    - name: Validate the database platform, product and all referenced content
+      ansible.builtin.include_tasks: check-directory.yml
     - name: Import the exact database manifest and layers into local Podman storage
+      when: action == 'import'
       ansible.builtin.command:
         argv: [skopeo, copy, --preserve-digests, "dir:{{ db_bundle }}", "containers-storage:{{ db_tag }}"]
+- name: End the read-only transfer check before touching local images
+  ansible.builtin.meta: end_play
+  when: action == 'verify-transfer'
 - name: Record the verified database under a digest-specific local tag
   ansible.builtin.command:
     argv: [podman, tag, "{{ pg_ref }}", "{{ db_tag }}"]
@@ -109,3 +115,5 @@
     - name: Copy directly from the authorized registry without re-encoding layers
       ansible.builtin.command:
         argv: [skopeo, copy, --preserve-digests, "docker://{{ pg_ref }}", "dir:{{ db_bundle }}"]
+    - name: Check exported server before handing off the bundle
+      ansible.builtin.include_tasks: check-directory.yml

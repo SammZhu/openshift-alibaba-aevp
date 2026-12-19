@@ -4,6 +4,12 @@
 
 管理机推荐 AMD64（x86_64），同时适配 ARM64（aarch64）。项目控制台「快速开始」展示 Portal 服务端架构，单文件安装向导只展示规划建议。Standalone 的数据库由 Podman 按宿主机自动选择，详见[双架构专项验证](STANDALONE.md#双架构专项验证)。下文临时 API Server 的工具缓存支持范围单独列出。
 
+隔离交付时先按[镜像导入步骤](STANDALONE.md#隔离环境交付)执行 `standalone_action=verify-transfer`，通过后再导入。无实机时在仓库根目录运行下列离线检查，覆盖官方目录快照、合成镜像包损坏与双架构报告的错误组合。需要 ansible-core 2.18.20 和 Python 3.11–3.13，无需 Podman、云账号或 Red Hat 凭据。实际验收按[双架构报告汇总](STANDALONE.md#双架构报告汇总)区分公开测试与官方结果。
+
+```sh
+ansible-playbook -i localhost, verify-postgresql.yml
+```
+
 ## 项目控制台
 
 本机服务和单文件向导使用不同的入口。项目控制台提供平台初始化、后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者不会交换浏览器草稿。

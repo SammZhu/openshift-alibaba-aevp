@@ -1,0 +1,18 @@
+---
+- name: Identify the checkout used for the acceptance run
+  ansible.builtin.command:
+    argv: [git, rev-parse, --verify, HEAD]
+    chdir: "{{ playbook_dir }}"
+  register: checkout
+  changed_when: false
+- name: Detect modified or untracked build inputs
+  ansible.builtin.command:
+    argv: [git, status, --porcelain, --untracked-files=normal, --, .]
+    chdir: "{{ playbook_dir }}"
+  register: changes
+  changed_when: false
+- name: Require clean sources for paired evidence
+  ansible.builtin.assert:
+    that: not changes.stdout
+    fail_msg: Run acceptance on an unchanged checkout. Keep reports under artifacts/.
+  when: action | default('') != 'build'
