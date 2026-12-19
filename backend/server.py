@@ -251,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != server.host or self.headers.get("Origin", server.origin) != server.origin:
             return self.reply(403, {"error": "origin"})
         assets = {"/": ("backend/portal.html", "text/html; charset=utf-8"),
+                  "/deploy.js": ("backend/deploy.js", "text/javascript; charset=utf-8"),
                   "/wizard.js": ("backend/wizard.js", "text/javascript; charset=utf-8"),
                   "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
                   "/theme.css": ("src/theme.css", "text/css; charset=utf-8"),

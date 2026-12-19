@@ -468,6 +468,8 @@ def tests():
             page.get_by_text(result, exact=True).first.wait_for()
             page.get_by_text("资源归属 · 当前租户 north", exact=False).first.wait_for()
             page.locator("#logout").click()
+        from deploy_checks import exercise as exercise_deployment
+        exercise_deployment(page, server, request, keys, wait_for, finished)
         browser.close()
     server.expires = 0
     request(status=401)

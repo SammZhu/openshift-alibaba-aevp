@@ -1,0 +1,22 @@
+---
+- name: Execute a frozen offline OpenShift rehearsal on the management host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Refuse real installations and unscheduled inputs
+      ansible.builtin.assert:
+        that:
+          - simulation is sameas true
+          - not ansible_check_mode
+          - intent is match('^[a-f0-9]{64}$')
+          - cluster.route.executor == 'Local'
+          - cluster.route.domain in ['public', 'apsara']
+          - cluster.route.template is none
+          - cluster.stages | length == 6
+          - checkpoint is integer and 0 <= checkpoint < 6
+    - name: Process approved stages in order
+      ansible.builtin.include_tasks: deploy-stage.yml
+      loop: "{{ range(checkpoint, 6) | list }}"
+      loop_control:
+        loop_var: stage

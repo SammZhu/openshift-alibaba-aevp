@@ -22,6 +22,7 @@ def require(value):
 class Controller:
     def __init__(self, directory, port, template=7, shared=None):
         require(type(port) is int and 0 < port < 65536 and type(template) is int and template > 0)
+        self.token = "fixture-only"
         self.template = template
         self.port = port
         self.root = f"http://127.0.0.1:{port}/api/controller/v2/"
@@ -49,7 +50,7 @@ class Controller:
     def call(self, route, body=None):
         raw = None if body is None else json.dumps(body).encode()
         req = request.Request(self.root+route, data=raw,
-                              headers={"Content-Type":"application/json", "Authorization":"Bearer fixture-only"})
+                              headers={"Content-Type":"application/json", "Authorization":"Bearer "+self.token})
         with self.client.open(req, timeout=4) as response:
             data = response.read(1048577)
             require(len(data) <= 1048576)

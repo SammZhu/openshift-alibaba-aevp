@@ -8,6 +8,7 @@ import re
 from psycopg.types.json import Jsonb
 import cloud_read
 import capacity
+import deploy_plan as deploy
 import native
 from bootstrap import digest
 from repository import Conflict
@@ -20,7 +21,7 @@ OPTIONS = json.loads((ROOT / "src/plan-options.json").read_bytes())
 TARGETS = native.installation_targets()
 POOLS = {cloud["id"] + "/" + region for cloud in POLICY["clouds"] for region in cloud["regions"]}
 MODEL = digest([POLICY, SOURCE, OPTIONS, "capacity-cost/v2"])
-ENGINEER = ["import-inventory", "sample-inventory", "collect-inventory", "assess-plan"]
+ENGINEER = ["plan-deployment", "import-inventory", "sample-inventory", "collect-inventory", "assess-plan"]
 REVIEWER = ["issue-reference", "revoke-reference"]
 UNITS = ["ECS", "vCPU", "内存", "磁盘", "负载均衡", "快照"]
 
@@ -104,16 +105,20 @@ def schedule(private, v, run, start, end, gitops, disk, lb):
 
 
 def calculate(plan, inventory, store: SecretStore):
-    fields(plan, "format policy source hubMode gitops targets")
-    require(plan["format"] == "aevp-plan/v1" and plan["source"] == SOURCE and plan["policy"] == POLICY["version"])
+    deploying = plan["format"] == deploy.FORMAT
+    fields(plan, "format policy source hubMode gitops targets" + (" wizard" if deploying else ""))
+    require(plan["format"] in ("aevp-plan/v1", deploy.FORMAT) and plan["source"] == SOURCE and plan["policy"] == POLICY["version"])
     require(plan["hubMode"] in ("shared", "isolated") and type(plan["gitops"]) is bool)
     require(type(plan["targets"]) is list and 1 <= len(plan["targets"]) <= len(TARGETS))
     rows, networks, names = [], {}, set()
-    for item in plan["targets"]:
+    if deploying:
+        require(digest(plan) == digest(deploy.compile_plan(plan['wizard'])))
+    for index, item in enumerate(plan["targets"]):
         fields(item, "cloud name config zone rep net run")
         name, cloud, v, r = (item[k] for k in ("name", "cloud", "config", "run"))
         integer(cloud, 0, 1)
-        require(name in TARGETS and name not in names and TARGETS[name]["cloud"] == cloud)
+        slot = plan["wizard"]["clusters"][index]["slot"] if deploying else name
+        require(slot in TARGETS and name not in names and TARGETS[slot]["cloud"] == cloud)
         names.add(name)
         policy = POLICY["clouds"][cloud]
         require(type(v) is dict and set(v) == set(OPTIONS["config"]) | {"cluster_name"} and v["cluster_name"] == name)
@@ -139,7 +144,7 @@ def calculate(plan, inventory, store: SecretStore):
         lb = int(end == 5 and v["ccm_enabled"] and r["smoke"] in (2, 3))
         role = "lab" if v["profile"] == 2 else "inspect"
         require(role == "lab" or not (start < 5 or live or disk or lb))
-        binding = store.describe(name + "/" + role)
+        binding = store.describe(slot + "/" + role)
         if binding["state"] != "Active":
             raise Conflict()
         workers = start <= 4 <= end
@@ -179,6 +184,8 @@ def calculate(plan, inventory, store: SecretStore):
                 warnings.append(unit + " 已达 80%")
         hourly = sum(n*p for n, p in zip(demand, pool["fenPerHour"]))
         tasks = schedule(cloud, v, r, start, end, plan["gitops"], disk, lb)
+        if deploying:
+            tasks = [task for task in tasks if task["kind"] != "acm"]
         rows.append(dict(name=name, pool=pool_id, tasks=tasks, target=target, peak=peak,
                          demand=demand, binding=binding, errors=errors, warnings=warnings, hourlyFen=hourly))
     monthly = sum(row["hourlyFen"] for row in rows)*720
@@ -188,8 +195,11 @@ def calculate(plan, inventory, store: SecretStore):
         if len(members) > 1:
             for row in members:
                 row["errors"].append(error)
-    return dict(targets=rows, monthlyFen=monthly,
-                blocked=any(row["errors"] for row in rows), model=MODEL, verdict="NOT_TESTED")
+    result = dict(targets=rows, monthlyFen=monthly,
+                  blocked=any(row["errors"] for row in rows), model=MODEL, verdict="NOT_TESTED")
+    if deploying:
+        result["deployment"] = deploy.workflow(plan, rows)
+    return result
 
 
 def latest(db):
@@ -227,6 +237,11 @@ def handle(db, account, action, data):
             raise Conflict()
         db.execute("INSERT INTO inventories VALUES (%s,%s,%s,%s)", (key, captured, Jsonb(data), collected))
         return
+    if action == "plan-deployment":
+        fields(data, "inventory wizard")
+        data = dict(inventory=data["inventory"], plan=deploy.compile_plan(data["wizard"]))
+    else:
+        require(data["plan"]["format"] == "aevp-plan/v1")
     fields(data, "inventory plan")
     if not current or data["inventory"] != current[0]:
         raise Conflict()
@@ -234,7 +249,10 @@ def handle(db, account, action, data):
     db.execute("LOCK TABLE credential_versions IN SHARE MODE")
     result = calculate(data["plan"], current[2], store)
     key = digest([account, data, result])
-    db.execute("INSERT INTO assessments(digest,inventory,request,result) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+    # Refresh the list position on repeat evaluation, without changing frozen content.
+    db.execute("""INSERT INTO assessments(digest,inventory,request,result) VALUES (%s,%s,%s,%s)
+                  ON CONFLICT (digest) DO UPDATE SET recorded_at=clock_timestamp()
+                  WHERE assessments.request->>'format'='aevp-deployment/v1'""",
                (key, current[0], Jsonb(data["plan"]), Jsonb(result)))
 
 
@@ -251,9 +269,11 @@ def snapshot(db, account):
                          pools=list(current[2]["pools"]), fresh=current[1] <= now < expires)
     refs = {s: store.describe(s) for s in sorted(store.slots)}
     history = []
-    for key, source, result, created in db.execute(
-            "SELECT digest,inventory,result,recorded_at FROM assessments ORDER BY recorded_at DESC LIMIT 20"):
+    for key, source, result, created, plan in db.execute(
+            "SELECT digest,inventory,result,recorded_at,request FROM assessments ORDER BY recorded_at DESC LIMIT 20"):
         valid = (inventory and inventory["fresh"] and source == inventory["digest"] and result["model"] == MODEL
                  and all(refs.get(t["binding"]["slot"]) == t["binding"] for t in result["targets"]))
+        if "deployment" in result:
+            result["wizard"] = plan["wizard"]
         history.append(dict(digest=key, inventory=source, current=bool(valid), recorded=created.isoformat(), **result))
-    return dict(external=bool(store.provider), inventory=inventory, references=list(refs.values()), history=history)
+    return dict(wizard=deploy.capabilities(), external=bool(store.provider), inventory=inventory, references=list(refs.values()), history=history)

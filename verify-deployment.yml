@@ -1,0 +1,37 @@
+---
+- name: Validate the offline deployment compiler and optional pinned project checkouts
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Load the redacted three-project contract
+      ansible.builtin.set_fact:
+        deployment_lock: "{{ lookup('ansible.builtin.file', playbook_dir + '/fixtures/deployment-lock.json') | from_json }}"
+    - name: Check common installation inputs
+      ansible.builtin.assert:
+        that:
+          - deployment_lock.source == (lookup('ansible.builtin.file', playbook_dir + '/src/catalog.json') | from_json).version
+          - deployment_lock.capa.apiVersion == 'infrastructure.cluster.x-k8s.io/v1beta1'
+          - deployment_lock.csi.apiVersion == 'csi.alibabacloud.com/v1alpha1'
+          - deployment_lock.capa.image is match('^sha256:[a-f0-9]{64}$')
+          - deployment_lock.csi.image is match('^sha256:[a-f0-9]{64}$')
+    - name: Compare the installation lock, resource templates and exact CAPI and CSI Git objects
+      when: projects_root is defined
+      block:
+        - ansible.builtin.assert:
+            that: projects_root is match('^/')
+        - ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/deployment_sources.py, "{{ projects_root }}"]
+            chdir: "{{ playbook_dir }}"
+          register: upstream
+          changed_when: false
+        - ansible.builtin.assert:
+            that: upstream.stdout | from_json == deployment_lock
+    - name: Check identical Local and AAP plans across both clouds and enforce rejection cases
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/deployment.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: comparisons
+    - ansible.builtin.debug:
+        var: comparisons.stdout

@@ -1,0 +1,52 @@
+---
+- name: Check that the stage resolves to upstream operations
+  ansible.builtin.assert:
+    that:
+      - cluster.stages[stage] | length > 0
+      - cluster.route.inventory == cluster.route.domain ~ '-lab'
+- name: Validate the pinned installation and target domain
+  ansible.builtin.assert:
+    that:
+      - cluster.version == '4.20.50'
+      - cluster.method in ['Assisted','Agent-based']
+      - cluster.route.domain == 'public' or cluster.method == 'Agent-based'
+      - "'platform-versions' in cluster.stages[0]"
+  when: stage == 0
+- name: Check mirror workflow
+  ansible.builtin.assert:
+    that: "'05-verify-mirror' in cluster.stages[1] or 'apsara/mirror-build/05' in cluster.stages[1]"
+  when: stage == 1
+- name: Require post-install ownership audit
+  ansible.builtin.assert:
+    that: "cluster.stages[2][-1] == 'platform-security-audit'"
+  when: stage == 2
+- name: Verify CSI and cloud configuration projection
+  ansible.builtin.assert:
+    that:
+      - cluster.driver.kind == 'AlibabaCloudCSIDriver'
+      - cluster.driver.apiVersion == 'csi.alibabacloud.com/v1alpha1'
+      - cluster.driver.spec.disk.enabled is boolean
+      - cluster.driver.spec.nas.enabled is boolean
+      - cluster.ccm is boolean
+  when: stage == 3
+- name: Verify CAPI zone pools and credential gate
+  ansible.builtin.assert:
+    that:
+      - cluster.machine.kind == 'AlibabaCloudMachineTemplate'
+      - cluster.machine.spec.template.spec.regionID == cluster.region
+      - cluster.pools | sum(attribute='replicas') == cluster.workers
+      - "cluster.stages[4][-2] == 'platform-worker-client'"
+  when: stage == 4
+- name: Keep live acceptance and governance out of the offline executor
+  ansible.builtin.assert:
+    that:
+      - "cluster.stages[5][-1] == 'platform-acceptance'"
+      - "'platform-regression/live' not in cluster.stages[5]"
+      - "not cluster.diskTest or '13-csi-smoke' in cluster.stages[5]"
+  when: stage == 5
+- name: Record the completed stage in the isolated job directory
+  ansible.builtin.copy:
+    dest: "{{ lookup('env', 'HOME') }}/stage-{{ stage }}"
+    content: "{{ intent }}"
+    mode: '0600'
+  changed_when: false

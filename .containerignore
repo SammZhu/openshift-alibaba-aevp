@@ -5,6 +5,9 @@
 !metadata.yml
 !portal.yml
 !backend/
+!executor/
+executor/*
+!executor/aap.py
 !config/
 !fixtures/
 !gitops/

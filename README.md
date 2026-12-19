@@ -4,6 +4,10 @@
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。默认使用 Lite，公有云与 Apsara 的本地演练无需 ACM、GitOps、AAP 或它们的社区版本。
 
+**[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动下方 Lite 项目控制台，进入「集群部署」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算并审批后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。下方 Standalone 部署安装的是 AEVP 管理服务。
+
+[架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json)
+
 ## Standalone 独立部署
 
 **管理机默认推荐 AMD64（x86_64，需 x86-64-v3），同时适配 ARM64（aarch64）。** [架构基线](src/architecture.json)适用于 Linux Standalone、Operator 和 Bundle。Podman 根据引擎所在主机选择原生镜像，ARM64 无需切换参数。红帽目录页面可能展示其他架构，部署以[双架构锁](standalone/postgresql.yml)为准。
@@ -89,7 +93,7 @@ ansible-playbook -i localhost, portal-oidc.yml
 7. 选择「冻结并送审」，换同租户 reviewer 核对冻结清单并批准，最后由 engineer 加入安装预检队列。查看[预算与审批演练](docs/OPERATIONS.md#冻结审批与安装预检)和[并发预留与四集群样例](docs/OPERATIONS.md#多集群并发预留)。
 8. 下载成功回执，回到原向导关联后完成演练。由 reviewer 上传脱敏 v3 报告并签名。使用 [verify-linked.yml](verify-linked.yml) 和独立取得的公钥、冻结摘要、作业 ID、尝试序号[复核证据包](docs/OPERATIONS.md#关联回执与独立验签)。
 
-[安装参数与预评估](docs/OPERATIONS.md#安装参数与双云预评估)使用合成库存和配额。后端重新生成六阶段任务清单、校验授权并计算需求和样例费用，保存到租户 PostgreSQL。Secret Store 在安装预检时动态获取一次性模拟凭据。外部只读元数据只用于估算。已批准的冻结计划只可触发固定的本地 Ansible 检查。未关联时导出的 `aevp-evidence/v2` 用 E0、E1、E2 标识无结果、过程记录与模拟完成。按[签名与归档指南](docs/OPERATIONS.md#工程证据签名与归档)使用 `evidence.yml` 在浏览器外签名、轮换和复核 v1/v2，使用 [evidence-vault.yml](evidence-vault.yml) 演练外部归档和恢复。[verify-kms.yml](verify-kms.yml) 使用临时 KMS 替身及 OSS SDK 回环服务验证签名、防覆盖与只读恢复。现场结论保持 `NOT_TESTED`，签名不授予现场验收资格。
+[安装参数与预评估](docs/OPERATIONS.md#安装参数与双云预评估)使用合成库存和配额。后端重新生成六阶段任务清单、校验授权并计算需求和样例费用，保存到租户 PostgreSQL。Secret Store 在安装预检时动态获取一次性模拟凭据。外部只读元数据只用于估算。由单文件输入冻结的计划只可触发固定的本地 Ansible 预检。未关联时导出的 `aevp-evidence/v2` 用 E0、E1、E2 标识无结果、过程记录与模拟完成。按[签名与归档指南](docs/OPERATIONS.md#工程证据签名与归档)使用 `evidence.yml` 在浏览器外签名、轮换和复核 v1/v2，使用 [evidence-vault.yml](evidence-vault.yml) 演练外部归档和恢复。[verify-kms.yml](verify-kms.yml) 使用临时 KMS 替身及 OSS SDK 回环服务验证签名、防覆盖与只读恢复。现场结论保持 `NOT_TESTED`，签名不授予现场验收资格。
 
 [操作与排错](docs/OPERATIONS.md) · [设计和 ACM 数据契约](docs/DESIGN.md) · [开发路线与验收标准](docs/ROADMAP.md)
 
@@ -179,7 +183,7 @@ ansible-playbook -i localhost, verify-metadata.yml
 
 | 工程 | 职责 |
 | --- | --- |
-| 本仓库 | ACM 数据投影、安装草稿、演练、报告与未来的授权工作流 |
+| 本仓库 | ACM 数据投影、集群部署向导、审批、模拟调度和可验签回执 |
 | [alibaba-openshift](https://github.com/SammZhu/alibaba-openshift) | Ansible 安装、运维、验证和组合版本管理 |
 | [openshift-capi-alicloud](https://github.com/SammZhu/openshift-capi-alicloud) | Worker 生命周期与 ECS 归属保护 |
 | [alibaba-cloud-csi-operator](https://github.com/SammZhu/alibaba-cloud-csi-operator) | CSI 驱动生命周期与存储保护 |
@@ -187,6 +191,12 @@ ansible-playbook -i localhost, verify-metadata.yml
 目录取自 [alibaba-openshift 的固定开发提交](https://github.com/SammZhu/alibaba-openshift/tree/a88301c806e1f3fc21fd3d132b3f039624a9ec9a)，含 55 个 Playbook 文件、79 个文档执行键、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。展示组合为 OCP 4.20.50、CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
 
 ## 开发与验证
+
+按上方源码入口准备依赖后，运行双云部署参数与版本检查。三个上游仓库的 Git 对象比对、浏览器和恢复测试见[回归步骤](docs/OPERATIONS.md#从界面部署-openshift-集群)。
+
+```sh
+ansible-playbook -i localhost, verify-deployment.yml
+```
 
 完成上述依赖准备并激活虚拟环境后，在仓库根目录运行以下命令。无需云账号、相邻仓库或网络。
 

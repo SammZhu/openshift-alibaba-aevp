@@ -256,6 +256,8 @@ jobs:
         run: |
           echo "AEVP_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
           test -x "$(pg_config --bindir)/initdb"
+      - name: Validate offline deployment contracts and executor parity
+        run: ansible-playbook -i localhost, verify-deployment.yml
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows
         run: ansible-playbook -i localhost, portal.yml -e portal_action=test
       - name: Replay PostgreSQL restarts, concurrent dispatch and isolated recovery

@@ -13,7 +13,7 @@ import planning as p
 from repository import Conflict
 from secret_store import ProjectStore, SecretReader, SyntheticGateway
 
-ENGINEER = ["freeze-install", "run-install"]
+ENGINEER = ["freeze-install", "run-install", "run-deployment"]
 REVIEWER = ["set-budget", "approve-install", "reject-install"]
 PLAY = native.ROOT / "backend/installation-check.yml"
 
@@ -46,9 +46,10 @@ def manifest(db, space, key, now):
     targets = native.installation_targets()
     return dict(account=space.account, assessment=key, inventory=row[0], budget=cap,
                 revision=space.repository.head(), policy=p.POLICY["version"], source=p.SOURCE,
-                play=hashlib.sha256(PLAY.read_bytes()).hexdigest(), request=row[1], result=result,
+                play=result["deployment"]["localPlay"] if "deployment" in result else hashlib.sha256(PLAY.read_bytes()).hexdigest(),
+                request=row[1], result=result,
                 prices={r["pool"]:fresh["pools"][r["pool"]]["fenPerHour"] for r in result["targets"]},
-                identities={t["name"]:targets[t["name"]]["uid"] for t in result["targets"]})
+                identities={t["name"]:targets[t["binding"]["slot"].split("/")[0]]["uid"] for t in result["targets"]})
 
 
 def read(db, frozen):
@@ -86,14 +87,18 @@ def handle(db, space, action, data, actor):
         db.execute("""INSERT INTO frozen_plans(digest,assessment,manifest,author)
                       VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (digest([doc, actor]), key, Jsonb(doc), actor))
         return
-    if action == "run-install":
+    if action in ("run-install", "run-deployment"):
         from execution import enqueue
         doc, _ = recheck(db, space, key, "Approved")
+        check((action == "run-deployment") == ("deployment" in doc["result"]))
         reviewer = db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (key,)).fetchone()[0]
         check(reviewer != actor)
         ident = enqueue(db, "Installation", "plan-"+key[:12], "install-"+key, dict(frozen=key))
         if ident:
             reserve(db, ident, key, doc, actor)
+            if action == "run-deployment":
+                from deployment import enqueue as schedule
+                schedule(db, ident, key, doc)
         return
     check(action in ("approve-install", "reject-install"))
     _, author, status, _ = read(db, key)
@@ -131,6 +136,7 @@ def check_hold(db, space, ident, frozen):
     check(row and row[0] == capacity.reservation(doc["request"], doc["result"]))
     summary, errors = capacity.totals(capacity.active(db))
     check(not errors and not capacity.issues(summary, p.latest(db)[2], doc["budget"]["monthlyFen"]))
+    return doc
 
 
 def before_retry(db, space, ident, actor):
@@ -141,12 +147,17 @@ def before_retry(db, space, ident, actor):
         doc, _ = recheck(db, space, frozen, "Approved")
         check(db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (frozen,)).fetchone()[0] != actor)
         reserve(db, ident, frozen, doc, actor)
+        if "deployment" in doc["result"]:
+            from deployment import prepare_retry
+            prepare_retry(db, ident)
 
 
 def decorate(db, space, view):
     cap = view["budget"] = budget(db)
     view["reviews"] = []
     view["receipts"] = receipts.history(db)
+    from deployment import history
+    view["deployments"] = history(db)
     view["reserved"] = capacity.totals(capacity.active(db))[0]
     now, head = db.execute("SELECT clock_timestamp()").fetchone()[0], space.repository.head()
     for key, doc, author, state, reviewer, submitted, decided, job in db.execute("""

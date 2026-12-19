@@ -4,6 +4,8 @@
 
 ## 演练范围
 
+[新建集群](OPERATIONS.md#从界面部署-openshift-集群)可按目标使用 Local 或 AAP 模拟。这个选择随部署计划冻结，与已有集群应用发布的集成设置分开。Lite 无需先绑定 AAP，模拟工作流也不会使用真实平台凭据。
+
 AEVP 分别对接多集群管理、应用交付和自动化执行服务，不随 Operator 打包这些产品。Lite 使用本机样例、Git 和 Ansible。集成中心的外部组件只调用临时回环 HTTP Mock Server。无需产品许可、真实凭据、集群或云账号。可选的[原生注册](STANDALONE.md#可选只读连接)单独读取获授权的 Kubernetes 身份，不改变发布样例。集成中心的版本、能力和安装结果是合成数据。即使显示 Complete，实机结论仍为 NOT_TESTED。
 
 ## 快速开始
