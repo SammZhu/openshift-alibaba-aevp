@@ -41,6 +41,12 @@ source .venv/bin/activate
 ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
+也可在原服务停止后用以下命令体验[OIDC 登录](docs/ENTERPRISE.md#在-portal-体验-oidc)。此模式只接受本机生成的短时访问令牌，从终端提示目录中的 `north-viewer.token` 开始，停止方式同上。
+
+```sh
+ansible-playbook -i localhost, portal-oidc.yml
+```
+
 首次以 engineer 登录，点击「快速开始 → 启用 Lite」，再到「作业与发布」选择公有云或专有云。Lite 使用固定的直接集群清单、手动交付和本地 Ansible 校验。Git 提案仍需复核。默认样例不连接云或集群，Local 发布通过队列异步执行，验收结论始终为 NOT_TESTED。
 
 「集成中心」可按需选择 ACM / OCM、OpenShift GitOps / Argo CD、AAP / AWX，或逐项保留原生能力。已有计划变更必须重新审批。探测失败将暂停发布，不能自动切回 Lite。详见[接入、能力与限制](docs/PLATFORM.md)。
@@ -78,6 +84,13 @@ ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e t
 
 带 test_manager 的回归包含 [AAP 回环对账](docs/OPERATOR-DELIVERY.md#aap-离线对账)和[实名审批与独立归档](docs/OPERATOR-DELIVERY.md#实名审批与独立归档)。归档可在控制面退出后单独验签，审批人、API 提交人和归档密钥分开核对。未接入企业身份源或真实 AAP。
 
+在准备好 Bundle 后，另用完整 PostgreSQL 16 和 Git 运行[企业控制离线验收](docs/ENTERPRISE.md)，检查 Portal 访问令牌与租户授权、持续采集审批事件、应用角色防删除、签名检查点和 AAP 共享账本。采用同机多进程模拟跨主机竞争，生产身份源、WORM 保留及真实多机故障切换仍待验收。
+
+```sh
+export AEVP_PG_BIN="$(pg_config --bindir)"
+ansible-playbook -i localhost, verify-enterprise.yml -e download_assets=true
+```
+
 已构建两个镜像时，可用 OpenSSL 3 和 tar 生成[本地 OCI 分离签名和 SBOM](docs/OPERATOR-DELIVERY.md#镜像签名与-sbom)。首次下载 Syft 和 Cosign 需要网络，默认使用一次性密钥。第二条使用随包公钥自检，正式复核需独立取得可信公钥。
 
 ```sh
@@ -86,7 +99,7 @@ ansible-playbook -i localhost, verify-supply-chain.yml -e verify_only=true -e "t
 ansible-playbook -i localhost, verify-release.yml -e download_assets=true
 ```
 
-第三条[演练发行签名](docs/OPERATOR-DELIVERY.md#发行签名演练)，核对两份 OCI 清单和 SPDX 证明。注册表发布保持关闭。
+第三条[演练发行签名](docs/OPERATOR-DELIVERY.md#发行签名演练)，核对两份 OCI 清单和 SPDX 证明，并签名校验 [KMS 与工作流 OIDC 预演计划](docs/ENTERPRISE.md#发行签名准备)。注册表发布保持关闭。
 
 首次准备完成后，还可以用不受信的一次性密钥生成模拟审批条目并检查认证证据。以下使用占位摘要，默认不连接镜像仓库、不提交认证。
 

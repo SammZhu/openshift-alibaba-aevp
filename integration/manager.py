@@ -1,5 +1,6 @@
 """Install the generated CRDs and CSV namespaced RBAC into envtest, with a real service account."""
 import copy
+from contextlib import nullcontext
 from datetime import datetime, timezone, timedelta
 import json
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "backend"))
 import controlplane as cp
 from controlplane import request, wait
@@ -146,6 +148,16 @@ def verify(admin, viewer, processes, bundle):
     assert request(admin, init+"current")["status"]["phase"] == "AwaitingApproval"
     decide(init+"current", "Approve")
     decide(run, "Approve", -1)
+    if shared:
+        from enterprise.stream import checkpoint
+        def streaming():
+            if follower.error:
+                raise follower.error
+            try:
+                return checkpoint()[0]["count"] >= 2
+            except ValueError:
+                return False
+        wait(streaming, processes)
     cycle()
     audit = base+"approvalrecords"
     records = request(admin, audit)["items"]
@@ -326,10 +338,21 @@ def verify(admin, viewer, processes, bundle):
         assert all(e["actor"] == "reader" for e in evidence["observations"])
         assert any(e["actor"] == "test" for e in evidence["updates"])
         assert "signature" not in json.dumps(evidence) and "REDACT-ME" not in json.dumps(evidence)
+        if shared:
+            # Flush and replay from byte zero to exercise duplicate delivery.
+            from enterprise.stream import Follower
+            Follower(tmp/"events.jsonl").poll()
+            mark, rows = checkpoint()
+            assert rows == evidence["updates"]
+            evidence["stream"] = mark
         Path(sys.argv[3]).write_text(json.dumps(evidence, sort_keys=True))
     print("PASS: 11 business CRDs + 2 immutable ledgers, reviewer and executor isolation, "
           "signed reviews, AAP lost acknowledgement and cancellation, 403/409/422, expiry, rejection, revocation, takeover, durable receipts and late results")
 
 
+shared = sys.argv[4:] == ["--stream"]
+if shared:
+    from enterprise.stream import Follower
 with cp.local_api(Path(sys.argv[1]), audit=True) as (admin, viewer, processes):
-    verify(admin, viewer, processes, Path(sys.argv[2]))
+    with (Follower(viewer.profile_dir/"events.jsonl") if shared else nullcontext()) as follower:
+        verify(admin, viewer, processes, Path(sys.argv[2]))

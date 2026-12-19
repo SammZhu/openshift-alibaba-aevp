@@ -98,7 +98,7 @@ function render(){
   $('console').innerHTML='<div class="shell"><aside><div class="brandmark">AEVP　/　PORTAL</div><nav>'+
     Object.entries(tabs).map(([k,t])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+t+'</button>').join('')+
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
-    '<div class="row">'+badge(model.account+' / '+roles[model.role],true)+'<button id="logout">退出</button></div></header>'+
+    '<div class="row">'+badge(model.account+' / '+roles[model.role]+(model.identity?' · OIDC '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
     '<button data-refresh>刷新数据</button></div>'+({overview,quick,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }

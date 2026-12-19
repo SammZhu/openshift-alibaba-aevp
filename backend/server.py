@@ -1,4 +1,4 @@
-"""Loopback-only AEVP demo API. Explicit static paths, short-lived server-issued identities."""
+"""Loopback-only AEVP demo API. Explicit static paths, short-lived local sessions or verified access tokens."""
 import json
 import os
 import re
@@ -231,10 +231,12 @@ class Handler(BaseHTTPRequestHandler):
             path, mime = assets[self.path]
             return self.reply(200, (ROOT/path).read_bytes(), mime)
         token = self.headers.get("Authorization", "")
-        principal = server.identities.get(token)
+        if len(self.headers.get_all("Authorization", [])) != 1:
+            return self.reply(401, {"error":"session"})
+        principal = server.oidc.authenticate(token) if server.oidc else server.identities.get(token)
         if not principal or time.monotonic() >= server.expires:
             return self.reply(401, {"error": "session"})
-        account, role = principal
+        account, role = principal[:2]
         workspace = server.spaces[account]
         if self.command == "POST":
             action = self.path.removeprefix("/api/v1/")
@@ -253,7 +255,10 @@ class Handler(BaseHTTPRequestHandler):
             workspace.worker.wake.set()
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
-        self.reply(200, workspace.snapshot(role))
+        result = workspace.snapshot(role)
+        if server.oidc:
+            result["identity"] = {"provider":"OIDC", "subjectHash":principal[2]}
+        self.reply(200, result)
 
     def do_GET(self):
         try:
@@ -280,9 +285,14 @@ class Portal(HTTPServer):
         super().server_close()
 
 
-def create(lab, port, mirror=None):
+def create(lab, port, mirror=None, oidc_config=None):
+    verifier = None
+    if oidc_config is not None:
+        from oidc import Verifier
+        verifier = Verifier(oidc_config, DATABASES, PERMISSIONS)
     bind = "0.0.0.0" if os.environ.get("AEVP_CONTAINER") == "1" else "127.0.0.1"
     server = Portal((bind, port), Handler)
+    server.oidc = verifier
     server.timeout = 0.5
     server.host = "127.0.0.1:" + str(server.server_port)
     server.origin = "http://" + server.host
@@ -292,10 +302,13 @@ def create(lab, port, mirror=None):
         space.worker = execution.Worker(space, server.validators)
         space.worker.start()
         space.worker.wake.set()
+    server.expires = time.monotonic() + 3600
+    if verifier:
+        (lab / "sessions.json").unlink(missing_ok=True)
+        return server
     keys = {name: {role: secrets.token_urlsafe(32) for role in PERMISSIONS} for name in DATABASES}
     server.identities = {"Bearer "+value: (name, role)
                          for name, group in keys.items() for role, value in group.items()}
-    server.expires = time.monotonic() + 3600
     write(lab / "sessions.json", keys)
     return server
 
@@ -305,7 +318,7 @@ if __name__ == "__main__":
     lab = Path(sys.argv[1])
     sentinel = lab / "stop"
     sentinel.unlink(missing_ok=True)
-    with runtime(sys.argv[3]) as mirror, create(lab, int(sys.argv[2]), mirror) as server:
+    with runtime(sys.argv[3]) as mirror, create(lab, int(sys.argv[2]), mirror, sys.argv[4] if len(sys.argv) > 4 else None) as server:
         try:
             while not sentinel.exists() and time.monotonic() < server.expires:
                 server.handle_request()

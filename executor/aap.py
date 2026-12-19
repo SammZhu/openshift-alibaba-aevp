@@ -1,6 +1,6 @@
 """One reconcile step for a local AAP controller API simulator. No cloud credentials."""
 from datetime import datetime
-from contextlib import closing
+from contextlib import closing, contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -20,18 +20,31 @@ def require(value):
 
 
 class Controller:
-    def __init__(self, directory, port, template=7):
+    def __init__(self, directory, port, template=7, shared=None):
         require(type(port) is int and 0 < port < 65536 and type(template) is int and template > 0)
         self.template = template
         self.port = port
         self.root = f"http://127.0.0.1:{port}/api/controller/v2/"
         self.client = request.build_opener(request.ProxyHandler({}), NoRedirect())
+        self.shared = shared
+        if shared is not None:
+            return
         Path(directory).mkdir(mode=0o700, exist_ok=True)
         self.path = Path(directory)/"aap.db"
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS dispatch (
                 job TEXT PRIMARY KEY, intent TEXT NOT NULL, remote INTEGER UNIQUE,
                 result TEXT, cancelled INTEGER NOT NULL DEFAULT 0)""")
+
+    @contextmanager
+    def transaction(self, key):
+        if self.shared is not None:
+            with self.shared.transaction(key) as execute:
+                yield execute
+        else:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                yield db.execute
 
     def call(self, route, body=None):
         raw = None if body is None else json.dumps(body).encode()
@@ -86,22 +99,21 @@ class Controller:
         if item.get("status"):
             require(item["status"]["requestUID"] == meta["uid"] and item["status"]["jobID"] == key)
             return item["status"]
-        with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            existing = db.execute("SELECT intent,remote,result,cancelled FROM dispatch WHERE job=?", (key,)).fetchone()
+        with self.transaction(key) as execute:
+            existing = execute("SELECT intent,remote,result,cancelled FROM dispatch WHERE job=?", (key,)).fetchone()
             if existing:
                 require(existing[0] == intent)
                 remote, result, cancelled = existing[1:]
                 if result:
                     return self.receipt(variables, result)
                 if not allowed:
-                    db.execute("UPDATE dispatch SET cancelled=1 WHERE job=? AND cancelled=0", (key,))
+                    execute("UPDATE dispatch SET cancelled=1 WHERE job=? AND cancelled=0", (key,))
             else:
                 if not allowed:
                     return None
                 remote = self.lookup(variables)
                 cancelled = False
-                db.execute("INSERT INTO dispatch(job,intent,remote) VALUES (?,?,?)", (key,intent,remote))
+                execute("INSERT INTO dispatch(job,intent,remote) VALUES (?,?,?)", (key,intent,remote))
         # Claim commits before launch. A timeout or process death permits lookup only.
         if not existing and remote is None:
             if not self.active(item, read_run()) or (now is None and time.time() >= deadline):
@@ -118,24 +130,23 @@ class Controller:
         extra = job["extra_vars"]
         require(job["id"] == remote and job["job_template"] == self.template and
                 (json.loads(extra) if isinstance(extra,str) else extra) == variables)
-        with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT remote,result,cancelled FROM dispatch WHERE job=?", (key,)).fetchone()
+        with self.transaction(key) as execute:
+            row = execute("SELECT remote,result,cancelled FROM dispatch WHERE job=?", (key,)).fetchone()
             require(row[0] in (None,remote))
             if row[1]:
                 return self.receipt(variables, row[1])
-            db.execute("UPDATE dispatch SET remote=? WHERE job=?", (remote,key))
+            execute("UPDATE dispatch SET remote=? WHERE job=?", (remote,key))
             status = job["status"]
             stopped = (row[2] or cancelled or not allowed or not self.active(item, read_run())
                        or (now is None and time.time() >= deadline))
             if status in ("new","pending","waiting","running"):
                 if stopped and row[2] != 2:
                     self.call(f"jobs/{remote}/cancel/", {})
-                    db.execute("UPDATE dispatch SET cancelled=2 WHERE job=?", (key,))
+                    execute("UPDATE dispatch SET cancelled=2 WHERE job=?", (key,))
                 return None
             require(status in ("successful","failed","error","canceled"))
             result = "Succeeded" if status == "successful" and not stopped else "Failed"
-            db.execute("UPDATE dispatch SET result=? WHERE job=?", (result,key))
+            execute("UPDATE dispatch SET result=? WHERE job=?", (result,key))
             return self.receipt(variables, result)
 
     @staticmethod
