@@ -133,6 +133,9 @@ def exercise(page, server, request, keys, wait_for, finished):
     assert len(body["handoff"])==2
     page.locator('[data-deploy=site]').click()
     assert page.locator(".siteTarget").count()==2 and page.locator(".deployHero button").is_disabled()
+    locked=page.locator(".siteView .deployHero button")
+    assert locked.inner_text()=="启动实机安装 · 尚未开放"
+    assert locked.evaluate("b=>getComputedStyle(b).color!==getComputedStyle(b).backgroundColor")
     assert page.locator(".siteTarget .done").count()==0
     page.locator("#logout").click()
     from site_checks import exercise_site

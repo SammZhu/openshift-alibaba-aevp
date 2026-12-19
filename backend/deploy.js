@@ -48,7 +48,7 @@ function deploy(){
     if(ends.length)setTimeout(()=>{
       if(model?.planning===p&&siteMode&&tab==='deploy'&&!busy)request()
     },Math.max(10000,Math.min(...ends)-Date.now()+500))
-    return mode+sitePanel(p)
+    return mode+'<div class="siteView">'+sitePanel(p)+'</div>'
   }
   const pending=p.reviews.filter(r=>r.manifest.result.deployment&&!r.job)
   const plans=p.history.filter(h=>h.deployment)
