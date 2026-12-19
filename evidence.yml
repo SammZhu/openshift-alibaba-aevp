@@ -1,0 +1,125 @@
+---
+- name: Manage local simulation evidence with a separate OpenSSL signing identity
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    evidence_action: verify
+    key_dir: "{{ playbook_dir }}/.ansible/evidence-keys"
+    signing_key: "{{ key_dir }}/signer.key"
+    trusted_public_key: "{{ key_dir }}/signer.pem"
+    archive_root: "{{ playbook_dir }}/artifacts/evidence"
+    validator: "{{ playbook_dir }}/src/evidence.py"
+  tasks:
+    - name: Limit operations to the offline evidence namespace
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - evidence_action in ['init','seal','verify']
+          - archive_root == playbook_dir ~ '/artifacts/evidence'
+          - trusted_public_key is match('^/') and signing_key is match('^/')
+          - evidence_action != 'seal' or evidence_file | default('') is match('^/')
+          - evidence_action != 'verify' or evidence_digest | default('') is match('^[a-f0-9]{64}$')
+    - name: Create one local lab identity without replacing an existing key
+      when: evidence_action == 'init'
+      block:
+        - ansible.builtin.assert:
+            that:
+              - key_dir == playbook_dir ~ '/.ansible/evidence-keys'
+              - signing_key == key_dir ~ '/signer.key' and trusted_public_key == key_dir ~ '/signer.pem'
+        - ansible.builtin.command:
+            argv: [mkdir, -m, '0700', "{{ key_dir }}"]
+        - ansible.builtin.command:
+            argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:3072', -out, "{{ signing_key }}"]
+          no_log: true
+        - ansible.builtin.command:
+            argv: [openssl, pkey, -in, "{{ signing_key }}", -pubout, -out, "{{ trusted_public_key }}"]
+        - ansible.builtin.debug:
+            msg: "Retain {{ trusted_public_key }} independently. Never distribute the private key."
+    - ansible.builtin.meta: end_play
+      when: evidence_action == 'init'
+    - name: Inspect the trust anchor separately from the archive
+      ansible.builtin.stat:
+        path: "{{ trusted_public_key }}"
+      register: anchor
+    - ansible.builtin.assert:
+        that:
+          - anchor.stat.isreg | default(false)
+          - not trusted_public_key.startswith(archive_root ~ '/')
+          - not archive_root is link
+          - not (playbook_dir ~ '/artifacts') is link
+    - name: Prepare private archive root
+      ansible.builtin.file:
+        path: "{{ archive_root }}"
+        state: directory
+        mode: '0700'
+      when: evidence_action == 'seal'
+    - name: Validate the export and sign its exact bytes outside the browser
+      when: evidence_action == 'seal'
+      block:
+        - ansible.builtin.stat:
+            path: "{{ signing_key }}"
+            get_checksum: false
+            get_mime: false
+          register: key_info
+        - ansible.builtin.assert:
+            that:
+              - key_info.stat.isreg | default(false) and key_info.stat.mode in ['0600','0400']
+              - not signing_key.startswith(archive_root ~ '/')
+        - ansible.builtin.tempfile:
+            state: directory
+            path: "{{ archive_root }}"
+            prefix: .pending-
+          register: scratch
+        - name: Reject unknown fields and inconsistent grades before signing
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", "{{ validator }}", "{{ evidence_file }}", "{{ scratch.path }}/report.json"]
+          register: checked
+        - name: Sign the validated snapshot
+          ansible.builtin.command:
+            argv: [openssl, dgst, -sha256, -sign, "{{ signing_key }}", -out, report.sig, report.json]
+            chdir: "{{ scratch.path }}"
+          no_log: true
+        - name: Reject a mismatched signer before storing any result
+          ansible.builtin.command:
+            argv: [openssl, dgst, -sha256, -verify, "{{ trusted_public_key }}", -signature, report.sig, report.json]
+            chdir: "{{ scratch.path }}"
+          changed_when: false
+        - name: Reserve this digest once without replacing a prior archive
+          ansible.builtin.command:
+            argv: [mkdir, -m, '0700', "{{ archive_root }}/{{ checked.stdout }}"]
+          register: reserved
+          failed_when: reserved.rc != 0 and not (archive_root ~ '/' ~ checked.stdout) is directory
+          changed_when: reserved.rc == 0
+        - name: Publish the new pair only in the directory reserved by this run
+          ansible.builtin.command:
+            argv: [mv, "{{ scratch.path }}", "{{ archive_root }}/{{ checked.stdout }}/sealed"]
+          when: reserved.rc == 0
+      always:
+        - name: Clean the private snapshot on error or replay
+          ansible.builtin.file:
+            path: "{{ scratch.path }}"
+            state: absent
+          when: scratch.path is defined and scratch.path is exists
+    - name: Reopen and verify against the externally expected digest and public key
+      vars:
+        expected: "{{ checked.stdout if evidence_action == 'seal' else evidence_digest }}"
+        folder: "{{ archive_root }}/{{ expected }}/sealed"
+      block:
+        - ansible.builtin.assert:
+            that:
+              - not (archive_root ~ '/' ~ expected) is link and not folder is link
+              - (folder ~ '/report.sig') is file and not (folder ~ '/report.sig') is link
+        - name: Revalidate schema and original bytes
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", "{{ validator }}", "{{ folder }}/report.json"]
+          changed_when: false
+          register: stored
+          failed_when: stored.rc != 0 or stored.stdout != expected
+        - name: Verify the detached signature
+          ansible.builtin.command:
+            argv: [openssl, dgst, -sha256, -verify, "{{ trusted_public_key }}", -signature, report.sig, report.json]
+            chdir: "{{ folder }}"
+          changed_when: false
+        - ansible.builtin.debug:
+            msg: "Verified simulation only · NOT_TESTED · evidence_digest={{ expected }}"

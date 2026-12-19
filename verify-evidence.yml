@@ -1,0 +1,75 @@
+---
+- name: Exercise local archiving against an actual browser download
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    input_path: "{{ playbook_dir }}/artifacts/evidence-test/browser.json"
+    cli: ["{{ ansible_playbook_python | dirname }}/ansible-playbook", -i, "localhost,", evidence.yml]
+  tasks:
+    - name: Exercise negative schema cases on the downloaded report
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/evidence.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Allocate an isolated checkout for disposable test signers
+      ansible.builtin.tempfile:
+        state: directory
+      register: lab
+    - name: Check the documented Ansible operations without using existing lab keys
+      block:
+        - ansible.builtin.file:
+            path: "{{ lab.path }}/{{ item }}"
+            state: directory
+            mode: '0700'
+          loop: [src, .ansible]
+        - ansible.builtin.copy:
+            src: "{{ playbook_dir }}/{{ item }}"
+            dest: "{{ lab.path }}/{{ item }}"
+          loop: [evidence.yml, ansible.cfg, src/evidence.py, src/installation.json, src/catalog.json]
+        - ansible.builtin.stat:
+            path: "{{ input_path }}"
+            checksum_algorithm: sha256
+          register: original
+        - ansible.builtin.set_fact:
+            verify_args: "{{ cli + ['-e','evidence_digest=' ~ original.stat.checksum] }}"
+            seal_args: "{{ cli + ['-e','evidence_action=seal','-e','evidence_file=' ~ input_path] }}"
+            sealed: "{{ lab.path }}/artifacts/evidence/{{ original.stat.checksum }}/sealed"
+        - name: Initialize, seal twice and independently verify
+          ansible.builtin.command:
+            argv: "{{ item }}"
+            chdir: "{{ lab.path }}"
+          loop:
+            - "{{ cli + ['-e','evidence_action=init'] }}"
+            - "{{ seal_args }}"
+            - "{{ seal_args }}"
+            - "{{ verify_args }}"
+        - name: Create an unrelated verifier
+          ansible.builtin.command:
+            argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:2048', -out, other.key]
+            chdir: "{{ lab.path }}"
+          no_log: true
+        - ansible.builtin.command:
+            argv: [openssl, pkey, -in, other.key, -pubout, -out, other.pem]
+            chdir: "{{ lab.path }}"
+        - name: Refuse an unrelated public key
+          ansible.builtin.command:
+            argv: "{{ verify_args + ['-e','trusted_public_key=' ~ lab.path ~ '/other.pem'] }}"
+            chdir: "{{ lab.path }}"
+          register: wrong
+          failed_when: wrong.rc == 0 or 'Verify the detached signature' not in wrong.stdout
+        - name: Alter one byte after signing
+          ansible.builtin.copy:
+            content: "{{ lookup('file',input_path) }} "
+            dest: "{{ sealed }}/report.json"
+        - name: Reject tampering on verification and refuse to overwrite on replay
+          ansible.builtin.command:
+            argv: "{{ item }}"
+            chdir: "{{ lab.path }}"
+          loop: ["{{ verify_args }}", "{{ seal_args }}"]
+          register: tampered
+          failed_when: tampered.rc == 0 or 'Revalidate schema and original bytes' not in tampered.stdout
+      always:
+        - ansible.builtin.file:
+            state: absent
+            path: "{{ lab.path }}"

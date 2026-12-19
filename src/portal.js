@@ -15,6 +15,7 @@ const numbered=n=>String(n).padStart(2,'0')
 const time=()=>new Date().toLocaleString('zh-CN',{hour12:false})
 let mode=0,axis=0,scope=0,env=0,team=3,gitops=true,screen='fleet',selected=[],focus=-1,approved=false,scenario=0,showReview=false
 let runs=[],current=null,timer=null,toastTimer,openRun=0,libTab=0,libValues={},flagKey=Object.keys(catalog.flags).indexOf('apsara_from'),tplCloud=0,tplKey=0
+let approvalSnapshot=''
 const fleet=[]
 function create(name,cloud,set,env,team,state,count){
  const c={id:fleet.length,name,cloud,set,env,team,state,count}
@@ -87,7 +88,7 @@ function bind(c){
 function describe(c){
  const i=bind(c)
  const envVars=values(i),tasks=plan(i).flat().map(t=>({...t,target:c.name,hub:hub(c),cloud:i,uid:c.id}))
- return {name:c.name,id:c.id,cloud:i,acm:evidenceFor(c),credentialProfile:options.profile[c.config.profile][1],hub:hub(c),set:groups[c.set],environment:envs[c.env],business:teams[c.team],config:envVars,once:{...c.run},workers:active(i,4)?nowWorkers(i):null,tasks}
+ return {policy:installation.version,credential:credentialFor(c),name:c.name,id:c.id,cloud:i,acm:evidenceFor(c),credentialProfile:options.profile[c.config.profile][1],hub:hub(c),set:groups[c.set],environment:envs[c.env],business:teams[c.team],config:envVars,once:{...c.run},workers:active(i,4)?nowWorkers(i):null,tasks}
 }
 function toast(t){const n=document.getElementById('toast');n.textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.textContent='',3300)}
 function modal(t,content){
@@ -134,6 +135,7 @@ function targetBar(){
 function install(){
  const c=fleet[focus]
  if(!c||!targets().includes(c))return empty('尚未选择可用目标','在拓扑中选择公有云或专有云集群。','fleet','选择集群')
+ if(!targets().every(validDraft))return note('计划字段或枚举值无效，已阻止演练。请刷新并重新选择。',true)
  if(showReview)return review()
  const i=bind(c),tasks=plan(i)
  if(section&&!active(i,section))section=0
@@ -145,27 +147,25 @@ function install(){
  '。Standalone 的 PostgreSQL 16 随 Podman 宿主机自动选择镜像。离线预览未探测服务端。</div><div class="wizard topgap"><div class="panel stepper">'+sections.map((name,j)=>action('step:'+j,'<span class="disc">'+(j+1)+'</span><span>'+name+'<small>'+(tasks[j].length?tasks[j].length+' 项任务':j?'不在本次范围':'范围选择')+'</small></span>',section===j?'on':'',j>0&&!active(i,j))).join('')+'</div><div class="panel">'+guide(i)+'<div class="space endbar">'+action('step:'+previous,'上一步','',!section)+(next<0?action('review','核对全部计划','primary'):action('step:'+next,'下一步 →','primary'))+'</div></div></div>'
 }
 function conflicts(batch){
- const seen=new Set(),issues=[]
+ const issues=batch.flatMap(t=>policyIssues(t).map(reason=>t.name+' · '+reason))
+ if(issues.length)return issues
+ const assessments=assess(batch)
+ assessments.forEach((a,n)=>a.errors.forEach(e=>issues.push(batch[n].name+' · '+e)))
  for(const t of batch){
  if(t.tasks.some(task=>task.status==='模拟交付') && t.acm.reasons.length)
    issues.push(t.name+' 暂停 GitOps 交付 · '+t.acm.reasons.join('、')+'。请核对 ACM 快照或选择「仅核对纳管」。')
- const key=t.hub+'/'+t.config.vpc_cidr
- if(seen.has(key))issues.push('同一管理域内规划的示例网段相同，请调整 '+t.name+' 的 VPC。')
- seen.add(key)
- if(t.workers&&t.once.scale){
- const n=t.workers/t.config.worker_zone_count
- if(n<t.once.min||n>[3,5,8][t.once.max])issues.push(t.name+' 每区副本超出伸缩上下限。')
- }
+
  }
  return issues
 }
 function review(){
- const batch=targets().map(describe),issues=conflicts(batch)
+ const batch=targets().map(describe),issues=conflicts(batch),resources=assess(batch)
  return title('核对安装计划','确认后锁定演练快照。仅本次覆盖值会在下一轮重置，现场参数保留占位。',action('revise','继续编辑'))+
- (issues.length?note(issues.join(' '),true):'')+batch.map(t=>{
+ '<div class="panel space"><div><b>'+installation.version+' · 六阶段白名单</b><p class="small">全量规划估算，含伸缩峰值。未查询云端，不代表可用库存。</p></div>'+select('quota','双云配额场景',quotaLabels,quotaMode)+'</div>'+
+ (issues.length?note(esc(issues.join(' · ')),true):'')+batch.map((t,n)=>{
  const needs=[...new Set(t.tasks.flatMap(x=>x.needs))]
  const changes=t.tasks.filter(x=>Object.keys(x.params).length)
- return '<div class="panel topgap"><div class="space"><h2>'+t.name+' · '+clouds[t.cloud]+'</h2>'+chip(t.hub+' / '+t.tasks.length+' 项任务','info')+'</div><p class="small">'+runOptions.start[t.once.start]+' → '+runOptions.end[t.once.end]+' · '+t.config.vpc_cidr+' · '+t.config.installation_method+' · 身份 '+t.credentialProfile+'</p>'+
+ return '<div class="panel topgap"><div class="space"><h2>'+t.name+' · '+clouds[t.cloud]+'</h2>'+chip(t.hub+' / '+t.tasks.length+' 项任务','info')+'</div><p class="small">'+runOptions.start[t.once.start]+' → '+runOptions.end[t.once.end]+' · '+t.config.vpc_cidr+' · '+t.config.installation_method+' · '+esc(t.credential||'凭据未选择')+'</p>'+assessmentPanel(resources[n])+
  '<div class="row spacer">'+chip(t.workers?'默认 '+t.config.worker_zone_count*t.config.replicas_per_zone+' → 目标 '+t.workers+' Worker':'不变更节点池')+chip('附加验证 · '+(t.tasks.some(z=>z.status==='可能计费'||z.status==='单独授权')?'涉及费用':'未选择计费测试'),'hold')+'</div>'+
  (needs.length?'<div class="warn spacer">需现场核验 · '+needs.join('、')+'</div>':'')+
  '<details><summary>ACM 决策 · '+(t.acm.reasons.join('、')||'符合交付演练条件')+'</summary>'+codeBlock(t.acm)+'</details><details><summary>本次传参 · '+changes.length+' 项任务</summary>'+changes.map(x=>'<div class="item">'+x.title+'<div class="mono">'+esc(JSON.stringify(x.params))+'</div></div>').join('')+'</details><details><summary>环境默认值</summary>'+codeBlock(t.config)+'</details></div>'
@@ -180,7 +180,7 @@ const statusKind={cancelled:'hold',pending:'',running:'info',paused:'hold',faile
 const badge=k=>chip(runState[k],statusKind[k])
 function makeRun(batch,scene,n){
  const tasks=batch.flatMap(c=>c.tasks.map(t=>({...t,state:'pending',attempts:0,events:[]})))
- return {id:'LAB-'+String(n).padStart(3,'0'),date:time(),mode,scenario:scene,batch,tasks,cursor:0,state:'pending',faultAt:Math.min(tasks.length-1,Math.max(0,tasks.findIndex(t=>t.idx>=2))),faulted:false,confirmedHubs:[],finished:null}
+ return {createdAt:new Date().toISOString(),assessment:assess(batch),quota:quotaMode,id:'LAB-'+String(n).padStart(3,'0'),date:time(),mode,scenario:scene,batch,tasks,cursor:0,state:'pending',faultAt:Math.min(tasks.length-1,Math.max(0,tasks.findIndex(t=>t.idx>=2))),faulted:false,confirmedHubs:[],finished:null}
 }
 function logTask(t,text){t.events.push({time:time(),text})}
 function begin(r){
@@ -212,9 +212,13 @@ function acknowledge(r){
  }else if(['blocked','failed'].includes(r.state)){logTask(t,'模拟复核后从本项重试');begin(r)}
  else if(r.state==='paused'){t.state=r.state='running';logTask(t,'继续演练')}
 }
+function confirmation(){
+ return JSON.stringify([quotaMode,scenario,mode,gitops,targets().map(describe)])
+}
 function start(){
+ if(!targets().every(validDraft))return
  const batch=targets().map(describe)
- if(!approved||!batch.length||conflicts(batch).length||runs.some(x=>!x.finished))return
+ if(!approved||approvalSnapshot!==confirmation()||!batch.length||conflicts(batch).length||runs.some(x=>!x.finished))return
  current=makeRun(batch,scenario,runs.length+1)
  runs.unshift(current)
  for(const t of batch)fleet[t.id].run=newRun()
@@ -289,17 +293,39 @@ function acceptance(r,c){
  ['GitOps 交付与回退',ts.find(t=>t.status==='模拟交付'),'版本摘要、应用健康与回退证据'],
  ['清理后人工验收',null,'需实机报告、资源清单及人工清理确认']
  ]
- return rows.map(([name,t,need])=>({name,need,state:t?.state||'skipped',evidence:t?.events.at(-1)?.text||'无执行记录',real:'NOT_TESTED'}))
+ return rows.map(([name,t,need],i)=>{
+  if(installation.checks[i]!==name)throw Error('验收目录不匹配')
+  const state=t?.state||'skipped'
+  return {name,need,state,task:ts.indexOf(t),grade:gradeOf(state),real:'NOT_TESTED'}
+ })
 }
+const gradeOf=state=>['skipped','pending'].includes(state)?'E0':state==='passed'?'E2':'E1'
 function reports(){
  if(!current)return empty('暂无验收记录','完成演练或查看执行中的阶段结果。','runs','进入执行中心')
  const r=current
- return title('工程验收报告','仅限演练 · 当前版本未连接真实环境',chooseRun()+action('export','导出 JSON')+action('print','打印 / PDF'))+
+ return title('工程验收报告','仅限演练 · 当前版本未连接真实环境',chooseRun()+action('export','导出脱敏 JSON')+action('print','打印 / PDF'))+
  '<div class="panel"><div class="space"><h2>'+r.id+' / '+(r.mode?'独立双 Hub':'共享 Hub')+'</h2>'+badge(r.state)+'</div><div class="small">'+r.date+' · 来源 '+catalog.version.slice(0,8)+'</div><div class="numbers topgap">'+[['目标集群',r.batch.length],['模拟完成',r.cursor+' / '+r.tasks.length],['重试次数',r.tasks.reduce((n,t)=>n+Math.max(0,t.attempts-1),0)],['实机结论','未实测']].map(([label,n])=>'<div class="metric"><small>'+label+'</small><b>'+n+'</b></div>').join('')+'</div><div class="topgap">'+note('模拟完成仅表示流程走通。未连接云端、ACM 或执行器，不能登记实机通过。',true)+'</div></div>'+
- r.batch.map(c=>'<div class="panel topgap"><div class="space"><h2>'+c.name+' · '+clouds[c.cloud]+'</h2>'+chip(c.hub+' / '+c.set)+'</div><details><summary>ACM 计划快照</summary>'+codeBlock(c.acm)+'</details><details><summary>六阶段执行状态</summary>'+phaseTable(r,c,false)+'</details><div class="listrow"><b>验收项</b><b>需补充的现场证据</b><b>模拟状态</b></div>'+acceptance(r,c).map(x=>'<div class="listrow"><span>'+x.name+'</span><span class="small">'+x.need+'</span>'+badge(x.state)+'</div>').join('')+'</div>').join('')
+ '<div class="panel topgap" data-evidence><div class="space"><h2>证据分级</h2>'+chip('未签名 · 本地导出','hold')+'</div><p>E0 无结果　 E1 过程记录　 E2 模拟完成</p><div class="small">脱敏 JSON 使用目标序号，移除凭据引用、地址、参数、事件和集群名称。请用 evidence.yml 签名、归档和复核。打印保留页面细节，仅供内部查看。</div></div>'+
+ r.batch.map((c,n)=>'<div class="panel topgap"><div class="space"><h2>目标 '+(n+1)+' · '+c.name+' · '+clouds[c.cloud]+'</h2>'+chip(c.hub+' / '+c.set)+'</div><details><summary>资源预评估 · '+quotaLabels[r.quota]+'</summary>'+assessmentPanel(r.assessment[n],r.quota)+'</details><details><summary>ACM 计划快照</summary>'+codeBlock(c.acm)+'</details><details><summary>六阶段执行状态</summary>'+phaseTable(r,c,false)+'</details><div class="listrow"><b>验收项</b><b>需补充的现场证据</b><b>模拟状态</b></div>'+acceptance(r,c).map(x=>'<div class="listrow"><span>'+x.name+'</span><span class="small">'+x.need+'</span>'+'<span>'+x.grade+' · '+badge(x.state)+'</span></div>').join('')+'</div>').join('')
 }
 function reportJSON(r){
- return {mode:'simulation',replayAsOf:demoScope.asOf,hubMode:r.mode?'isolated':'shared',liveEvidence:false,verdict:'NOT_TESTED',source:catalog.version,runId:r.id,time:r.date,finished:r.finished,state:r.state,targets:r.batch.map(c=>({...c,phases:sections.map((name,j)=>({name,state:phaseState(r.tasks.filter(t=>t.uid===c.id&&t.idx===j))})),tasks:r.tasks.filter(t=>t.uid===c.id),checks:acceptance(r,c)}))}
+ return {format:'aevp-evidence/v1',policy:installation.version,createdAt:r.createdAt,mode:'simulation',hubMode:r.mode?'isolated':'shared',
+  liveEvidence:false,verdict:'NOT_TESTED',source:catalog.version,runId:r.id,state:r.state,quota:r.quota,
+  targets:r.batch.map((c,n)=>{
+   const tasks=r.tasks.filter(t=>t.uid===c.id)
+   return {target:n+1,cloud:installation.clouds[c.cloud].id,workers:c.workers,acm:{hub:c.hub},
+    demand:r.assessment[n].demand.slice(),peak:r.assessment[n].peak,
+    phases:sections.map((_,j)=>({stage:j,state:phaseState(tasks.filter(t=>t.idx===j))})),
+    tasks:tasks.map(t=>({stage:t.idx,kind:taskKind(t),state:t.state,attempts:t.attempts})),
+    checks:acceptance(r,c).map(({name,state,task,grade,real})=>({name,state,task,grade,real}))}
+  })}
+}
+function taskKind(t){
+ if(!admitted(t,t.i))throw Error('拒绝导出未声明的任务')
+ if(!t.file)return {'模拟交付':'gitops','模拟观测':'acm','人工审批':'approval'}[t.status]
+ if(t.file==='site-apsara')return 'apsara/'+t.params.apsara_from+'/'+t.params.apsara_to
+ if(t.file==='platform-regression')return t.file+'/'+t.params.regression_mode
+ return t.file
 }
 function paramList(){
  const all=Object.keys(catalog.flags)
@@ -384,15 +410,18 @@ function change(e){
  syncSelection()
  }
  else if(k.startsWith('opt-')){
- const key=k.slice(4),value=options[key][v][0]
+ const key=k.slice(4)
+ if(!Object.hasOwn(options,key)||!Number.isInteger(v)||!options[key][v])return
+ const value=options[key][v][0]
  if(key==='vpc_cidr')c.net=value
  else if(key==='worker_zone_count')c.zone=value
  else if(key==='replicas_per_zone')c.rep=value
  else c.config[key]=value
  approved=false
  }
- else if(k.startsWith('run-')){c.run[k.slice(4)]=v;if(c.run.end<first(c.run))c.run.end=first(c.run);approved=false}
- else if(k==='approve')approved=t.checked
+ else if(k.startsWith('run-')&&Object.hasOwn(runOptions,k.slice(4))&&Number.isInteger(v)&&runOptions[k.slice(4)][v]){c.run[k.slice(4)]=v;if(c.run.end<first(c.run))c.run.end=first(c.run);approved=false}
+ else if(k==='quota'&&Number.isInteger(v)&&v>=0&&v<quotaLabels.length){quotaMode=v;approved=false}
+ else if(k==='approve'){approved=t.checked;approvalSnapshot=approved?confirmation():''}
  else if(k==='scenario'){scenario=v;approved=false}
  else if(k==='gitops'){gitops=!!v;approved=false}
  else if(k==='runId'){current=runs.find(r=>r.id===t.value);openRun=Math.min(current.cursor,current.tasks.length-1)}

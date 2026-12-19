@@ -14,11 +14,12 @@ def inline(name, path):
 
 scripts = [
     inline("catalog", src / "catalog.json"),
+    inline("installation", src / "installation.json"),
     inline("architecture", src / "architecture.json"),
     inline("storefront", root / "gitops/storefront.json"),
     inline("acmFixture", root / "fixtures/acm.json"),
     *((src / (name + ".js")).read_text(encoding="utf8")
-      for name in ("acm", "gitops", "schema", "installer", "delivery", "portal")),
+      for name in ("acm", "gitops", "schema", "installer", "assessment", "delivery", "portal")),
 ]
 js = "\n".join(scripts)
 if "</script" in js.lower():

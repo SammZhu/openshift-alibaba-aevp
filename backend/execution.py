@@ -89,7 +89,29 @@ def terminate(child):
 PLAYS = {"Review": native.ROOT/"backend/review.yml", "Release": native.PLAY}
 
 
+def allowed_fields(kind, fields):
+    if type(fields) is not dict:
+        return False
+    if kind == "Release" and set(fields) == {"target", "revision", "replicas"}:
+        return (fields["target"] in ("public-lab", "apsara-lab")
+                and type(fields["revision"]) is str and bool(re.fullmatch("[0-9a-f]{40}", fields["revision"]))
+                and type(fields["replicas"]) is int and 1 <= fields["replicas"] <= 10)
+    if kind != "Review" or set(fields) != {"cluster_alias", "cluster_uid", "source", "version", "operation"}:
+        return False
+    if not all(type(v) is str for v in fields.values()) or fields["operation"] != "ReadOnly":
+        return False
+    alias, uid = fields["cluster_alias"], fields["cluster_uid"]
+    if not re.fullmatch("[a-z][a-z0-9-]{0,39}", alias) or not re.fullmatch("[a-z0-9-]{8,64}", uid):
+        return False
+    if fields["source"] == "Fixture":
+        return fields["version"] == "offline" and native.Direct.inventory().get(alias, {}).get("uid") == uid
+    return fields["source"] == "Kubernetes" and bool(re.fullmatch(
+        r"v[0-9]+\.[0-9]+\.[0-9]+[.a-zA-Z0-9+-]{0,64}", fields["version"]))
+
+
 def run_play(kind, fields, stopped, timeout=60):
+    if not allowed_fields(kind, fields):
+        raise Conflict()
     play = PLAYS[kind]
     # No caller-provided command, inventory, environment, callbacks or remote credentials.
     with tempfile.TemporaryDirectory() as home:

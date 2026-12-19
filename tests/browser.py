@@ -30,9 +30,27 @@ with sync_playwright() as play:
     click("matchInstall")
     note = page.locator("[data-architecture]").inner_text()
     assert "AMD64（推荐） / ARM64" in note and "未探测服务端" in note
+    click("review")
+    assert "请选择样例凭据" in page.locator("article").inner_text()
+    assert page.locator('[data-action="launch"]').is_disabled()
+    click("revise")
+    field("opt-profile").select_option("2")
+    click("target:2")
+    field("opt-profile").select_option("1")
+    click("review")
+    assert "只读身份不能" in page.locator("article").inner_text()
+    click("revise")
+    field("opt-profile").select_option("2")
+    click("target:0")
     click("step:4")
     field("run-override").select_option("3")
     click("review")
+    assert page.locator("[data-assessment]").count() == 2
+    field("quota").select_option("2")
+    field("approve").check()
+    assert page.locator('[data-action="launch"]').is_disabled()
+    field("quota").select_option("0")
+    assert not field("approve").is_checked()
     field("scenario").select_option("1")
     field("approve").check()
     click("launch")
@@ -46,6 +64,11 @@ with sync_playwright() as play:
     with page.expect_download() as download:
         click("export")
     report = json.loads(download.value.path().read_text())
+    output = Path("artifacts/evidence-test")
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "browser.json").write_bytes(download.value.path().read_bytes())
+    assert "未签名" in page.locator("[data-evidence]").inner_text()
+    assert all(x not in json.dumps(report) for x in ["public-lab", "apsara-lab", "fixture://", "events", "params", "10.0."])
     assert report["state"] == "passed" and report["mode"] == "simulation"
     assert not report["liveEvidence"] and report["verdict"] == "NOT_TESTED"
     public, private = report["targets"]

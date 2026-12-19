@@ -7,3 +7,11 @@
 @media print{body{background:white}aside,header,.actions,button,#toast,dialog,select{display:none!important}.shell{display:block}.panel{box-shadow:none}.listrow,.task{break-inside:avoid}article{padding:0}}
 .taskrow{display:flex;width:100%;text-align:left;justify-content:space-between;border:1px solid transparent;font-size:13px;padding:9px 8px;margin-top:4px;font-weight:400}.taskrow.on{border-color:#c1d8fe;background:var(--soft)}.taskrow .chip{flex-shrink:0}.evidence{align-self:start;position:sticky;top:15px}details li{margin:7px 0}.cluster .link{word-break:break-word}.stepper button{white-space:normal}.navend{line-height:1.9}.formgrid label>.mono,.fields label>.mono{color:var(--muted)}.linebar .fields{margin-bottom:10px}.domain .bucket{min-width:0}.panel .row{max-width:100%}
 @media(max-width:1120px){.evidence{position:static}.split .evidence{grid-row:1}}
+
+[data-assessment]{padding-block:14px;border-block:1px solid var(--line)}
+.quota{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:12px;margin:12px 0}
+.quota>div{display:grid;gap:5px;font-variant-numeric:tabular-nums}
+.quota small{color:var(--muted)}
+.quota meter{width:100%;height:10px}
+.quota meter::-webkit-meter-optimum-value{background:var(--blue)}
+.quota meter.over::-webkit-meter-optimum-value{background:var(--red)}
