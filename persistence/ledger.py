@@ -146,7 +146,7 @@ def fingerprint(db):
     # Keep pre-002 archive fingerprints verifiable before applying migrations.
     tables = TABLES
     for name in ("bootstrap", "registrations", "executions", "inventories", "credential_versions", "assessments",
-                 "spending_limits", "frozen_plans"):
+                 "spending_limits", "frozen_plans", "installation_attempts", "linked_evidence"):
         if db.execute("SELECT to_regclass(%s)", ("public."+name,)).fetchone()[0]:
             tables += (name,)
     for table in tables:

@@ -281,6 +281,8 @@ def tests():
             assert resp.value.ok
             page.wait_for_function("!busy")
         assert wait_for("south", finished)["queue"][0]["phase"] == "Succeeded"
+        from link_checks import exercise as check_links
+        check_links(page, request, server, keys, ROOT, lab)
         page.locator("nav [data-tab=quick]").click()
         arch = request(account="south")["platform"]["architecture"]
         assert arch["recommended"] == "amd64" and arch["supported"] == ["amd64", "arm64"]

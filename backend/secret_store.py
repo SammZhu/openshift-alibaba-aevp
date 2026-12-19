@@ -20,7 +20,7 @@ class MountedMetadata:
         self.root, self.account, self.now = root, account, now
 
     def describe(self, slot):
-        if self.account not in ("north", "south") or not re.fullmatch("(public-lab|apsara-lab)/(inspect|lab)", slot):
+        if self.account not in ("north", "south") or not re.fullmatch("(public-lab|apsara-lab|public-east|apsara-east)/(inspect|lab)", slot):
             raise ValueError("unsupported scope")
         target, purpose = slot.split("/")
         path = self.root / self.account / target / (purpose + ".json")

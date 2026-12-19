@@ -6,6 +6,8 @@ from psycopg.types.json import Jsonb
 
 from bootstrap import digest
 import cloud_read
+import capacity
+import receipts
 import native
 import planning as p
 from repository import Conflict
@@ -41,7 +43,7 @@ def manifest(db, space, key, now):
     result = p.calculate(row[1], inventory[2], store)
     check(digest([space.account, dict(inventory=row[0], plan=row[1]), result]) == key and result == row[2])
     check(not result["blocked"] and 0 < result["monthlyFen"] <= cap["monthlyFen"])
-    targets = native.Direct.inventory()
+    targets = native.installation_targets()
     return dict(account=space.account, assessment=key, inventory=row[0], budget=cap,
                 revision=space.repository.head(), policy=p.POLICY["version"], source=p.SOURCE,
                 play=hashlib.sha256(PLAY.read_bytes()).hexdigest(), request=row[1], result=result,
@@ -65,10 +67,12 @@ def recheck(db, space, frozen, decision):
 
 
 def handle(db, space, action, data, actor):
+    capacity.lock(db)
     if action == "set-budget":
         p.fields(data, "version monthlyFen")
         p.integer(data["version"], 0, 2147483646)
         p.integer(data["monthlyFen"], 1, 10**12)
+        check(not capacity.active(db))
         db.execute("LOCK TABLE spending_limits IN SHARE ROW EXCLUSIVE MODE")
         check(data["version"] == budget(db)["version"])
         db.execute("INSERT INTO spending_limits(version,monthly_fen,reviewer) VALUES (%s,%s,%s)",
@@ -84,10 +88,13 @@ def handle(db, space, action, data, actor):
         return
     if action == "run-install":
         from execution import enqueue
-        recheck(db, space, key, "Approved")
+        doc, _ = recheck(db, space, key, "Approved")
         reviewer = db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (key,)).fetchone()[0]
         check(reviewer != actor)
-        return enqueue(db, "Installation", "plan-"+key[:12], "install-"+key, dict(frozen=key))
+        ident = enqueue(db, "Installation", "plan-"+key[:12], "install-"+key, dict(frozen=key))
+        if ident:
+            reserve(db, ident, key, doc, actor)
+        return
     check(action in ("approve-install", "reject-install"))
     _, author, status, _ = read(db, key)
     check(actor != author and status is None)
@@ -110,17 +117,37 @@ def prepare(db, space, payload, gateway=None):
                 sequences=[[t["stage"] for t in r["tasks"]] for r in rows])
 
 
+def reserve(db, ident, frozen, doc, actor):
+    hold = capacity.admit(db, doc, p.latest(db)[2])
+    db.execute("""INSERT INTO installation_attempts(execution,attempt,frozen,reservation,actor)
+                  SELECT %s, COALESCE(max(attempt),0)+1,%s,%s,%s FROM installation_attempts
+                  WHERE execution=%s""", (ident, frozen, Jsonb(hold), actor, ident))
+
+
+def check_hold(db, space, ident, frozen):
+    doc, _ = recheck(db, space, frozen, "Approved")
+    row = db.execute("""SELECT reservation FROM installation_attempts
+                        WHERE execution=%s AND frozen=%s AND released IS NULL""", (ident, frozen)).fetchone()
+    check(row and row[0] == capacity.reservation(doc["request"], doc["result"]))
+    summary, errors = capacity.totals(capacity.active(db))
+    check(not errors and not capacity.issues(summary, p.latest(db)[2], doc["budget"]["monthlyFen"]))
+
+
 def before_retry(db, space, ident, actor):
+    capacity.lock(db)
     row = db.execute("SELECT kind,payload FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()
     if row and row[0] == "Installation":
         frozen = row[1]["frozen"]
-        recheck(db, space, frozen, "Approved")
+        doc, _ = recheck(db, space, frozen, "Approved")
         check(db.execute("SELECT reviewer FROM frozen_plans WHERE digest=%s", (frozen,)).fetchone()[0] != actor)
+        reserve(db, ident, frozen, doc, actor)
 
 
 def decorate(db, space, view):
     cap = view["budget"] = budget(db)
     view["reviews"] = []
+    view["receipts"] = receipts.history(db)
+    view["reserved"] = capacity.totals(capacity.active(db))[0]
     now, head = db.execute("SELECT clock_timestamp()").fetchone()[0], space.repository.head()
     for key, doc, author, state, reviewer, submitted, decided, job in db.execute("""
             SELECT f.digest,manifest,author,decision,reviewer,submitted_at,decided_at,e.phase

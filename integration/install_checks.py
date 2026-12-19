@@ -113,4 +113,6 @@ def exercise(request, server, plan, imported, wait_for, finished):
     assert request("run-install", "engineer", key)["queue"] == done["queue"]
     limit(cost+1)
     request("run-install", "engineer", key, 409)
+    from reservation_checks import races
+    races(request, space, limit, wait_for, finished)
     print("PASS: trusted inventory, exact budget, frozen versions, split review, one-use secret and local execution")

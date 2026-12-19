@@ -23,9 +23,7 @@ async function logout(){
   if(sso){
     try {
       const response=await fetch('/api/logout',{method:'POST'})
-      if(response.status===409&&action?.endsWith('-install'))return notify('计划、身份或预算已变化，请重新采集、复算并送审。')
-    if(response.status===409&&action==='assess-plan')return notify('请刷新库存，并核对该项目每个目标与用途的有效授权。')
-    if(!response.ok)return notify('退出失败，请重试。')
+      if(!response.ok)return notify('退出失败，请重试。')
     }catch{return notify('退出失败，请检查连接并重试。')}
   }
   clearLogin()
@@ -112,11 +110,52 @@ function backups(){
     b.state==='Requested'?button('verify-restore','批准并验证',b.id,true)+button('reject-restore','驳回',b.id):'')+'</div></div>').join('')||
     '<div class="feedback">本项目还没有备份。</div>')+'</section>'
 }
+function consumption(){
+  const {reserved:r,inventory:i,budget:b}=model.planning
+  const money=fen=>'¥'+(fen/100).toFixed(2)
+  return '<section class="panel"><div class="space"><h2>项目并发预留</h2>'+badge(r.active+' 份活动计划',true)+'</div>'+
+    '<div class="numbers">'+[['已预留',money(r.monthlyFen)],['可用预算',money(b.monthlyFen-r.monthlyFen)],['占用目标',r.targets.length]].map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'+
+    (r.targets.length?'<p>'+r.targets.map(esc).join(' / ')+'</p>':'')+
+    (i?i.pools.map(pool=>{
+      const used=r.pools[pool]||{demand:[0,0,0,0,0,0],workers:[0,0,0]}
+      return '<details><summary>'+esc(pool)+' · 预留 / 可用总量</summary><p>'+i.available[pool].map((limit,n)=>['ECS','vCPU','内存 GiB','磁盘 GiB','负载均衡','快照'][n]+' '+used.demand[n]+' / '+limit).join('　')+'</p>'+
+        '<p>'+i.zones[pool].map((limit,n)=>'区 '+(n+1)+' Worker '+used.workers[n]+' / '+limit).join('　')+'</p></details>'
+    }).join(''):'')+'</section>'
+}
+function receiptsPanel(){
+  return '<section class="panel"><h2>预检回执与关联证据</h2><p>将成功回执导入原向导的核对页，再由复核员上传已完成的 v3 报告。签名仅证明离线关联。</p>'+
+    (model.planning.receipts.map(({receipt:r,digest,bundle})=>{
+      const download=(kind,label)=>'<button data-download="'+kind+'" data-id="'+digest+'">'+label+'</button>'
+      return '<div class="history"><div class="space"><b>'+r.execution+' · 第 '+r.attempt+' 次</b>'+badge(r.outcome,r.outcome==='Succeeded')+'</div>'+
+        '<small>冻结摘要 '+r.frozen+' · '+r.finished+'</small><div class="row">'+
+        (r.outcome==='Succeeded'?download('receipt','下载成功回执')+(bundle?download('bundle','下载签名证据包'):
+          model.permissions.includes('link-evidence')?'<input type="file" accept=".json" aria-label="选择关联报告" id="upload-'+digest+'">'+button('link-evidence','复核并签名',digest):''):'已释放预留')+'</div></div>'
+    }).join('')||'<small>暂无预检回执</small>')+'</section>'
+}
+async function receiptAction(b){
+  const entry=model.planning.receipts.find(x=>x.digest===(b.dataset.id||b.dataset.value))
+  if(!entry)return
+  if(b.dataset.download){
+    const body=b.dataset.download==='bundle'?entry.bundle:{receipt:entry.receipt,digest:entry.digest,proof:entry.proof}
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(body,null,2)],{type:'application/json'}))
+    a.download=b.dataset.download+'-'+entry.receipt.execution+'.json'
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+    return
+  }
+  const file=$('upload-'+entry.digest).files[0],previous=model
+  if(!file||file.size>250000)return notify('请选择 250 KB 以内的 v3 报告。')
+  try{
+    const raw=await file.text()
+    JSON.parse(raw)
+    if(model===previous)return request('link-evidence','{"frozen":"'+entry.frozen+'","report":'+raw+'}')
+  }catch{return notify('报告读取失败。')}
+}
 function reviewInstallations(){
   const {reviews,budget}=model.planning
-  return '<section class="panel"><div class="space"><h2>单计划月度预算</h2>'+badge(budget.version?'¥'+(budget.monthlyFen/100).toFixed(2)+' · v'+budget.version:'待设置',!!budget.version)+'</div>'+
+  return '<section class="panel"><div class="space"><h2>项目并发预算（720 小时）</h2>'+badge(budget.version?'¥'+(budget.monthlyFen/100).toFixed(2)+' · v'+budget.version:'待设置',!!budget.version)+'</div>'+
     (model.permissions.includes('set-budget')?'<div class="row"><label>新上限（元）<input id="cap" type="number" min="0.01" step="0.01"></label>'+button('set-budget','保存预算')+'</div>':'')+
-    '<p>仅受控采集的离线库存可送审。更改预算会使旧审批失效。按单计划比较，不累计项目支出。</p></section>'+
+    '<p>仅受控采集的离线库存可送审。入队时合并核算所有活动计划，结束即释放。存在预留时不可调整预算或替换库存。</p></section>'+
     '<section class="panel"><h2>冻结与审批 · 最近 20 条</h2><p>审批窗口一小时。执行前动态核验模拟身份，只运行本地 Ansible 预检。</p>'+
     (reviews.map(r=>{
       const m=r.manifest
@@ -142,7 +181,7 @@ function planning(){
     references.map(r=>'<div class="history"><div class="space"><b>'+esc(r.slot)+' · v'+r.version+'</b>'+badge(r.state,r.state==='Active')+'</div>'+
       '<div class="row"><small>'+(r.state==='Active'?'截止 '+r.expires:'')+'</small>'+(model.planning.external?'':button('issue-reference',r.version?'轮换授权':'签发授权',r.slot))+
       (!model.planning.external&&r.state==='Active'?button('revoke-reference','撤销',r.slot):'')+'</div></div>').join('')+'</section>'+
-    reviewInstallations()+'<section class="panel"><h2>复算与历史 · 最近 20 条</h2><p>从单文件向导导出复算输入。仅提交样例 JSON，禁止上传密钥。费用按峰值 × 720 小时估算，仅供演练。</p>'+
+    consumption()+reviewInstallations()+receiptsPanel()+'<section class="panel"><h2>复算与历史 · 最近 20 条</h2><p>从单文件向导导出复算输入。仅提交样例 JSON，禁止上传密钥。费用按峰值 × 720 小时估算，仅供演练。</p>'+
     (!i?.fresh?'<p>需要有效库存。</p>':upload('plan','复算并保存','assess-plan'))+
     history.map(h=>'<div class="history"><div class="space"><b>'+h.digest.slice(0,12)+' · ¥'+(h.monthlyFen/100).toFixed(2)+'</b>'+
       badge(!h.current?'需重新复算':h.blocked?'容量或网络阻塞':'离线可容纳',h.current&&!h.blocked)+'</div>'+
@@ -182,6 +221,10 @@ async function request(action='workspace',data,nextTab,probe=false){
     const response=await fetch('/api/v1/'+action,{method:data?'POST':'GET',cache:'no-store',
       headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:typeof data==='string'?data:JSON.stringify(data)})
     if(response.status===401){clearLogin();if(probe){$('notice').textContent='';return}return notify('令牌无效或已过期，请重新登录。')}
+    if(response.status===409&&action==='link-evidence')return notify('报告与回执不匹配、身份冲突或已经签名。')
+    if(response.status===409&&['run-install','retry'].includes(action))return notify('请核对审批和项目预留，目标、网段、容量或预算可能已被占用。')
+    if(response.status===409&&action?.endsWith('-install'))return notify('计划、身份或预算已变化，请重新采集、复算并送审。')
+    if(response.status===409&&action==='assess-plan')return notify('请刷新库存，并核对该项目每个目标与用途的有效授权。')
     if(!response.ok)return notify(response.status===409?'状态已改变、配置相同或校验未通过，请刷新核对。':'请求被拒绝或服务不可用。')
     model=await response.json()
     if(nextTab)tab=nextTab
@@ -203,6 +246,7 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(b.dataset.download||action==='link-evidence')return receiptAction(b)
   if(['import-inventory','assess-plan'].includes(action))return uploadPlan(action)
   if(['issue-reference','revoke-reference'].includes(action)){
     const ref=model.planning.references.find(r=>r.slot===value)

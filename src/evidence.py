@@ -99,8 +99,13 @@ def validate(raw):
         keys(doc, common)
         require(doc["source"] == "a88301c806e1f3fc21fd3d132b3f039624a9ec9a" and doc["policy"] == "aevp-install/v1")
     else:
-        keys(doc, common + " policyDigest")
-        require(doc["format"] == "aevp-evidence/v2" and doc["source"] == SOURCE)
+        if doc["format"] == "aevp-evidence/v3":
+            keys(doc, common + " policyDigest receiptDigest inputDigest")
+            require(all(re.fullmatch("[0-9a-f]{64}", doc[k]) for k in ("receiptDigest","inputDigest")))
+        else:
+            keys(doc, common + " policyDigest")
+            require(doc["format"] == "aevp-evidence/v2")
+        require(doc["source"] == SOURCE)
         require(doc["policyDigest"] == hashlib.sha256((SRC / "installation.json").read_bytes()).hexdigest())
     require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z", doc["createdAt"]))
     datetime.fromisoformat(doc["createdAt"])
