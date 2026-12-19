@@ -1,0 +1,10 @@
+{
+  "41": {
+    "domain": "public", "inventory": "public-lab", "credential": "public-simulation",
+    "instanceGroup": "public-isolated", "template": 41
+  },
+  "42": {
+    "domain": "apsara", "inventory": "apsara-lab", "credential": "apsara-simulation",
+    "instanceGroup": "apsara-isolated", "template": 42
+  }
+}

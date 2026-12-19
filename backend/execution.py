@@ -16,6 +16,7 @@ import install_gate
 import receipts
 import registration
 import deployment
+import install_guard as guard
 from repository import Conflict
 
 
@@ -135,23 +136,42 @@ def run_play(kind, fields, stopped, timeout=60):
     return subprocess_play(PLAYS[kind], fields, stopped, timeout)
 
 
-def run_local(item, intent, count, stopped, update):
+def run_local(item, intent, count, stopped, update, work, gate, expected_play):
     # Only the compiler's frozen, server-validated target may reach this private entry.
     from deploy_plan import PLAY
     if item["route"]["executor"] != "Local" or not re.fullmatch("[a-f0-9]{64}", intent):
         raise Conflict()
-    fields = dict(simulation=True, intent=intent, cluster=item, checkpoint=count)
-    return subprocess_play(PLAY, fields, stopped, 60, update)
+    guard.admit("Simulation", gate)
+    sources = [PLAY, PLAY.with_name("deploy-stage.yml")]
+    content = [src.read_text() for src in sources]
+    if guard.digest(content) != expected_play:
+        raise Conflict()
+    for src, text in zip(sources, content, strict=True):
+        (work/src.name).write_text(text)
+    fields = dict(simulation=True, intent=intent, cluster=item, checkpoint=count,
+                  runtime_digest=gate["environment"]["digest"])
+    return subprocess_play(work/PLAY.name, fields, stopped, 60, update, work, gate)
 
 
-def subprocess_play(play, fields, stopped, timeout, update=None):
+def subprocess_play(play, fields, stopped, timeout, update=None, work=None, gate=None):
+    from contextlib import nullcontext
     from pathlib import Path
     # No caller-provided command, inventory, environment, callbacks or remote credentials.
-    with tempfile.TemporaryDirectory() as home:
+    with (tempfile.TemporaryDirectory() if work is None else nullcontext(str(work))) as home:
         env = dict(PATH=os.environ["PATH"], HOME=home, LANG="en_US.UTF-8" if os.uname().sysname == "Darwin" else "C.UTF-8",
                    ANSIBLE_NOCOLOR="1", ANSIBLE_LOCAL_TEMP=home+"/tmp",
                    ANSIBLE_REMOTE_TEMP=home+"/remote")
-        cmd = [native.RUNNER, "-i", "localhost,", play, "-e", json.dumps(fields)]
+        command = [native.RUNNER]
+        if work is not None:
+            command = guard.isolated_command(home, gate["environment"])
+            guard.admit("Simulation", gate)
+            if stopped():
+                return "Cancelled"
+            (work/"ansible.cfg").write_text("[defaults]\nretry_files_enabled=False\n")
+            env.update(PATH="/usr/bin:/bin", TMPDIR=home, ANSIBLE_CONFIG=home+"/ansible.cfg",
+                       ANSIBLE_COLLECTIONS_PATH=home+"/collections", ANSIBLE_LIBRARY=home+"/library",
+                       ANSIBLE_PYTHON_INTERPRETER=command[0])
+        cmd = [*command, "-i", "localhost,", play, "-e", json.dumps(fields)]
         child = subprocess.Popen(cmd, env=env, cwd=home, start_new_session=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic()+timeout

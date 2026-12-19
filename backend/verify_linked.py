@@ -29,6 +29,10 @@ def verify_deployment(bundle, trust, frozen, execution, attempt):
     require(receipt["mode"] == "Simulation" and receipt["verdict"] == "NOT_TESTED")
     require((receipt["frozen"], receipt["execution"], str(receipt["attempt"])) == (frozen, execution, attempt))
     require(receipt["outcome"] == "Succeeded" and receipt["reviewer"] not in (receipt["author"],receipt["actor"]))
+    if "gate" in receipt:
+        gate = receipt["gate"]
+        require(gate["live"] is False and gate["rehearsal"] is True
+                and gate["material"]["status"] in ("Verified","Fixture") and gate["reasons"])
     require(1 <= len(receipt["deployment"]) <= 4)
     for target in receipt["deployment"]:
         require(target["state"] == "Succeeded" and target["completed"] == 6)

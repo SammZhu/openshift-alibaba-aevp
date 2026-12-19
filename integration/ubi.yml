@@ -46,6 +46,7 @@
       - --rm
       - --network=none
       - --read-only
+      - --tmpfs=/tmp:rw,nosuid,nodev,mode=1777
       - --cap-drop=all
       - --security-opt=no-new-privileges
       - --entrypoint=/opt/venv/bin/python
@@ -64,6 +65,15 @@
             assert b'(PostgreSQL) 16.' in subprocess.check_output([tool, '--version'])
         assert not shutil.which('gcc')
         assert not shutil.which('postgres') and not shutil.which('initdb')
+        sys.path.insert(0, str(Path("backend").resolve()))
+        import install_guard, tempfile
+        gate = install_guard.baseline()
+        assert gate["rehearsal"] and not gate["live"]
+        with tempfile.TemporaryDirectory() as home:
+            launch = install_guard.isolated_command(home,gate["environment"])
+            version = subprocess.check_output(launch+["--version"], cwd=home,
+                env=dict(HOME=home,LANG="C.UTF-8",PATH="/usr/bin:/bin"))
+            assert b"core 2.18.20" in version and b"/packages/ansible" in version
         assert Path('/licenses/rpm').is_dir()
         assert any(Path('/licenses').glob('ansible_core-*.dist-info/**/COPYING'))
   changed_when: false

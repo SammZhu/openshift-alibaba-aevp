@@ -8,6 +8,8 @@
 
 [架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json)
 
+**P0-C · [安装交付包与执行门禁](docs/OPERATIONS.md#安装交付包与执行门禁)**　默认无需下载上游仓库。源码服务可独立验签三个工程的源码包。部署页显示来源、运行环境及实机阻断原因。Local 按集群隔离作业目录与依赖，AAP 在派单及等待期间复查模板。任何签名或调度约束不符均停止演练。实机路径保持关闭。
+
 ## Standalone 独立部署
 
 **管理机默认推荐 AMD64（x86_64，需 x86-64-v3），同时适配 ARM64（aarch64）。** [架构基线](src/architecture.json)适用于 Linux Standalone、Operator 和 Bundle。Podman 根据引擎所在主机选择原生镜像，ARM64 无需切换参数。红帽目录页面可能展示其他架构，部署以[双架构锁](standalone/postgresql.yml)为准。
@@ -192,7 +194,7 @@ ansible-playbook -i localhost, verify-metadata.yml
 
 ## 开发与验证
 
-按上方源码入口准备依赖后，运行双云部署参数与版本检查。三个上游仓库的 Git 对象比对、浏览器和恢复测试见[回归步骤](docs/OPERATIONS.md#从界面部署-openshift-集群)。
+按上方源码入口准备依赖后，运行双云部署、交付签名、工作目录隔离和调度约束检查。三个上游仓库的 Git 对象比对、浏览器和恢复测试见[回归步骤](docs/OPERATIONS.md#从界面部署-openshift-集群)。
 
 ```sh
 ansible-playbook -i localhost, verify-deployment.yml

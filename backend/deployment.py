@@ -3,6 +3,7 @@ from bootstrap import digest
 from ledger import connect
 from repository import Conflict
 import install_gate
+import install_guard as guard
 import workflow
 
 
@@ -63,7 +64,9 @@ def perform(worker, ident, frozen, doc):
     from execution import run_local
     space = worker.space
     failed = False
-    for item in doc["result"]["deployment"]["items"]:
+    plan = doc["result"]["deployment"]
+    guard.admit(plan["mode"], plan["gate"])
+    for item in plan["items"]:
         if worker.cancelled(ident):
             return "Cancelled"
         name = item["name"]
@@ -88,16 +91,23 @@ def perform(worker, ident, frozen, doc):
                 if changed.rowcount != 1:
                     raise Conflict()
 
+        def recheck():
+            with worker.lock, connect(space.database) as db:
+                install_gate.check_hold(db, space, ident, frozen)
+
         def stopped():
             return worker.cancelled(ident)
 
         try:
-            if row["provider"] == "AAP":
-                outcome = workflow.run(space.database, item, row["intent"], frozen, stopped, update)
-            elif row["completed"] == 6:
-                outcome = "Passed"
-            else:
-                outcome = run_local(item, row["intent"], row["completed"], stopped, update)
+            guard.validate_route(item, plan["gate"], plan["pins"])
+            with guard.workspace(space, item, frozen, ident) as work:
+                if row["provider"] == "AAP":
+                    outcome = workflow.run(space.database, item, row["intent"], frozen, stopped, update, recheck)
+                elif row["completed"] == 6:
+                    outcome = "Passed"
+                else:
+                    outcome = run_local(item, row["intent"], row["completed"], stopped, update,
+                                        work, plan["gate"], plan["localPlay"])
         except Exception:
             outcome = "Failed"
         if stopped():
