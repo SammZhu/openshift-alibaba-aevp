@@ -17,6 +17,9 @@ def extract(sources):
     rev = catalog["version"]
     lock = read("alibaba-openshift", rev, "ansible/vars/images.yml")
     pins = yaml.safe_load(lock)
+    sys.path.insert(0,str(ROOT/"backend"))
+    from readiness import CCM_IMAGE, CCM_REVISION
+    assert pins["ccm_release_digest"] == CCM_IMAGE and pins["ccm_apsara_sha"] == CCM_REVISION
     result = dict(source=rev, lock=hashlib.sha256(lock).hexdigest(), core=pins["capi_core_tag"],
                   plugin=pins["csi_driver_tag"], ccm=pins["ccm_image_tag"])
     for key, repo, tag, resource, manifest in [

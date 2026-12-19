@@ -81,6 +81,7 @@ def workflow(plan, rows):
         cloud = "apsara" if private else "public"
         route = dict(executor=form["executor"], domain=cloud, inventory=cloud+"-lab",
                      template=(42 if private else 41) if form["executor"] == "AAP" else None)
+        guard.check(guard.readiness.covers(gate,cloud,route["executor"]))
         if route["executor"] == "AAP":
             route["constraints"] = guard.binding(cloud, pins, gate["environment"])
         items.append(dict(name=t["name"], route=route, stages=stages, region=v["region"],

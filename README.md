@@ -4,9 +4,11 @@
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。默认使用 Lite，公有云与 Apsara 的本地演练无需 ACM、GitOps、AAP 或它们的社区版本。
 
-**[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动下方 Lite 项目控制台，进入「集群部署」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算并审批后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。下方 Standalone 部署安装的是 AEVP 管理服务。
+**[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动下方 Lite 项目控制台，进入「集群部署」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算、独立审批、确认本次变更后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。下方 Standalone 部署安装的是 AEVP 管理服务。
 
 [架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json)
+
+**P0-D · [执行前核对](docs/OPERATIONS.md#执行前核对)**　工程师查看目标、范围和预算后确认，五分钟内可启动一次演练，重试须重新确认。源码服务可选用独立 UBI 容器，并读取管理员签发的镜像完整性和 AAP 只读发现报告。默认无需提供报告。离线回归覆盖同一数据库上两个工作目录的互斥与恢复。
 
 **P0-C · [安装交付包与执行门禁](docs/OPERATIONS.md#安装交付包与执行门禁)**　默认无需下载上游仓库。源码服务可独立验签三个工程的源码包。部署页显示来源、运行环境及实机阻断原因。Local 按集群隔离作业目录与依赖，AAP 在派单及等待期间复查模板。任何签名或调度约束不符均停止演练。实机路径保持关闭。
 
