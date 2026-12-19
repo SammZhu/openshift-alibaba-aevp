@@ -1,0 +1,19 @@
+{
+  "format": "aevp-inventory/v1",
+  "account": "north",
+  "capturedAt": "2026-01-01T00:00:00Z",
+  "pools": {
+    "public/cn-wulanchabu": {
+      "available": [24,160,512,4800,6,8], "workersByZone": [8,8,8],
+      "reserved": ["10.13.0.0/16"], "fenPerHour": [20,8,2,1,15,3]
+    },
+    "public/cn-hangzhou": {
+      "available": [20,148,480,4600,6,8], "workersByZone": [6,6,6],
+      "reserved": [], "fenPerHour": [25,10,2,1,15,3]
+    },
+    "apsara/apsara-lab": {
+      "available": [16,112,320,3000,4,5], "workersByZone": [5,5],
+      "reserved": [], "fenPerHour": [10,6,1,1,12,2]
+    }
+  }
+}

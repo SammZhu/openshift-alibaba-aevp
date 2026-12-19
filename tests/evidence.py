@@ -16,6 +16,9 @@ if sys.argv[1:] == ["--plans"]:
 
 raw = Path("artifacts/evidence-test/browser.json").read_bytes()
 doc = validate(raw)
+legacy = validate(Path("tests/evidence-v1.json").read_bytes())
+assert legacy["format"] == "aevp-evidence/v1" and doc["format"] == "aevp-evidence/v2"
+assert legacy["targets"] == doc["targets"] and legacy["verdict"] == doc["verdict"] == "NOT_TESTED"
 assert doc["state"] == "passed" and {r["cloud"] for r in doc["targets"]} == {"public", "apsara"}
 
 
@@ -30,6 +33,7 @@ def reject(data):
 reject(b'{"quota":0,' + raw[1:])
 reject(b" " * 2097153)
 for path, value in [
+    ("format", "aevp-evidence/v3"), ("policyDigest", "0"*64), ("format", "aevp-evidence/v1"),
     ("verdict", "PASS"), ("liveEvidence", True), ("source", "0"*40), ("mode", "live"),
     ("targets.0.credential", "secret"), ("targets.0.tasks.1.command", "raw"),
     ("targets.0.tasks.1.kind", "99-teardown"), ("targets.0.tasks.0.state", "failed"),

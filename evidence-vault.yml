@@ -1,0 +1,30 @@
+---
+- name: Transfer signed engineering evidence to or from an external offline WORM fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require an independent trust anchor and explicit external root
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - vault_action in ['store','restore']
+          - evidence_digest is match('^[a-f0-9]{64}$')
+          - vault_root is match('^/')
+          - trusted_public_key is match('^/')
+          - vault_action != 'restore' or restore_dir | default('') is match('^/')
+    - name: Check retention, verify bytes and signature and transfer without replacement
+      vars:
+        local_source: "{{ playbook_dir }}/artifacts/evidence/{{ evidence_digest }}/sealed"
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/enterprise/evidence_store.py"
+          - "{{ vault_action }}"
+          - "{{ evidence_digest }}"
+          - "{{ vault_root }}"
+          - "{{ local_source if vault_action == 'store' else restore_dir }}"
+          - "{{ trusted_public_key }}"
+      register: receipt
+    - ansible.builtin.debug:
+        msg: "{{ receipt.stdout }} · {{ evidence_digest }} · simulated retention only"

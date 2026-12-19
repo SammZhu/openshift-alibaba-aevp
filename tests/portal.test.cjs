@@ -1,14 +1,17 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const html=fs.readFileSync('index.html','utf8')
 const app={innerHTML:'',addEventListener(){},querySelector(){return null}}
-const samples=[]
-const context={samples,document:{getElementById:()=>app},console,clearTimeout(){},setTimeout(){},window:{scrollTo(){}},assert}
+const cases=[],samples=[],spec=JSON.parse(fs.readFileSync('src/plan-options.json'))
+const context={cases,spec,samples,document:{getElementById:()=>app},console,clearTimeout(){},setTimeout(){},window:{scrollTo(){}},assert}
 const code=html.split('<script>')[1].split('</script>')[0]
 assert(!/\b(fetch|WebSocket|XMLHttpRequest)\s*\(/.test(code))
 vm.runInNewContext(code+';\n('+test.toString()+')()',context,{timeout:20000})
 fs.mkdirSync('artifacts/evidence-test',{recursive:true})
 fs.writeFileSync('artifacts/evidence-test/plans.jsonl',samples.map(x=>JSON.stringify(x)).join('\n')+'\n')
+fs.writeFileSync('artifacts/evidence-test/inputs.json',JSON.stringify(cases))
 function test(){
+ assert.equal(JSON.stringify(spec.config),JSON.stringify(Object.fromEntries(Object.keys(initial(0)).filter(k=>k!=='cluster_name').map(k=>[k,options[k].map(([v])=>v)]))))
+ assert.equal(JSON.stringify(spec.run),JSON.stringify(Object.fromEntries(Object.entries(runOptions).map(([k,v])=>[k,v.length]))))
  assert.equal(Object.keys(catalog.books).length,55)
  assert.equal(Object.keys(catalog.flags).length,79)
  assert.equal(new Set(catalog.keys.flat()).size,94)
@@ -137,6 +140,9 @@ function test(){
    const example=makeRun([describe(c)],0,n+1)
    begin(example)
    if(n%2)cancelRun(example)
+   const {name,cloud,zone,rep,net,config,run}=c
+   cases.push({format:'aevp-plan/v1',policy:installation.version,source:catalog.version,hubMode:'isolated',gitops,
+     targets:[{name,cloud,zone,rep,net,config:{...config},run:{...run}}]})
    samples.push(reportJSON(example))
    n++
   }

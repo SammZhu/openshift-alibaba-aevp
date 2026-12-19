@@ -1,5 +1,6 @@
 """Build one self-contained page. Inputs are checked-in synthetic or public data."""
 import json
+import hashlib
 from pathlib import Path
 
 src = Path(__file__).resolve().parent
@@ -13,6 +14,7 @@ def inline(name, path):
 
 
 scripts = [
+    'const policyDigest="' + hashlib.sha256((src / "installation.json").read_bytes()).hexdigest() + '";',
     inline("catalog", src / "catalog.json"),
     inline("installation", src / "installation.json"),
     inline("architecture", src / "architecture.json"),

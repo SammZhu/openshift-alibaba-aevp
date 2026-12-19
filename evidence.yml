@@ -6,41 +6,62 @@
   vars:
     evidence_action: verify
     key_dir: "{{ playbook_dir }}/.ansible/evidence-keys"
-    signing_key: "{{ key_dir }}/signer.key"
-    trusted_public_key: "{{ key_dir }}/signer.pem"
+    signing_key: "{{ generation_dir }}/signer.key"
+    trusted_public_key: "{{ generation_dir }}/signer.pem"
     archive_root: "{{ playbook_dir }}/artifacts/evidence"
     validator: "{{ playbook_dir }}/src/evidence.py"
   tasks:
+    - name: Read local signer generation once (legacy checkouts begin at generation 1)
+      ansible.builtin.set_fact:
+        current_generation: "{{ lookup('file', key_dir ~ '/active', errors='ignore') | default('1', true) }}"
+    - ansible.builtin.assert:
+        that:
+          - key_dir == playbook_dir ~ '/.ansible/evidence-keys'
+          - not key_dir is link and not (key_dir ~ '/active') is link
+          - current_generation | string is match('^[1-9][0-9]{0,7}$')
+          - evidence_action == 'verify' or not (key_dir ~ '/v' ~ (current_generation | int + 1)) is exists
+    - ansible.builtin.set_fact:
+        generation: "{{ current_generation | int + (1 if evidence_action == 'rotate' else 0) }}"
+    - ansible.builtin.set_fact:
+        generation_dir: "{{ key_dir if generation | int == 1 else key_dir ~ '/v' ~ generation }}"
     - name: Limit operations to the offline evidence namespace
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - evidence_action in ['init','seal','verify']
+          - evidence_action in ['init','seal','verify','rotate']
           - archive_root == playbook_dir ~ '/artifacts/evidence'
+          - not generation_dir is link
+          - evidence_action == 'verify' or (signing_key == generation_dir ~ '/signer.key' and trusted_public_key == generation_dir ~ '/signer.pem')
+          - evidence_action != 'rotate' or (expected_generation | default('') | string == current_generation | string and (key_dir ~ '/signer.pem') is file)
           - trusted_public_key is match('^/') and signing_key is match('^/')
           - evidence_action != 'seal' or evidence_file | default('') is match('^/')
           - evidence_action != 'verify' or evidence_digest | default('') is match('^[a-f0-9]{64}$')
     - name: Create one local lab identity without replacing an existing key
-      when: evidence_action == 'init'
+      when: evidence_action in ['init','rotate']
       block:
-        - ansible.builtin.assert:
-            that:
-              - key_dir == playbook_dir ~ '/.ansible/evidence-keys'
-              - signing_key == key_dir ~ '/signer.key' and trusted_public_key == key_dir ~ '/signer.pem'
         - ansible.builtin.command:
-            argv: [mkdir, -m, '0700', "{{ key_dir }}"]
+            argv: [mkdir, -m, '0700', "{{ generation_dir }}"]
         - ansible.builtin.command:
             argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:3072', -out, "{{ signing_key }}"]
           no_log: true
         - ansible.builtin.command:
             argv: [openssl, pkey, -in, "{{ signing_key }}", -pubout, -out, "{{ trusted_public_key }}"]
+        - ansible.builtin.file:
+            path: "{{ signing_key }}"
+            mode: '0600'
+        - name: Activate only after both key files exist
+          ansible.builtin.copy:
+            dest: "{{ key_dir }}/active"
+            content: "{{ generation }}\n"
+            mode: '0600'
         - ansible.builtin.debug:
             msg: "Retain {{ trusted_public_key }} independently. Never distribute the private key."
     - ansible.builtin.meta: end_play
-      when: evidence_action == 'init'
+      when: evidence_action in ['init','rotate']
     - name: Inspect the trust anchor separately from the archive
       ansible.builtin.stat:
         path: "{{ trusted_public_key }}"
+        checksum_algorithm: sha256
       register: anchor
     - ansible.builtin.assert:
         that:
@@ -122,4 +143,4 @@
             chdir: "{{ folder }}"
           changed_when: false
         - ansible.builtin.debug:
-            msg: "Verified simulation only · NOT_TESTED · evidence_digest={{ expected }}"
+            msg: "Verified simulation only · NOT_TESTED · evidence_digest={{ expected }} · public_key_sha256={{ anchor.stat.checksum }}"

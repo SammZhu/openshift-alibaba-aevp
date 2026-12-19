@@ -130,6 +130,87 @@ def queue_checks():
     print("PASS: scoped registration, queue deduplication, active and queued cancellation, retry and logs")
 
 
+def planning_checks():
+    from datetime import datetime, timedelta, timezone
+    from ledger import connect
+    import planning
+    from repository import Conflict
+
+    plan = json.loads((ROOT / "fixtures/plan.json").read_bytes())
+    doc = json.loads((ROOT / "fixtures/inventory.json").read_bytes())
+    before = request(account="south")["planning"]
+    request("import-inventory", "viewer", doc, 403)
+    request("import-inventory", "engineer", doc, 400, "south")
+    for hours in (-25, 1):
+        doc["capturedAt"] = (datetime.now(timezone.utc)+timedelta(hours=hours)).isoformat().replace("+00:00", "Z")
+        request("import-inventory", "engineer", doc, 409)
+    doc["capturedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    request("import-inventory", "engineer", dict(doc, key="forbidden"), 400)
+    inventory = request("import-inventory", "engineer", doc)["planning"]["inventory"]
+    assert request("import-inventory", "engineer", doc)["planning"]["inventory"] == inventory
+    body = dict(inventory=inventory["digest"], plan=plan)
+    request("assess-plan", "engineer", dict(body, inventory="old"), 409)
+    request("assess-plan", "engineer", dict(body, plan=dict(plan, cost=0)), 400)
+    request("assess-plan", "engineer", body, 409, "south")
+    for slot in ("public-lab/lab", "apsara-lab/lab"):
+        previous = next(x for x in request()["planning"]["references"] if x["slot"] == slot)
+        ref = dict(slot=slot, version=previous["version"])
+        request("issue-reference", "engineer", ref, 403)
+        request("issue-reference", "reviewer", dict(ref, secret="forbidden"), 400)
+        request("issue-reference", "reviewer", ref)
+        request("issue-reference", "reviewer", ref, 409)
+    for key, value in (("credential", "foreign"), ("zone", True), ("rep", 10)):
+        bad = dict(plan, targets=[dict(plan["targets"][0], **{key:value})])
+        request("assess-plan", "engineer", dict(body, plan=bad), 400)
+    got = request("assess-plan", "engineer", body)["planning"]["history"]
+    assert request("assess-plan", "engineer", body)["planning"]["history"] == got
+    assert got[0]["current"] and not got[0]["blocked"] and got[0]["monthlyFen"] > 0
+    assert [x["peak"] for x in got[0]["targets"]] == [6, 2]
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    with TemporaryDirectory() as tmp, patch.dict(os.environ, AEVP_REFERENCE_ROOT=str(Path(tmp).resolve())):
+        path = Path(tmp)/"north/public-lab/lab.json"
+        path.parent.mkdir(parents=True)
+        def state():
+            view = request()["planning"]
+            assert view["external"] and not view["history"][0]["current"]
+            return next(r for r in view["references"] if r["slot"] == "public-lab/lab")["state"]
+        assert state() == "Unavailable"
+        request("issue-reference", "reviewer", ref, 409)
+        meta = dict(account="north", target="public-lab", purpose="lab", version=7,
+                    revoked=False, expires="2099-01-01T00:00:00Z")
+        for delta, expected in [({}, "Active"), (dict(account="south"), "Unavailable"),
+                                (dict(purpose="inspect"), "Unavailable"), (dict(value="raw"), "Unavailable"),
+                                (dict(revoked=True), "Revoked"), (dict(expires="2020-01-01T00:00:00Z"), "Expired")]:
+            path.write_text(json.dumps(dict(meta, **delta)))
+            assert state() == expected
+        path.rename(path.with_suffix(".other"))
+        path.symlink_to(path.with_suffix(".other"))
+        assert state() == "Unavailable"
+    space = server.spaces["north"]
+    with space.worker.lock, connect(space.database) as db, db.transaction(force_rollback=True):
+        for table, expr in (("credential_versions", "valid_until=now()-interval '1 day'"),
+                            ("inventories", "captured_at=captured_at-interval '2 days', document=jsonb_set(document,'{capturedAt}', to_jsonb('2020-01-01T00:00:00Z'::text))")):
+            with db.transaction(force_rollback=True):
+                db.execute(f"UPDATE {table} SET {expr}")
+                assert not planning.snapshot(db, "north")["history"][0]["current"]
+                try:
+                    planning.handle(db, "north", "assess-plan", body)
+                except Conflict:
+                    continue
+                raise AssertionError("expired input")
+    ref["version"] += 1
+    assert not request("issue-reference", "reviewer", ref)["planning"]["history"][0]["current"]
+    assert request("assess-plan", "engineer", body)["planning"]["history"][0]["digest"] != got[0]["digest"]
+    ref["version"] += 1
+    request("revoke-reference", "reviewer", ref)
+    request("assess-plan", "engineer", body, 409)
+    request("sample-inventory", "engineer", {})
+    request("import-inventory", "engineer", doc, 409)
+    assert request(account="south")["planning"] == before
+    print("PASS: inventory, projected metadata, expiration, revocation and idempotent calculation")
+
+
 def tests():
     request(role=None, status=401)
     request(origin="https://example.invalid", status=403)
@@ -138,6 +219,7 @@ def tests():
     request("backup", "reviewer", {}, 403)
     request("backup", "engineer", {"account": "south"}, 400)
     request("request-restore", "engineer", {"id": "../path"}, 400)
+    planning_checks()
     queue_checks()
     recovery_checks()
     assert request()["platform"]["runtime"] == sys.argv[3]
@@ -149,8 +231,31 @@ def tests():
         page = browser.new_page()
         page.set_default_timeout(8000)
         page.goto(server.origin)
+        page.locator("#key").fill(keys["south"]["reviewer"])
+        page.locator("#login").click()
+        page.locator("nav [data-tab=planning]").click()
+        for slot in ("public-lab/lab", "apsara-lab/lab"):
+            with page.expect_response("**/issue-reference") as response:
+                page.locator(f'[data-action=issue-reference][data-value="{slot}"]').click()
+            assert response.value.ok
+            page.locator(f'[data-action=revoke-reference][data-value="{slot}"]').wait_for()
+            page.wait_for_function("!busy")
+        page.locator("#logout").click()
         page.locator("#key").fill(keys["south"]["engineer"])
         page.locator("#login").click()
+        page.locator("nav [data-tab=planning]").click()
+        with page.expect_response("**/sample-inventory") as sample:
+            page.locator("[data-action=sample-inventory]").click()
+        assert sample.value.ok
+        page.wait_for_function("!busy")
+        page.locator("#plan").set_input_files(ROOT / "fixtures/plan.json")
+        with page.expect_response("**/assess-plan") as assessed:
+            page.locator("[data-action=assess-plan]").click()
+        assert assessed.value.ok, assessed.value.status
+        assert assessed.value.json()["planning"]["history"][0]["current"]
+        page.get_by_text("离线可容纳", exact=True).first.wait_for()
+        page.get_by_text("复核任务顺序", exact=True).first.click()
+        page.get_by_text("设置安装范围 · platform-versions", exact=True).first.wait_for()
         page.locator("nav [data-tab=quick]").click()
         arch = request(account="south")["platform"]["architecture"]
         assert arch["recommended"] == "amd64" and arch["supported"] == ["amd64", "arm64"]

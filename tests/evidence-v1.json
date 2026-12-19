@@ -1,0 +1,541 @@
+{
+  "format": "aevp-evidence/v1",
+  "policy": "aevp-install/v1",
+  "createdAt": "2026-12-19T03:30:58.202Z",
+  "mode": "simulation",
+  "hubMode": "isolated",
+  "liveEvidence": false,
+  "verdict": "NOT_TESTED",
+  "source": "a88301c806e1f3fc21fd3d132b3f039624a9ec9a",
+  "runId": "LAB-001",
+  "state": "passed",
+  "quota": 0,
+  "targets": [
+    {
+      "target": 1,
+      "cloud": "public",
+      "workers": 6,
+      "acm": {
+        "hub": "hub-main"
+      },
+      "demand": [
+        11,
+        42,
+        164,
+        1820,
+        2,
+        1
+      ],
+      "peak": 6,
+      "phases": [
+        {
+          "stage": 0,
+          "state": "passed"
+        },
+        {
+          "stage": 1,
+          "state": "passed"
+        },
+        {
+          "stage": 2,
+          "state": "passed"
+        },
+        {
+          "stage": 3,
+          "state": "passed"
+        },
+        {
+          "stage": 4,
+          "state": "passed"
+        },
+        {
+          "stage": 5,
+          "state": "passed"
+        }
+      ],
+      "tasks": [
+        {
+          "stage": 0,
+          "kind": "platform-sync",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 0,
+          "kind": "platform-versions",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 0,
+          "kind": "00-preflight",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "mirror-build",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "01-prepare-iso",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "02-import-image",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "03-create-mirror-stack",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "04-prepare-mirror",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "05-verify-mirror",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 2,
+          "kind": "06-create-cluster-stack",
+          "state": "passed",
+          "attempts": 2
+        },
+        {
+          "stage": 2,
+          "kind": "07-install-cluster",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 2,
+          "kind": "platform-security-audit",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 3,
+          "kind": "08a-capi-core",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 3,
+          "kind": "08-deploy-post-install",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 4,
+          "kind": "10-prepare-worker-bootimage",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 4,
+          "kind": "platform-worker-client",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 4,
+          "kind": "12-capa-machinedeployment",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "platform-compatibility",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "platform-regression/inspect",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "platform-acceptance",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "acm",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "gitops",
+          "state": "passed",
+          "attempts": 1
+        }
+      ],
+      "checks": [
+        {
+          "name": "安装与集群登记",
+          "state": "passed",
+          "task": 10,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "组件版本匹配",
+          "state": "passed",
+          "task": 1,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "OLM 安全审计",
+          "state": "passed",
+          "task": 11,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "云组件安装",
+          "state": "passed",
+          "task": 13,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "专用 Worker 身份",
+          "state": "passed",
+          "task": 15,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "Worker 池与扩缩容",
+          "state": "passed",
+          "task": 16,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "ECS 归属保护",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "云盘读写与快照恢复",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "CSI 停用与卸载保护",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "身份系统集成",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "负载均衡与网络",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "回归检查",
+          "state": "passed",
+          "task": 18,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "ACM 目标与策略",
+          "state": "passed",
+          "task": 20,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "GitOps 交付与回退",
+          "state": "passed",
+          "task": 21,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "清理后人工验收",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        }
+      ]
+    },
+    {
+      "target": 2,
+      "cloud": "apsara",
+      "workers": 2,
+      "acm": {
+        "hub": "hub-private"
+      },
+      "demand": [
+        6,
+        32,
+        96,
+        1220,
+        2,
+        1
+      ],
+      "peak": 2,
+      "phases": [
+        {
+          "stage": 0,
+          "state": "passed"
+        },
+        {
+          "stage": 1,
+          "state": "passed"
+        },
+        {
+          "stage": 2,
+          "state": "passed"
+        },
+        {
+          "stage": 3,
+          "state": "passed"
+        },
+        {
+          "stage": 4,
+          "state": "passed"
+        },
+        {
+          "stage": 5,
+          "state": "passed"
+        }
+      ],
+      "tasks": [
+        {
+          "stage": 0,
+          "kind": "apsara/00a/00",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 0,
+          "kind": "platform-versions",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "apsara/mirror-build/05",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 1,
+          "kind": "apsara/08b/08d",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 2,
+          "kind": "apsara/06/07",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 2,
+          "kind": "platform-security-audit",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 3,
+          "kind": "apsara/08a/08",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 4,
+          "kind": "apsara/10/10",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 4,
+          "kind": "platform-worker-client",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 4,
+          "kind": "apsara/12/12",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "platform-compatibility",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "platform-regression/inspect",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "platform-acceptance",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "acm",
+          "state": "passed",
+          "attempts": 1
+        },
+        {
+          "stage": 5,
+          "kind": "gitops",
+          "state": "passed",
+          "attempts": 1
+        }
+      ],
+      "checks": [
+        {
+          "name": "安装与集群登记",
+          "state": "passed",
+          "task": 4,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "组件版本匹配",
+          "state": "passed",
+          "task": 1,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "OLM 安全审计",
+          "state": "passed",
+          "task": 5,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "云组件安装",
+          "state": "passed",
+          "task": 6,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "专用 Worker 身份",
+          "state": "passed",
+          "task": 8,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "Worker 池与扩缩容",
+          "state": "passed",
+          "task": 9,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "ECS 归属保护",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "云盘读写与快照恢复",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "CSI 停用与卸载保护",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "身份系统集成",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "负载均衡与网络",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "回归检查",
+          "state": "passed",
+          "task": 11,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "ACM 目标与策略",
+          "state": "passed",
+          "task": 13,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "GitOps 交付与回退",
+          "state": "passed",
+          "task": 14,
+          "grade": "E2",
+          "real": "NOT_TESTED"
+        },
+        {
+          "name": "清理后人工验收",
+          "state": "skipped",
+          "task": -1,
+          "grade": "E0",
+          "real": "NOT_TESTED"
+        }
+      ]
+    }
+  ]
+}

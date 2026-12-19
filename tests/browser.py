@@ -51,6 +51,9 @@ with sync_playwright() as play:
     assert page.locator('[data-action="launch"]').is_disabled()
     field("quota").select_option("0")
     assert not field("approve").is_checked()
+    with page.expect_download() as plan:
+        click("exportPlan")
+    Path("artifacts/evidence-test/plan.json").write_bytes(plan.value.path().read_bytes())
     field("scenario").select_option("1")
     field("approve").check()
     click("launch")

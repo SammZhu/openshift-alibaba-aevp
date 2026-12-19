@@ -1,0 +1,113 @@
+{
+  "config": {
+    "base_domain": [
+      "example.test",
+      "lab.example.test"
+    ],
+    "region": [
+      "cn-wulanchabu",
+      "cn-hangzhou",
+      "apsara-lab"
+    ],
+    "installation_method": [
+      "Assisted",
+      "Agent-based"
+    ],
+    "openshift_version": [
+      "4.20.50"
+    ],
+    "profile": [
+      0,
+      1,
+      2
+    ],
+    "mirror_enabled": [
+      true
+    ],
+    "mirror_data_disk_size": [
+      200,
+      300,
+      500
+    ],
+    "agent_iso_build": [
+      "mirror-ecs",
+      "container"
+    ],
+    "system_disk_size": [
+      120,
+      160,
+      200
+    ],
+    "install_disk_size": [
+      100,
+      120
+    ],
+    "system_disk_category": [
+      "cloud_essd",
+      "cloud_pperf"
+    ],
+    "control_plane_count": [
+      3
+    ],
+    "ccm_enabled": [
+      true,
+      false
+    ],
+    "csi_disk_enabled": [
+      true,
+      false
+    ],
+    "csi_nas_enabled": [
+      true,
+      false
+    ],
+    "oadp_enabled": [
+      true,
+      false
+    ],
+    "worker_namespace": [
+      "capa-workers"
+    ],
+    "worker_warn_before_seconds": [
+      1800,
+      3600
+    ],
+    "worker_renew_before_seconds": [
+      600,
+      900
+    ],
+    "smoke": [
+      false,
+      true
+    ]
+  },
+  "run": {
+    "start": 5,
+    "end": 6,
+    "source": 3,
+    "restore": 2,
+    "snapshot": 2,
+    "offline": 2,
+    "sync": 2,
+    "tool": 2,
+    "iso": 3,
+    "workerSource": 2,
+    "override": 5,
+    "model": 3,
+    "privateModel": 2,
+    "checks": 3,
+    "smoke": 4,
+    "nas": 2,
+    "attempts": 3,
+    "delay": 3,
+    "pool": 3,
+    "emu": 3,
+    "priv": 3,
+    "scale": 2,
+    "min": 3,
+    "max": 3,
+    "capacity": 3,
+    "cli": 2,
+    "wait": 3
+  }
+}

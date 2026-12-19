@@ -12,6 +12,7 @@ from pathlib import Path
 
 from repository import Conflict, Repository
 import bootstrap
+import planning
 import native
 from controlplane import runtime
 
@@ -26,8 +27,8 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": ["accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
+    "engineer": planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "reviewer": planning.REVIEWER + ["accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -77,6 +78,7 @@ class Workspace:
                 "server": BASELINE["aliases"].get(machine().lower(), "unsupported"),
             }
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
+            assessment = planning.snapshot(db, self.account)
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -99,7 +101,7 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
@@ -122,6 +124,9 @@ class Workspace:
         return route
 
     def handle(self, action, data, validators):
+        if action in planning.ENGINEER + planning.REVIEWER:
+            with connect(self.database) as db:
+                return planning.handle(db, self.account, action, data)
         if action in ("register", "review-cluster", "cancel", "retry"):
             with connect(self.database) as db:
                 if action in ("cancel", "retry"):
@@ -263,8 +268,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.path.startswith("/api/v1/") or action not in PERMISSIONS[role]:
                 return self.reply(403, {"error": "permission"})
             size = int(self.headers.get("Content-Length", "0"))
-            check(0 < size <= 1024 and self.headers.get_content_type() == "application/json")
-            data = json.loads(self.rfile.read(size))
+            check(0 < size <= (16384 if action in planning.ENGINEER else 1024) and self.headers.get_content_type() == "application/json")
+            data = json.loads(self.rfile.read(size), object_pairs_hook=planning.unique)
             check(isinstance(data, dict))
             with workspace.worker.lock:
                 if action == "backup":
@@ -283,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.process()
-        except (Invalid, ValueError, TypeError):
+        except (Invalid, ValueError, TypeError, RecursionError):
             self.reply(400, {"error": "invalid"})
         except FileNotFoundError:
             self.reply(404, {"error": "missing"})
