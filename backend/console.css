@@ -23,7 +23,7 @@ small{color:var(--muted)}
 .entry code{color:#17539e}
 .entry select{width:auto;min-width:76px}
 .history{border-left:2px solid #d6e6f5;padding-left:14px;margin:12px 0}
-.history small{display:block}
+.history small{display:block;overflow-wrap:anywhere}
 .feedback{margin:16px 0;padding:13px;background:#ecf6ff;color:#375b80;border-radius:8px}
 @media(max-width:840px){.splitview{grid-template-columns:1fr}aside nav{display:flex;flex-wrap:wrap}aside .brandmark{margin-bottom:6px}header{flex-wrap:wrap;height:auto}}
 .issue,.limitation{width:100%;padding:8px 12px;border-radius:6px;font-size:13px}

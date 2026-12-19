@@ -7,6 +7,8 @@ import re
 
 from psycopg.types.json import Jsonb
 import cloud_read
+import capacity
+import native
 from bootstrap import digest
 from repository import Conflict
 from secret_store import ProjectStore, SecretStore
@@ -15,9 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = json.loads((ROOT / "src/installation.json").read_bytes())
 SOURCE = json.loads((ROOT / "src/catalog.json").read_bytes())["version"]
 OPTIONS = json.loads((ROOT / "src/plan-options.json").read_bytes())
-TARGETS = json.loads((ROOT / "fixtures/direct.json").read_bytes())
+TARGETS = native.installation_targets()
 POOLS = {cloud["id"] + "/" + region for cloud in POLICY["clouds"] for region in cloud["regions"]}
-MODEL = digest([POLICY, SOURCE, OPTIONS, "capacity-cost/v1"])
+MODEL = digest([POLICY, SOURCE, OPTIONS, "capacity-cost/v2"])
 ENGINEER = ["import-inventory", "sample-inventory", "collect-inventory", "assess-plan"]
 REVIEWER = ["issue-reference", "revoke-reference"]
 UNITS = ["ECS", "vCPU", "内存", "磁盘", "负载均衡", "快照"]
@@ -106,7 +108,7 @@ def calculate(plan, inventory, store: SecretStore):
     require(plan["format"] == "aevp-plan/v1" and plan["source"] == SOURCE and plan["policy"] == POLICY["version"])
     require(plan["hubMode"] in ("shared", "isolated") and type(plan["gitops"]) is bool)
     require(type(plan["targets"]) is list and 1 <= len(plan["targets"]) <= len(TARGETS))
-    rows, networks, names = [], set(), set()
+    rows, networks, names = [], {}, set()
     for item in plan["targets"]:
         fields(item, "cloud name config zone rep net run")
         name, cloud, v, r = (item[k] for k in ("name", "cloud", "config", "run"))
@@ -155,8 +157,11 @@ def calculate(plan, inventory, store: SecretStore):
         if any(network.overlaps(IPv4Network(x)) for x in policy["reserved"] + pool["reserved"]):
             errors.append("VPC 与保留地址重叠")
         if net in networks:
-            (warnings if plan["hubMode"] == "isolated" else errors).append("跨云 VPC 重叠")
-        networks.add(net)
+            if cloud in networks[net]:
+                errors.append("同云 VPC 重叠")
+            else:
+                (warnings if plan["hubMode"] == "isolated" else errors).append("跨云 VPC 重叠")
+        networks.setdefault(net, set()).add(cloud)
         if zones > min(policy["zones"], len(pool["workersByZone"])) or any(
                 peak // zones > n for n in pool["workersByZone"][:zones]):
             errors.append("可用区或 Worker 容量不足")
@@ -167,7 +172,6 @@ def calculate(plan, inventory, store: SecretStore):
             errors.append("系统盘不足")
         if zones == 1:
             warnings.append("单区无冗余")
-        # Exactly one allowed target per cloud, hence no shared pool within a plan.
         for unit, used, left in zip(UNITS, demand, pool["available"]):
             if used > left:
                 errors.append(unit + " 超额")
@@ -177,7 +181,14 @@ def calculate(plan, inventory, store: SecretStore):
         tasks = schedule(cloud, v, r, start, end, plan["gitops"], disk, lb)
         rows.append(dict(name=name, pool=pool_id, tasks=tasks, target=target, peak=peak,
                          demand=demand, binding=binding, errors=errors, warnings=warnings, hourlyFen=hourly))
-    return dict(targets=rows, monthlyFen=sum(row["hourlyFen"] for row in rows)*720,
+    monthly = sum(row["hourlyFen"] for row in rows)*720
+    total, _ = capacity.totals([capacity.reservation(plan, dict(targets=rows, monthlyFen=monthly))])
+    for error in capacity.issues(total, inventory, monthly):
+        members = [row for row in rows if error.startswith(row["pool"] + " ")]
+        if len(members) > 1:
+            for row in members:
+                row["errors"].append(error)
+    return dict(targets=rows, monthlyFen=monthly,
                 blocked=any(row["errors"] for row in rows), model=MODEL, verdict="NOT_TESTED")
 
 
@@ -194,6 +205,7 @@ def handle(db, account, action, data):
         fields(data, "slot version")
         integer(data["version"], 0, 2147483646)
         return store.change(data["slot"], data["version"], action == "revoke-reference")
+    capacity.lock(db)
     db.execute("LOCK TABLE inventories IN SHARE ROW EXCLUSIVE MODE")
     current = latest(db)
     if action in ("sample-inventory", "import-inventory", "collect-inventory"):
@@ -210,6 +222,8 @@ def handle(db, account, action, data):
         if current and current[0] == key:
             return
         if current and captured <= current[1]:
+            raise Conflict()
+        if capacity.active(db):
             raise Conflict()
         db.execute("INSERT INTO inventories VALUES (%s,%s,%s,%s)", (key, captured, Jsonb(data), collected))
         return
@@ -231,7 +245,8 @@ def snapshot(db, account):
     inventory = None
     if current:
         expires = current[1] + timedelta(days=1)
-        inventory = dict(digest=current[0], collected=current[3], capturedAt=current[1].isoformat(), expires=expires.isoformat(),
+        inventory = dict(available={k:v["available"] for k,v in current[2]["pools"].items()},
+                         zones={k:v["workersByZone"] for k,v in current[2]["pools"].items()}, digest=current[0], collected=current[3], capturedAt=current[1].isoformat(), expires=expires.isoformat(),
                          rates={name:pool["fenPerHour"] for name,pool in current[2]["pools"].items()},
                          pools=list(current[2]["pools"]), fresh=current[1] <= now < expires)
     refs = {s: store.describe(s) for s in sorted(store.slots)}

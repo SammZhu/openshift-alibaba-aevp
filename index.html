@@ -873,10 +873,36 @@ function conflicts(batch){
  }
  return issues
 }
+let receiptLink=null
+function canonical(value){
+ if(Array.isArray(value))return '['+value.map(canonical).join(',')+']'
+ if(value&&typeof value==='object')return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}'
+ return JSON.stringify(value)
+}
+async function sha256(value){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(value)))
+ return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('')
+}
+async function importReceipt(file){
+ receiptLink=null;approved=false
+ const input=planInput()
+ try{
+  if(!input||!file||file.size>8192)throw Error()
+  const {receipt:r,digest}=JSON.parse(await file.text())
+  if(r.format!=='aevp-receipt/v1'||r.outcome!=='Succeeded'||r.verdict!=='NOT_TESTED'||
+    !/^[a-f0-9]{24}$/.test(r.execution)||await sha256(r)!==digest||await sha256(input)!==r.inputDigest||
+    canonical(input)!==canonical(planInput()))throw Error()
+  receiptLink={snapshot:canonical(input),execution:r.execution,receiptDigest:digest,inputDigest:r.inputDigest}
+ }catch{toast('回执与安装输入不匹配，未关联')}
+ render()
+}
+function linkedInput(){
+ return receiptLink&&canonical(planInput())===receiptLink.snapshot?receiptLink:null
+}
 function planInput(){
  const batch=targets()
  if(!batch.length||quotaMode!==0||conflicts(batch.map(describe)).length||
-    batch.some(c=>c.name!==initial(c.cloud).cluster_name))return null
+    batch.some(c=>![initial(c.cloud).cluster_name,c.cloud?'apsara-east':'public-east'].includes(c.name)))return null
  return {format:'aevp-plan/v1',policy:installation.version,source:catalog.version,hubMode:mode?'isolated':'shared',gitops,
    targets:batch.map(({name,cloud,zone,rep,net,config,run})=>({name,cloud,zone,rep,net,config,run}))}
 }
@@ -894,7 +920,9 @@ function review(){
  }).join('')+
  '<div class="panel topgap"><h2>演练设置</h2><div class="fields">'+select('scenario','场景',['正常流程','首个目标模拟失败并重试','首个目标模拟阻塞'],scenario)+select('gitops','ACM 应用交付',['仅核对纳管','纳管及 GitOps 交付'],+gitops)+'</div>'+
  note('只演练步骤与验收判定。真实写操作、回归、身份变更和计费测试均须单独授权。隔离域分别确认。')+
- '<div class="topgap">'+checkbox('approve','确认目标和参数，仅启动离线模拟',approved)+'</div><div class="space endbar">'+'<span class="small">后端复算限标准配额及 public-lab / apsara-lab</span>'+action('exportPlan','导出复算输入','',!planInput())+action('revise','返回向导')+action('launch','生成演练并开始 →','primary',!!issues.length||!approved||!batch.length)+'</div></div>'
+ '<div class="topgap"><label>关联成功预检回执（可选）<input type="file" accept=".json" data-field="receiptFile"></label>'+
+ (linkedInput()?note('已匹配预检 '+receiptLink.execution+' · 签名由项目控制台复核'):'')+'</div>'+
+ '<div class="topgap">'+checkbox('approve','确认目标和参数，仅启动离线模拟',approved)+'</div><div class="space endbar">'+'<span class="small">后端复算限标准配额及 public-lab、apsara-lab、public-east、apsara-east</span>'+action('exportPlan','导出复算输入','',!planInput())+action('revise','返回向导')+action('launch','生成演练并开始 →','primary',!!issues.length||!approved||!batch.length)+'</div></div>'
 }
 function empty(t,desc,dest,btn){return '<div class="panel"><h2>'+t+'</h2><p class="dim">'+desc+'</p><div class="topgap">'+action('nav:'+dest,btn,'primary')+'</div></div>'}
 const runState={cancelled:'已终止',pending:'等待中',running:'执行中',paused:'已暂停',failed:'失败',blocked:'已阻塞',passed:'模拟通过',skipped:'未安排',approval:'待模拟确认'}
@@ -942,6 +970,7 @@ function start(){
  const batch=targets().map(describe)
  if(!approved||approvalSnapshot!==confirmation()||!batch.length||conflicts(batch).length||runs.some(x=>!x.finished))return
  current=makeRun(batch,scenario,runs.length+1)
+ current.link=linkedInput();receiptLink=null
  runs.unshift(current)
  for(const t of batch)fleet[t.id].run=newRun()
  scenario=0;section=0;showReview=false;approved=false;screen='runs';openRun=0;begin(current)
@@ -1027,11 +1056,12 @@ function reports(){
  const r=current
  return title('工程验收报告','仅限演练 · 当前版本未连接真实环境',chooseRun()+action('export','导出脱敏 JSON')+action('print','打印 / PDF'))+
  '<div class="panel"><div class="space"><h2>'+r.id+' / '+(r.mode?'独立双 Hub':'共享 Hub')+'</h2>'+badge(r.state)+'</div><div class="small">'+r.date+' · 来源 '+catalog.version.slice(0,8)+'</div><div class="numbers topgap">'+[['目标集群',r.batch.length],['模拟完成',r.cursor+' / '+r.tasks.length],['重试次数',r.tasks.reduce((n,t)=>n+Math.max(0,t.attempts-1),0)],['实机结论','未实测']].map(([label,n])=>'<div class="metric"><small>'+label+'</small><b>'+n+'</b></div>').join('')+'</div><div class="topgap">'+note('模拟完成仅表示流程走通。未连接云端、ACM 或执行器，不能登记实机通过。',true)+'</div></div>'+
- '<div class="panel topgap" data-evidence><div class="space"><h2>证据分级</h2>'+chip('未签名 · 本地导出','hold')+'</div><p>E0 无结果　 E1 过程记录　 E2 模拟完成</p><div class="small">脱敏 JSON 使用目标序号，移除凭据引用、地址、参数、事件和集群名称。请用 evidence.yml 签名、归档和复核。打印保留页面细节，仅供内部查看。</div></div>'+
+ '<div class="panel topgap" data-evidence><div class="space"><h2>证据分级</h2>'+chip(r.link?'未签名 · 已关联预检 '+r.link.execution:'未签名 · 本地导出','hold')+'</div><p>E0 无结果　 E1 过程记录　 E2 模拟完成</p><div class="small">脱敏 JSON 使用目标序号，移除凭据引用、地址、参数、事件和集群名称。普通报告用 evidence.yml 归档。已关联的 v3 报告须交给项目控制台复核并签名。打印保留页面细节，仅供内部查看。</div></div>'+
  r.batch.map((c,n)=>'<div class="panel topgap"><div class="space"><h2>目标 '+(n+1)+' · '+c.name+' · '+clouds[c.cloud]+'</h2>'+chip(c.hub+' / '+c.set)+'</div><details><summary>资源预评估 · '+quotaLabels[r.quota]+'</summary>'+assessmentPanel(r.assessment[n],r.quota)+'</details><details><summary>ACM 计划快照</summary>'+codeBlock(c.acm)+'</details><details><summary>六阶段执行状态</summary>'+phaseTable(r,c,false)+'</details><div class="listrow"><b>验收项</b><b>需补充的现场证据</b><b>模拟状态</b></div>'+acceptance(r,c).map(x=>'<div class="listrow"><span>'+x.name+'</span><span class="small">'+x.need+'</span>'+'<span>'+x.grade+' · '+badge(x.state)+'</span></div>').join('')+'</div>').join('')
 }
 function reportJSON(r){
- return {format:'aevp-evidence/v2',policyDigest,policy:installation.version,createdAt:r.createdAt,mode:'simulation',hubMode:r.mode?'isolated':'shared',
+ const binding=r.link?{format:'aevp-evidence/v3',inputDigest:r.link.inputDigest,receiptDigest:r.link.receiptDigest}:{format:'aevp-evidence/v2'}
+ return {...binding,policyDigest,policy:installation.version,createdAt:r.createdAt,mode:'simulation',hubMode:r.mode?'isolated':'shared',
   liveEvidence:false,verdict:'NOT_TESTED',source:catalog.version,runId:r.id,state:r.state,quota:r.quota,
   targets:r.batch.map((c,n)=>{
    const tasks=r.tasks.filter(t=>t.uid===c.id)
@@ -1109,6 +1139,7 @@ dlg.addEventListener('submit',e=>{
 function change(e){
  const t=e.target,k=t.dataset.field,v=Number(t.value)
  if(!k)return
+ if(k==='receiptFile')return importReceipt(t.files[0])
  if(k==='ledgerFile')return importLedger(t.files[0])
  const c=fleet[focus]
  tech=!!document.getElementById('technical')?.open

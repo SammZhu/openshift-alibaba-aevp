@@ -1,0 +1,30 @@
+---
+- name: Verify the signed offline report against an independent key and expected execution
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require explicit trust inputs
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - bundle_file is match('^/')
+          - trust_file is match('^/')
+          - expected_frozen is match('^[a-f0-9]{64}$')
+          - expected_execution is match('^[a-f0-9]{24}$')
+          - expected_attempt | string is match('^[1-9][0-9]*$')
+    - name: Verify both signatures and compare the plan, receipt and task projection
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - backend/verify_linked.py
+          - "{{ bundle_file }}"
+          - "{{ trust_file }}"
+          - "{{ expected_frozen }}"
+          - "{{ expected_execution }}"
+          - "{{ expected_attempt }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: checked
+    - ansible.builtin.debug:
+        msg: "{{ checked.stdout }}"

@@ -11,9 +11,9 @@
           - revision is match('^[a-f0-9]{40}$')
           - monthly_fen is integer and monthly_fen > 0
           - limit_fen is integer and monthly_fen <= limit_fen
-          - targets | length in [1,2]
+          - targets | length in [1,2,3,4]
           - targets | unique | length == targets | length
-          - targets | difference(['public-lab','apsara-lab']) | length == 0
+          - targets | difference(['public-lab','apsara-lab','public-east','apsara-east']) | length == 0
     - name: Verify each planned stage sequence locally
       ansible.builtin.assert:
         that:

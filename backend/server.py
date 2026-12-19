@@ -10,6 +10,8 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import receipts
 from repository import Conflict, Repository
 import bootstrap
 import planning
@@ -19,7 +21,6 @@ from controlplane import runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = json.loads((ROOT / "src/architecture.json").read_text())
-sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "persistence"))
 import execution
 import registration
@@ -29,7 +30,7 @@ DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
     "engineer": install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": install_gate.REVIEWER + planning.REVIEWER + ["accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
+    "reviewer": install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -57,8 +58,9 @@ class Workspace:
         self.folder.mkdir(mode=0o700, exist_ok=True)
         self.repository = Repository(self.folder / "git")
         self.database = DATABASES[account]
-        if self.mirror:
-            with connect(self.database) as db:
+        with connect(self.database) as db:
+            self.signer = receipts.signer(self.folder, db)
+            if self.mirror:
                 self.mirror.reconcile(bootstrap.load(db, account)["resources"])
 
     def archive(self, action, key):
@@ -73,6 +75,8 @@ class Workspace:
 
     def snapshot(self, role):
         with connect(self.database) as db:
+            # Queue state, receipts and holds must describe the same committed instant.
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             platform = bootstrap.load(db, self.account)
             platform["architecture"] = {
                 "recommended": BASELINE["recommended"], "supported": BASELINE["supported"],
@@ -126,6 +130,9 @@ class Workspace:
         return route
 
     def handle(self, action, data, validators, actor):
+        if action == "link-evidence":
+            with connect(self.database) as db:
+                return receipts.link(db, self, data, actor)
         if action in install_gate.ENGINEER + install_gate.REVIEWER:
             with connect(self.database) as db:
                 return install_gate.handle(db, self, action, data, actor)
@@ -274,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.path.startswith("/api/v1/") or action not in PERMISSIONS[role]:
                 return self.reply(403, {"error": "permission"})
             size = int(self.headers.get("Content-Length", "0"))
-            check(0 < size <= (16384 if action in planning.ENGINEER else 1024) and self.headers.get_content_type() == "application/json")
+            check(0 < size <= (262144 if action == "link-evidence" else 16384 if action in planning.ENGINEER else 1024) and self.headers.get_content_type() == "application/json")
             data = json.loads(self.rfile.read(size), object_pairs_hook=planning.unique)
             check(isinstance(data, dict))
             with workspace.worker.lock:
@@ -295,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.process()
-        except (Invalid, ValueError, TypeError, RecursionError):
+        except (Invalid, ValueError, TypeError, RecursionError, KeyError, IndexError):
             self.reply(400, {"error": "invalid"})
         except FileNotFoundError:
             self.reply(404, {"error": "missing"})

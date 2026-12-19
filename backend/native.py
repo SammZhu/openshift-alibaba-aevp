@@ -30,6 +30,14 @@ class Direct:
         return bool(cls.inventory())
 
 
+def installation_targets():
+    # Extra lab identities are only for installation, never for GitOps or live registration.
+    targets = Direct.inventory()
+    for cloud, name in enumerate(("public-east", "apsara-east")):
+        targets[name] = dict(uid="direct-"+name, cloud=cloud, ready=True, clusterID="sample-"+name)
+    return targets
+
+
 class Manual:
     name = "Manual"
     capabilities = ["overlay", "manual-release"]

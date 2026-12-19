@@ -13,11 +13,14 @@ from psycopg.types.json import Jsonb
 from ledger import connect, prepare, advance
 import native
 import install_gate
+import receipts
 import registration
 from repository import Conflict
 
 
-def log(db, ident, phase, message):
+def log(db, ident, phase, message, signer=None):
+    if phase in ("Succeeded","Failed","Cancelled"):
+        receipts.close(db, ident, phase, signer)
     db.execute("""UPDATE executions SET phase=%s,updated_at=clock_timestamp(),
                  logs=array_append(logs, to_char(clock_timestamp() AT TIME ZONE 'UTC','HH24:MI:SS') || ' UTC ' || %s)
                  WHERE id=%s""", (phase, message, ident))
@@ -42,6 +45,7 @@ def enqueue(db, kind, target, key, payload):
     db.execute("""INSERT INTO executions(id,request_key,kind,target,payload,phase)
                   VALUES (%s,%s,%s,%s,%s,'Queued')""", (ident,key,kind,target,Jsonb(payload)))
     log(db, ident, "Queued", "Queued")
+    return ident
 
 
 def review(db, target, key):
@@ -97,7 +101,7 @@ def allowed_fields(kind, fields):
         if set(fields) != {"frozen","revision","monthly_fen","limit_fen","targets","sequences"}:
             return False
         names, stages = fields["targets"], fields["sequences"]
-        return (type(names) is list and 1 <= len(names) <= 2 and all(type(n) is str and n in native.Direct.inventory() for n in names)
+        return (type(names) is list and 1 <= len(names) <= 4 and all(type(n) is str and n in native.installation_targets() for n in names)
                 and len(set(names)) == len(names) and type(stages) is list and len(stages) == len(names)
                 and all(type(seq) is list and 1 <= len(seq) <= 64 and all(type(j) is int and 0 <= j <= 5 for j in seq)
                         and sorted(seq) == seq for seq in stages)
@@ -192,6 +196,7 @@ class Worker(threading.Thread):
                 with self.lock, connect(space.database) as db:
                     if key != "install-"+payload["frozen"]:
                         raise Conflict()
+                    install_gate.check_hold(db, space, ident, payload["frozen"])
                     args = install_gate.prepare(db, space, payload)
             elif kind == "Review":
                 info = registration.probe(space.account, target)
@@ -216,14 +221,14 @@ class Worker(threading.Thread):
                     log(db, ident, "Failed", result)
                 else:
                     if kind == "Installation":
-                        install_gate.recheck(db, space, payload["frozen"], "Approved")
+                        install_gate.check_hold(db, space, ident, payload["frozen"])
                     elif kind == "Release":
                         if space.route(db, target, payload["revision"], self.validators) != payload:
                             raise Conflict()
                         record_release(db, self.validators, target, key.removeprefix("release-"+target+"-"), payload)
                     else:
                         registration.register(db, space.account, target)
-                    log(db, ident, "Succeeded", "Ansible checks passed. No cluster writes")
+                    log(db, ident, "Succeeded", "Ansible checks passed. No cluster writes", space.signer)
         except Exception as error:
             with self.lock, connect(space.database) as db:
                 phase = db.execute("SELECT phase FROM executions WHERE id=%s FOR UPDATE", (ident,)).fetchone()[0]
