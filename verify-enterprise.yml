@@ -66,6 +66,11 @@
             argv: ["{{ ansible_playbook_python }}", integration/enterprise_check.py, "{{ lab_dir.path }}"]
             chdir: "{{ playbook_dir }}"
           register: enterprise
+        - name: Verify SSO redirects, revocation and key rollover in Chrome
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/sso_check.py, "{{ lab_dir.path }}"]
+            chdir: "{{ playbook_dir }}"
+          register: sso_result
         - name: Collect API updates while the manager runs
           ansible.builtin.command:
             argv: ["{{ ansible_playbook_python }}", integration/manager.py, "{{ assets }}",
@@ -90,15 +95,29 @@
             - [-m, enterprise.stream, "{{ audit_dir.path }}/audit.json"]
             - [integration/enterprise_check.py, permissions]
           register: recovery
+        - name: Rehearse controlled AAP ledger failover
+          ansible.builtin.include_tasks: enterprise/failover.yml
         - name: Report validation outcomes
           ansible.builtin.debug:
-            msg: "{{ enterprise.stdout_lines + stream.stdout_lines + (recovery.results | map(attribute='stdout') | list) }}"
+            msg: "{{ enterprise.stdout_lines + sso_result.stdout_lines + stream.stdout_lines + (recovery.results | map(attribute='stdout') | list) }}"
       always:
         - name: Stop the instance started by this play
           ansible.builtin.command:
             argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/data", -m, fast, -w, stop]
-          when: started is defined and started is succeeded
+          when: started is defined and started is succeeded and not (fenced is defined and fenced is succeeded)
         - name: Remove only the temporary lab and retain signed evidence
           ansible.builtin.file:
             path: "{{ lab_dir.path }}"
             state: absent
+    - name: Reject unsafe OSS policy fixtures and restore after the database is gone
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/vault.py, "{{ audit_dir.path }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+
+- name: Retain the signed copy through the documented archive entry point
+  ansible.builtin.import_playbook: archive.yml
+  vars:
+    archive_action: store
+    audit_path: "{{ audit_dir.path }}"
+    trusted_public_key: "{{ audit_dir.path }}/archive.pem"

@@ -15,6 +15,8 @@
 | [review-operator.yml](../review-operator.yml) | 离线生成审批数据，不访问集群 |
 | [verify-supply-chain.yml](../verify-supply-chain.yml) | 生成并复核本地 OCI 归档签名和 SBOM |
 | [verify-enterprise.yml](../verify-enterprise.yml) | [连续采集与应用角色防删除、共享账本、OIDC](ENTERPRISE.md) |
+| [archive.yml](../archive.yml) | [独立存储与 OSS WORM 策略模拟](ENTERPRISE.md#独立存储与-oss-worm) |
+| [rehearse-release.yml](../rehearse-release.yml) | [手动发行预演及模拟审批](ENTERPRISE.md#发行签名准备) |
 | [verify-audit.yml](../verify-audit.yml) | 独立复验脱敏审计快照 |
 | [verify-release.yml](../verify-release.yml) | 离线演练 Cosign 清单签名和 SPDX 证明 |
 | [verify-certification.yml](../verify-certification.yml) | 根据两个镜像摘要渲染并复验候选清单，生成认证准备记录 |
@@ -101,7 +103,7 @@ ansible-playbook -i localhost, verify-audit.yml -e "audit_path=$AUDIT_DIR" -e "t
 
 - 启动前按 runName 回读 ValidationRun，验证目标 UID、托管标签、审批引用、作业键、计划、请求 UID、运行状态及有效期。过期、取消、替换、缺少回写绑定时不启动。模拟执行器角色可按名称读取同命名空间任意 ValidationRun，不可列举或修改它们。
 - 默认单机 SQLite 账本按 jobID 占位后才启动。重建适配器仍复用同一文件。响应丢失后只查询，匹配同一模板和完整变量，多个结果或字段漂移阻断。首次查不到时等待下一轮，超过 20 页停止。持续无结果时须人工核对远端作业，禁止通过删除账本强制重发。撤销后请求取消，迟到成功不覆盖撤销。
-- 回归覆盖并发、丢响应、暂不可见、歧义、取消、替换和回执写回。测试结束删除实验账本。[PostgreSQL 共享账本](ENTERPRISE.md#aap-共享账本)另测同机多进程竞争与丢响应接管。现场仍需 HTTPS、独立令牌、多主机容灾验收、受控重试、定时轮询和 AAP 实机验收。跨系统操作无法由本机账本保证恰好一次。
+- 回归覆盖并发、丢响应、暂不可见、歧义、取消、替换和回执写回。测试结束删除实验账本。[PostgreSQL 共享账本](ENTERPRISE.md#aap-共享账本)另测同机多进程竞争、流复制、只读窗口阻断和备用库提升后的丢响应接管。现场仍需 HTTPS、独立令牌、多主机容灾验收、受控重试、定时轮询和 AAP 实机验收。跨系统操作无法由本机账本保证恰好一次。
 
 ## 审批与接管
 
@@ -142,7 +144,9 @@ ansible-playbook -i localhost, verify-supply-chain.yml -e verify_only=true -e "t
 
 ## 发行签名演练
 
-先执行带 build_images 的 verify-operator.yml 和 verify-supply-chain.yml。第一次联网下载并核对 [Cosign 3.1.7](https://github.com/sigstore/cosign/releases/tag/v3.1.7)，离线时预置相应平台的可执行文件 `.ansible/cosign-3.1.7` 并省略 download_assets。支持 Linux amd64 和 macOS arm64。
+完整流程从[发行预演入口](ENTERPRISE.md#发行签名准备)开始。以下是已有构建及供应链证据后的分步复验，需在 Git 工作副本运行。
+
+先给 verify-operator.yml 添加 `-e build_images=true`，完成后再运行 verify-supply-chain.yml。第一次联网下载并核对 [Cosign 3.1.7](https://github.com/sigstore/cosign/releases/tag/v3.1.7)，离线时预置相应平台的可执行文件 `.ansible/cosign-3.1.7` 并省略 download_assets。支持 Linux amd64 和 macOS arm64。
 
 ```sh
 ansible-playbook -i localhost, verify-release.yml -e download_assets=true

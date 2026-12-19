@@ -1,0 +1,76 @@
+---
+- name: Prepare a second private socket
+  ansible.builtin.file:
+    path: "{{ lab_dir.path }}/secondary"
+    state: directory
+    mode: '0700'
+- name: Clone a streaming standby on the private primary socket
+  ansible.builtin.command:
+    argv: ["{{ pg_bin }}/pg_basebackup", -D, "{{ lab_dir.path }}/replica", -R, -X, stream, -c, fast]
+- name: Exercise primary loss after the AAP response is lost
+  block:
+    - name: Start the read-only standby
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/replica", -l, "{{ lab_dir.path }}/replica.log",
+               -o, "-c listen_addresses='' -k {{ lab_dir.path }}/secondary -p 5432", -w, start]
+      register: replica
+    - name: Submit once and keep the simulated controller alive across failover
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/failover.py]
+        chdir: "{{ playbook_dir }}"
+      async: 200
+      poll: 0
+      register: handoff
+    - name: Wait for the ambiguous launch
+      ansible.builtin.wait_for:
+        path: "{{ lab_dir.path }}/claimed"
+        timeout: 25
+    - name: Require the pending claim on the standby before fencing
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -h, "{{ lab_dir.path }}/secondary", -XAt, -c,
+               "SELECT count(*) FROM dispatch WHERE result IS NULL AND remote IS NULL AND pg_is_in_recovery()"]
+      register: replay
+      until: replay.stdout == '1'
+      retries: 15
+      delay: 1
+      changed_when: false
+    - name: Fence the old primary before promotion
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/data", -m, fast, -w, stop]
+      register: fenced
+    - name: Signal the read-only interval
+      ansible.builtin.file:
+        path: "{{ lab_dir.path }}/fenced"
+        state: touch
+        mode: '0600'
+    - name: Require fail-closed behavior with no writable host
+      ansible.builtin.wait_for:
+        path: "{{ lab_dir.path }}/blocked"
+        timeout: 20
+    - name: Promote the only remaining instance
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/replica", -w, promote]
+    - name: Permit reconciliation on the new writer
+      ansible.builtin.file:
+        path: "{{ lab_dir.path }}/promoted"
+        state: touch
+        mode: '0600'
+    - name: Require one launch across promotion and replay
+      ansible.builtin.async_status:
+        jid: "{{ handoff.ansible_job_id }}"
+      register: reconciled
+      until: reconciled.finished | bool
+      retries: 12
+      delay: 1
+    - ansible.builtin.debug:
+        msg: "{{ reconciled.stdout }}"
+  always:
+    - name: Stop the standby or promoted primary
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/replica", -m, fast, -w, stop]
+      when: replica is defined and replica is succeeded
+    - name: Remove completed async metadata
+      ansible.builtin.async_status:
+        jid: "{{ handoff.ansible_job_id }}"
+        mode: cleanup
+      when: handoff is defined and handoff.ansible_job_id is defined

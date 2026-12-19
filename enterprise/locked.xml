@@ -1,0 +1,6 @@
+<WormConfiguration>
+  <WormId>AEVP-LAB</WormId>
+  <State>Locked</State>
+  <RetentionPeriodInDays>365</RetentionPeriodInDays>
+  <CreationDate>2026-01-01T00:00:00</CreationDate>
+</WormConfiguration>

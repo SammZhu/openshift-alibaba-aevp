@@ -111,6 +111,34 @@
                    "{{ release }}/signing-plan.json", "{{ cosign }}"]
             chdir: "{{ playbook_dir }}"
           changed_when: false
+        - name: Record the rehearsal checkout for the simulated tag and approval
+          ansible.builtin.command:
+            argv: [git, rev-parse, --verify, HEAD]
+            chdir: "{{ playbook_dir }}"
+          register: checkout
+          changed_when: false
+        - name: Evaluate tag protection, two-person approval and registry comparison fixtures
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", packaging/preflight.py, "{{ output }}",
+                   packaging/release-policy.yml, "{{ checkout.stdout }}"]
+            chdir: "{{ playbook_dir }}"
+          register: rehearsal
+          changed_when: false
+        - name: Retain the release rehearsal evidence
+          ansible.builtin.copy:
+            content: "{{ rehearsal.stdout }}"
+            dest: "{{ release }}/preflight.json"
+            mode: '0600'
+        - name: Refuse drift in approval scope, event identity, manifests and SBOM
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", tests/preflight.py, "{{ output }}", "{{ checkout.stdout }}"]
+            chdir: "{{ playbook_dir }}"
+          changed_when: false
+        - name: Sign and verify the preflight with the ephemeral key
+          ansible.builtin.command:
+            argv: "{{ [cosign, item] + (signing_flags if item == 'sign-blob' else verification_flags) + ['--bundle','preflight.sigstore.json','preflight.json'] }}"
+            chdir: "{{ release }}"
+          loop: [sign-blob, verify-blob]
         - name: Save the rehearsal result with publication disabled
           ansible.builtin.copy:
             dest: "{{ release }}/gate.json"

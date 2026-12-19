@@ -10,7 +10,25 @@ function notify(message){
   $('notice').textContent=message
   timer=setTimeout(()=>$('notice').textContent='',4500)
 }
-function logout(){
+let sso=false
+$('authorize').onclick=()=>location.assign('/sso/start')
+fetch('/auth-mode').then(r=>r.json()).then(mode=>{
+  if(!mode.sso)return
+  sso=true
+  $('bearer').hidden=true
+  $('sso').hidden=false
+  request('workspace',undefined,undefined,true)
+}).catch(()=>notify('无法读取登录模式。'))
+async function logout(){
+  if(sso){
+    try {
+      const response=await fetch('/api/logout',{method:'POST'})
+      if(!response.ok)return notify('退出失败，请重试。')
+    }catch{return notify('退出失败，请检查连接并重试。')}
+  }
+  clearLogin()
+}
+function clearLogin(){
   model=null
   key=''
   tab='overview'
@@ -98,19 +116,19 @@ function render(){
   $('console').innerHTML='<div class="shell"><aside><div class="brandmark">AEVP　/　PORTAL</div><nav>'+
     Object.entries(tabs).map(([k,t])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+t+'</button>').join('')+
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
-    '<div class="row">'+badge(model.account+' / '+roles[model.role]+(model.identity?' · OIDC '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
+    '<div class="row">'+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
     '<button data-refresh>刷新数据</button></div>'+({overview,quick,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
-async function request(action='workspace',data,nextTab){
+async function request(action='workspace',data,nextTab,probe=false){
   if(busy)return
   busy=true
   $('notice').textContent='正在处理…'
   clearTimeout(timer)
   try {
     const response=await fetch('/api/v1/'+action,{method:data?'POST':'GET',cache:'no-store',
-      headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(data)})
-    if(response.status===401){logout();return notify('令牌无效或已过期，请重新登录。')}
+      headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:JSON.stringify(data)})
+    if(response.status===401){clearLogin();if(probe){$('notice').textContent='';return}return notify('令牌无效或已过期，请重新登录。')}
     if(!response.ok)return notify(response.status===409?'状态已改变、配置相同或校验未通过，请刷新核对。':'请求被拒绝或服务不可用。')
     model=await response.json()
     if(nextTab)tab=nextTab

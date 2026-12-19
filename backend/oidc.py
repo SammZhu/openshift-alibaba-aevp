@@ -16,7 +16,7 @@ def unique(pairs):
 
 class Verifier:
     def __init__(self, path, accounts, roles):
-        config = json.loads(Path(path).read_bytes(), object_pairs_hook=unique)
+        config = path if isinstance(path, dict) else json.loads(Path(path).read_bytes(), object_pairs_hook=unique)
         self.issuer = config["issuer"]
         parsed = urlsplit(self.issuer)
         self.audience = config["audience"]
@@ -43,7 +43,7 @@ class Verifier:
         if not self.keys or not self.groups:
             raise ValueError("empty identity policy")
 
-    def authenticate(self, header):
+    def authenticate(self, header, *, with_claims=False):
         if not header.startswith("Bearer ") or len(header) > 8200:
             return None
         token = header[7:]
@@ -68,6 +68,7 @@ class Verifier:
                 return None
             account, role = targets.pop()
             subject = hashlib.sha256(json.dumps([self.issuer, claims["sub"]]).encode()).hexdigest()
-            return account, role, subject
+            principal = (account, role, subject)
+            return (principal, claims) if with_claims else principal
         except (KeyError, ValueError, TypeError, OverflowError, jwt.PyJWTError):
             return None

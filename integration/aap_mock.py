@@ -14,7 +14,7 @@ from executor.aap import Controller
 
 
 @contextlib.contextmanager
-def mock():
+def mock(*, last_id=0):
     state = dict(jobs=[], drop=False, cancels=0, launches=0)
 
     class Handler(BaseHTTPRequestHandler):
@@ -50,7 +50,7 @@ def mock():
                 assert set(body) == {"extra_vars"}
                 assert set(body["extra_vars"]) == {"aevp_job","aevp_request","aevp_plan","aevp_namespace","aevp_run"}
                 state["launches"] += 1
-                job = dict(id=state["launches"], job_template=7, status="running",
+                job = dict(id=last_id+state["launches"], job_template=7, status="running",
                            extra_vars=json.dumps(body["extra_vars"]))
                 state["jobs"].append(job)
                 if state["drop"]:

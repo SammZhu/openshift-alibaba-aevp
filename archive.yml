@@ -1,0 +1,40 @@
+---
+- name: Archive or restore a signed stream in the isolated local OSS fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    vault: "{{ playbook_dir }}/artifacts/audit-vault"
+    vault_cli: ["{{ ansible_playbook_python }}", -m, enterprise.vault, "{{ archive_action }}",
+                "{{ vault }}", "{{ trusted_public_key }}", "{{ audit_path }}"]
+  tasks:
+    - name: Require explicit trusted input and local storage only
+      ansible.builtin.assert:
+        that:
+          - archive_action | default('') in ['store','restore']
+          - audit_path | default('') is match('^/')
+          - trusted_public_key | default('') is match('^/')
+          - vault == playbook_dir ~ '/artifacts/audit-vault'
+          - archive_action != 'restore' or archive_digest | default('') is match('^[0-9a-f]{64}$')
+          - oss_endpoint is not defined and oss_credentials is not defined
+    - name: Prepare the isolated local archive namespace
+      ansible.builtin.file:
+        path: "{{ vault }}"
+        state: directory
+        mode: '0700'
+      when: archive_action == 'store'
+    - name: Validate WORM policy fixture, verify signature, append once and read back
+      ansible.builtin.command:
+        argv: "{{ vault_cli + ['--days', (minimum_days | default(365)) | string] }}"
+        chdir: "{{ playbook_dir }}"
+      register: stored
+      when: archive_action == 'store'
+    - name: Report the object identifier for independent recovery
+      ansible.builtin.debug:
+        msg: "Local audit digest {{ stored.stdout }}"
+      when: archive_action == 'store'
+    - name: Restore only to a new directory after verification
+      ansible.builtin.command:
+        argv: "{{ vault_cli + ['--digest', archive_digest] }}"
+        chdir: "{{ playbook_dir }}"
+      when: archive_action == 'restore'

@@ -9,9 +9,11 @@
 <section id="signin"><div class="panel">
 <div class="brandmark">AEVP　/　ENGINEERING</div>
 <h1>进入项目控制台</h1>
-<p>使用本机临时令牌或 OIDC 演练模式下的合成访问令牌。请勿输入生产凭据。</p>
+<div id="sso" hidden><p>通过本机模拟身份源登录 north 工程师账号。</p>
+<button class="primary" id="authorize">企业 SSO 登录演练 →</button></div>
+<div id="bearer"><p>使用本机临时令牌或 OIDC 演练模式下的合成访问令牌。请勿输入生产凭据。</p>
 <label>访问令牌<input id="key" type="password" autocomplete="off" maxlength="8192"></label>
-<button class="primary" id="login">进入工作区 →</button>
+<button class="primary" id="login">进入工作区 →</button></div>
 <small>本地 PostgreSQL · 离线 GitOps · 仅模拟验收</small></div></section>
 <div id="console" hidden></div><div id="notice" role="status"></div>
 </body></html>

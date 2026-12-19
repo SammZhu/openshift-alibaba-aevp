@@ -1,0 +1,22 @@
+---
+- name: Verify the release rehearsal boundary before building
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Reject release credentials, external targets and publication
+      ansible.builtin.assert:
+        that:
+          - not publish | default(false) | bool
+          - signing_key is not defined and registry is not defined
+          - operator_image is not defined and operator_bundle is not defined
+          - not lookup('env','ACTIONS_ID_TOKEN_REQUEST_TOKEN')
+          - build_images is not defined and verify_only is not defined
+- name: Prepare OCI manager and bundle
+  ansible.builtin.import_playbook: verify-operator.yml
+  vars:
+    build_images: true
+- name: Generate local SBOMs and detached signatures
+  ansible.builtin.import_playbook: verify-supply-chain.yml
+- name: Verify Cosign evidence and simulate release governance
+  ansible.builtin.import_playbook: verify-release.yml

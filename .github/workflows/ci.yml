@@ -72,13 +72,12 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y podman
           fi
-      - name: Build and check both local images with no registry push
-        run: ansible-playbook -i localhost, verify-operator.yml -e download_assets=true -e build_images=true
-      - name: Sign and verify local OCI images and SBOMs with disposable keys
-        run: ansible-playbook -i localhost, verify-supply-chain.yml -e download_assets=true
-      - name: Rehearse Cosign signing and refuse publication
+      - name: Rehearse the complete manual release entry point without registry writes
+        run: ansible-playbook -i localhost, rehearse-release.yml -e download_assets=true
+      - name: Reject attempts to enable publishing
         run: |
-          ansible-playbook -i localhost, verify-release.yml -e download_assets=true
+          if ansible-playbook -i localhost, rehearse-release.yml -e publish=true > rejected-entry.log 2>&1; then exit 1; fi
+          grep 'not publish' rejected-entry.log
           if ansible-playbook -i localhost, verify-release.yml -e publish=true > rejected-release.log 2>&1; then exit 1; fi
           grep 'Offline rehearsal accepts no release targets' rejected-release.log
       - name: Validate review inputs and reject an unreviewed digest
@@ -109,7 +108,7 @@ jobs:
   apiserver:
     name: Kubernetes API admission and RBAC
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
@@ -125,7 +124,7 @@ jobs:
         run: ansible-playbook -i localhost, verify-platform.yml
       - run: ansible-playbook -i localhost, verify-operator.yml -e download_assets=true
       - run: ansible-playbook -i localhost, verify-apiserver.yml -e download_assets=true -e test_manager=true
-      - name: Verify enterprise identities, continuous audit and shared AAP transactions
+      - name: Verify Chrome SSO, audit storage, OSS WORM fixtures and AAP primary failover
         run: |
           export AEVP_PG_BIN="$(pg_config --bindir)"
           ansible-playbook -i localhost, verify-enterprise.yml
