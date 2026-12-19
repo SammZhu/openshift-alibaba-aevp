@@ -14,6 +14,8 @@
 
 [SSO 模式](ENTERPRISE.md#浏览器-sso)由源码 Portal 代理授权码交换。浏览器通过 /sso/start 和 /sso/callback 完成登录，只持有短时 HttpOnly 会话 Cookie，写入要求 Origin。POST /api/logout 撤销服务端会话。该模式禁用 Authorization 头及本地令牌，identity.provider 为 SSO。
 
+[HTTPS 模式](ENTERPRISE.md#https-与共享会话)通过 PostgreSQL 共享加密会话和一次性授权请求，使用独立角色 session_broker。浏览器退出时删除服务端记录。HTTP 演练仍使用内存会话。
+
 ## 接口
 
 路径均以 `/api/v1/` 开头。非 SSO 请求使用 `Authorization: Bearer <当前模式的访问令牌>`，写请求使用 application/json，限制 1024 字节。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。

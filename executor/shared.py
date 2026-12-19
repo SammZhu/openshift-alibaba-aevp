@@ -20,7 +20,7 @@ class Shared:
 def lab_connection(role):
     import os
     socket = os.environ["PGHOST"]
-    if not socket.startswith("/tmp/aevp-") or role not in {"audit_sink","audit_reader","aap_worker"}:
+    if not socket.startswith("/tmp/aevp-") or role not in {"audit_sink","audit_reader","aap_worker","recovery_reviewer","session_broker"}:
         raise ValueError("private lab roles only")
     return psycopg.connect(host=socket, port=5432, dbname="postgres", user=role,
                            options="-c search_path=public", connect_timeout=5)

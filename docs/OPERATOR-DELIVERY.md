@@ -146,18 +146,38 @@ ansible-playbook -i localhost, verify-supply-chain.yml -e verify_only=true -e "t
 
 完整流程从[发行预演入口](ENTERPRISE.md#发行签名准备)开始。以下是已有构建及供应链证据后的分步复验，需在 Git 工作副本运行。
 
-先给 verify-operator.yml 添加 `-e build_images=true`，完成后再运行 verify-supply-chain.yml。第一次联网下载并核对 [Cosign 3.1.7](https://github.com/sigstore/cosign/releases/tag/v3.1.7)，离线时预置相应平台的可执行文件 `.ansible/cosign-3.1.7` 并省略 download_assets。支持 Linux amd64 和 macOS arm64。
+先给 verify-operator.yml 添加 `-e build_images=true`，完成后再运行 verify-supply-chain.yml。第一次联网下载并核对 [Cosign 3.1.7](https://github.com/sigstore/cosign/releases/tag/v3.1.7)，离线时预置相应平台的可执行文件 `.ansible/cosign-3.1.7` 并省略 download_assets。签名演练支持 Linux amd64、Linux arm64 和 macOS arm64。
 
 ```sh
 ansible-playbook -i localhost, verify-release.yml -e download_assets=true
 ```
 
 - [演练入口](../verify-release.yml) 先复核原始签名、归档和 SBOM，提取两个 OCI manifest 的原始字节。使用独立临时 Cosign 密钥执行 sign-blob、attest-blob 和对应验签，检查证明内的 subject、摘要和完整 SPDX 内容，拒绝交叉签名。CI 无发布权限，不请求 OIDC。演练关闭公共透明日志和时间戳服务，降低的验证阈值仅限离线临时密钥。
-- 在 `artifacts/operator/release/` 检查两份 manifest、四份 Sigstore 文件、cosign.pub 和 gate.json。需要按已有摘要验收时，通过额外变量文件传入 expected_digests 映射，必须同时提供 manager 和 bundle 两个 `sha256:…` 值并完全匹配。只接受本次命令成功且 offlineVerification 为 PASS 的结果。releaseAuthorized 和 published 始终为 false，registryContent 为 NOT_VERIFIED。
+- 在 `artifacts/operator/release/` 检查两份 manifest、两份镜像配置、镜像与证明及计划的 Sigstore 文件、cosign.pub 和 gate.json。需要按已有摘要验收时，通过额外变量文件传入 expected_digests 映射，必须同时提供 manager 和 bundle 两个 `sha256:…` 值并完全匹配。只接受本次命令成功且 offlineVerification 为 PASS 的结果。releaseAuthorized 和 published 始终为 false，registryContent 为 NOT_VERIFIED。
 - [KMS 与工作流 OIDC 签名预演](ENTERPRISE.md#发行签名准备)产生经一次性密钥签名的 signing-plan.json，测试拒绝授权标志被替换及信任策略漂移。
 - 正式发布前，受保护的标签流水线需独立审批、重建发行 CSV、逐架构核对远端摘要和 SBOM、由 KMS 或可信 OIDC 身份执行[注册表镜像签名](https://docs.sigstore.dev/cosign/signing/signing_with_containers/)，并按发行信任策略[验签](https://docs.sigstore.dev/cosign/verifying/verify/)和复核证明。离线 blob 证明不等同于注册表签名。演练拒绝 publish、signing_key 和远端目标，仅为后续正式流水线准备证据。
 
+## 多架构索引
+
+常规 CI 和手动预演在 [GitHub 原生运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 分别运行 Linux amd64 与 arm64 的 rehearse-release.yml。范围限 Operator manager 和 OLM Bundle。单机预演仅生成当前平台的一套证据。工作流汇总作业下载同一提交的 operator-arch-amd64 与 operator-arch-arm64，核对预检签名、镜像配置、架构、清单和 SPDX 摘要，拒绝混用提交、交换架构或替换配置。每套公钥与证据一起传递，只用于离线一致性检查。
+
+在同一提交的 Git 工作副本离线复验时，先将上述两个产物分别解压至 `artifacts/multiarch/operator-arch-amd64/` 和 `artifacts/multiarch/operator-arch-arm64/`。各目录下应直接包含 release 和 supply-chain。需先缓存 Cosign，首次联网准备时可追加 `-e download_assets=true`。PR 工作流使用 GitHub 创建的临时合并提交，普通分支验收请选择 push 产物并核对 HEAD。
+
+```sh
+ansible-playbook -i localhost, verify-multiarch.yml
+```
+
+查看 artifacts/multiarch 下的 manager.index.json、bundle.index.json 和 index-plan.json。CI 的 operator-indexes 提供相同文件。它们只包含索引和检查计划，未上传镜像层。检查计划使用占位仓库，按架构列出 Preflight 容器检查。发行前需重新渲染正式 CSV、核对注册表中的子清单和索引摘要，并执行正式签名及安装升级验收。
+
 ## 认证证据
+
+首次在联网准备机缓存 [Red Hat Preflight 1.23.0](https://github.com/redhat-openshift-ecosystem/openshift-preflight/releases/tag/1.23.0)。每次核对 SHA-256 后仅运行 container、operator 帮助命令及架构参数检查，不提交认证。
+
+```sh
+ansible-playbook -i localhost, preflight-tools.yml -e download_assets=true
+```
+
+已有工具时去掉 download_assets。下方命令增加 `-e check_preflight_tools=true` 可将工具版本、摘要和 HELP_ONLY 写入计划。未启用时为 NOT_CHECKED。发行演练的 preflight.json 是模拟审批记录，Red Hat CLI 检查状态请看 certification-plan.json。
 
 使用已准备的 SDK 和虚拟环境，从仓库根目录运行下列命令。示例摘要与仓库均为合成输入。将两个参数换成受控仓库的运行镜像和 Bundle 摘要后，可生成对应的准备计划。
 
@@ -167,7 +187,7 @@ ansible-playbook -i localhost, verify-certification.yml -e operator_image=exampl
 
 默认流程校验两个不同的 SHA-256 引用、重新渲染候选 CSV、执行 SDK 与权限检查，生成 `artifacts/operator-candidate/certification-plan.json`。其中包含 13 份 CRD、CSV 和 annotations 的摘要。CI 保留合成计划、候选清单、签名材料、SBOM 和开发检查报告 7 天。它未下载远端 Bundle 或证明远端内容匹配。发行前需要核对仓库清单、签名及 SBOM。
 
-在明确授权的联网准备机上，使用经核验的 preflight 可执行文件和公开可拉取的真实运行镜像时，可在上述命令追加 `-e run_container_preflight=true`。此入口清空继承的凭据环境，使用新目录执行容器检查，不提交结果。CLI_EXIT_0 只记录进程退出状态，须复核结果目录。需要登录的镜像、连接 OpenShift 的 Operator 检查及向 Red Hat 提交均不在本轮自动化范围内。
+在明确授权的联网准备机上，使用上述缓存的固定版本 Preflight 可执行文件和公开可拉取的真实运行镜像时，可在上述命令追加 `-e run_container_preflight=true`。此入口清空继承的凭据环境，使用新目录执行容器检查，不提交结果。CLI_EXIT_0 只记录进程退出状态，须复核结果目录。需要登录的镜像、连接 OpenShift 的 Operator 检查及向 Red Hat 提交均不在本轮自动化范围内。
 
 ## 送审前检查
 
