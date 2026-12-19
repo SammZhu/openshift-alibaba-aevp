@@ -9,7 +9,7 @@ from delivery import require
 from readiness import CCM_IMAGE, CCM_REVISION
 
 
-def scan(folder, arch, locked):
+def scan(folder, arch, locked, manifest_only=False):
     require(folder.is_dir() and not folder.is_symlink())
     blobs = {}
     for path in folder.iterdir():
@@ -28,8 +28,11 @@ def scan(folder, arch, locked):
         ref, = [r for r in obj["manifests"] if r["platform"]["os"] == "linux"
                 and r["platform"]["architecture"] == arch]
         require(not ref.get("urls") and ref["digest"] == "sha256:"+manifest[0] and ref["size"] == manifest[1])
-    cfg, used = transfer.inspect(transfer.decode(manifest[2]),blobs,arch)
+    document = transfer.decode(manifest[2])
+    cfg, used = transfer.inspect(document,blobs,arch)
     require(used == blobs.keys())
+    if manifest_only:
+        return document
     return cfg.get("Labels") or {}
 
 

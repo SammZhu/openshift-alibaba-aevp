@@ -97,6 +97,8 @@ def close(db, ident, phase, signer=None):
             body["gate"] = doc["result"]["deployment"]["gate"]
         body["workflowDigest"] = digest(doc["result"]["deployment"])
         if phase == "Succeeded":
+            from handoff import project
+            body["handoff"] = project(doc)
             require({t["name"] for t in body["deployment"]} == {t["name"] for t in doc["result"]["targets"]})
             require(all(t["state"] == "Succeeded" and t["completed"] == 6 for t in body["deployment"]))
     require(phase != "Succeeded" or signer is not None)

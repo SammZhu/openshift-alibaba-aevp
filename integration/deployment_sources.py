@@ -20,6 +20,10 @@ def extract(sources):
     sys.path.insert(0,str(ROOT/"backend"))
     from readiness import CCM_IMAGE, CCM_REVISION
     assert pins["ccm_release_digest"] == CCM_IMAGE and pins["ccm_apsara_sha"] == CCM_REVISION
+    assert json.loads((ROOT/"fixtures/companion-lock.json").read_bytes()) == dict(
+        bundle=pins["csi_bundle_release_digest"],catalog=pins["csi_catalog_release_digest"],sidecars=pins["csi_mirror_sidecars"])
+    from handoff import INVENTORY
+    assert hashlib.sha256(read("alibaba-openshift",rev,"ansible/inventory.yml")).hexdigest() == INVENTORY
     result = dict(source=rev, lock=hashlib.sha256(lock).hexdigest(), core=pins["capi_core_tag"],
                   plugin=pins["csi_driver_tag"], ccm=pins["ccm_image_tag"])
     for key, repo, tag, resource, manifest in [

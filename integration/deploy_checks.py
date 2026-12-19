@@ -130,7 +130,13 @@ def exercise(page, server, request, keys, wait_for, finished):
     signed = json.loads(artifact.read_bytes())
     body = receipts.check_signature(space.signer.public_key(), dict(body=signed["receipt"],signature=signed["proof"]))
     assert body["verdict"] == "NOT_TESTED" and body["deployment"] == row["targets"]
+    assert len(body["handoff"])==2
+    page.locator('[data-deploy=site]').click()
+    assert page.locator(".siteTarget").count()==2 and page.locator(".deployHero button").is_disabled()
+    assert page.locator(".siteTarget .done").count()==0
     page.locator("#logout").click()
+    from site_checks import exercise_site
+    exercise_site(space,page,login,request,body)
     assert body["gate"]["live"] is False and body["gate"] == planned["deployment"]["gate"]
     assert body["confirmation"]["preview"] and all(t["worker"] for t in body["deployment"])
     assert body["play"] == planned["deployment"]["localPlay"]

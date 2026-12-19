@@ -1,0 +1,40 @@
+---
+- name: Sign one site observation without dispatching an installation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require reviewed scope, explicit stage count and evidence digest
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - review_dir is match('^/')
+          - expected_config is match('^[a-f0-9]{64}$')
+          - approval_trust is match('^/')
+          - runner_trust is match('^/')
+          - site_key is match('^/')
+          - site_event in ['Authorized','Revoked','Running','Failed','Unknown','Reconciled','Abandoned','Completed']
+          - previous_event is defined and previous_event is match('^/') or site_event == 'Authorized'
+          - completed | string is match('^[0-6]$')
+          - evidence_digest is match('^[a-f0-9]{64}$')
+          - event_output is match('^/')
+    - name: Sign a single transition with the corresponding role key
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - integration/sign_site.py
+          - "{{ review_dir }}"
+          - "{{ expected_config }}"
+          - "{{ approval_trust }}"
+          - "{{ runner_trust }}"
+          - "{{ site_key }}"
+          - "{{ previous_event | default('') }}"
+          - "{{ site_event }}"
+          - "{{ completed }}"
+          - "{{ evidence_digest }}"
+          - "{{ event_output }}"
+        chdir: "{{ playbook_dir }}"
+      register: event_result
+      no_log: true
+    - ansible.builtin.debug:
+        msg: "NOT_TESTED · {{ site_event }} · {{ event_result.stdout }}"

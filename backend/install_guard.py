@@ -50,12 +50,15 @@ def baseline():
         env = runtime()
     except Exception:
         env = None
-    reasons = ["NoLiveAdapter", "NoSiteApproval", "NoCloudIdentity", "NoImageAttestation"]
+    reasons = ["NoLiveAdapter", "NoDispatchAuthorization", "NoCloudIdentity", "NoVendorSignature"]
     if source["status"] != "Verified":
         reasons.append("NoTrustedDelivery")
     if not env:
         reasons.append("InvalidEnvironment")
     reports = readiness.reports()
+    if all(reports[k]["status"]=="Verified" for k in ("images","payload")):
+        # Two independently supplied media policies may describe different content.
+        reports["payload"] = dict(status="Rejected")
     rejected = any(r["status"] == "Rejected" for r in reports.values())
     if rejected:
         reasons.append("InvalidReadinessReport")

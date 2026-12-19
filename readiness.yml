@@ -8,14 +8,14 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - readiness_action in ['aap', 'images', 'verify']
+          - readiness_action in ['aap', 'images', 'payload', 'verify']
           - readiness_report is match('^/')
-          - readiness_kind in ['aap','images']
+          - readiness_kind in ['aap','images','payload']
           - readiness_action == 'verify' or readiness_kind == readiness_action
           - readiness_trust is match('^/')
           - readiness_action == 'verify' or readiness_policy is match('^/') and readiness_key is match('^/')
           - readiness_action != 'aap' or aap_token_file is match('^/') and aap_ca is match('^/')
-          - readiness_action != 'images' or image_media is match('^/')
+          - readiness_action not in ['images','payload'] or image_media is match('^/')
     - name: Check local images or perform read-only HTTPS discovery and sign a redacted report
       when: readiness_action != 'verify'
       ansible.builtin.command:
@@ -30,6 +30,8 @@
           - "{{ aap_ca | default('') }}"
           - "{{ image_media | default('') }}"
           - "{{ readiness_trust }}"
+          - "{{ build_trust | default('') }}"
+          - "{{ build_identity | default('') }}"
         chdir: "{{ playbook_dir }}"
       no_log: true
     - name: Validate report against independent trust, time, scope and release lock

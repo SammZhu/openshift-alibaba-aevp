@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from delivery import LOCK, regular, require
 
-KINDS = ("images", "aap")
+KINDS = ("images", "aap", "payload")
 DOMAINS = ("public","apsara")
 CCM_IMAGE = "sha256:75c6d232be78c1ccdf1db87c75ec4afa268eef97bfd9cf0cb14f0178de8a6ee2"
 CCM_REVISION = "2d9b5dc04b7c050e8cb321c698f78464640d9484"
@@ -26,6 +26,9 @@ def fingerprint(data):
 def record(kind, checks, platform, key):
     body = dict(kind=kind, lock=sha256(LOCK.read_bytes()).hexdigest(), platform=platform,
                 checks={domain:fingerprint(values) for domain,values in checks.items()}, issued=int(time.time()))
+    if kind=="payload":
+        body["summary"] = checks
+        body["companions"] = sha256(LOCK.with_name("companion-lock.json").read_bytes()).hexdigest()
     return encode(dict(body=body,signature=key.sign(encode(body)).hex()))
 
 
@@ -37,14 +40,25 @@ def verify(kind, path, trust):
     require(raw == encode(packet) and set(packet) == {"body","signature"})
     body = packet["body"]
     key.verify(bytes.fromhex(packet["signature"]),encode(body))
-    require(set(body) == {"kind","checks","issued","lock","platform"} and kind == body["kind"])
+    fields = {"kind","checks","issued","lock","platform"}
+    if kind=="payload":
+        fields.update(("summary","companions"))
+        require(body["companions"] == sha256(LOCK.with_name("companion-lock.json").read_bytes()).hexdigest())
+        require(body["summary"].keys() == body["checks"].keys())
+        for domain,row in body["summary"].items():
+            require(row.keys()=={"lock","images","references","release","provenance"}
+                    and fingerprint(row)==body["checks"][domain] and type(row["images"]) is int and row["images"]>0
+                    and re.fullmatch("sha256:[a-f0-9]{64}",row["release"])
+                    and all(re.fullmatch("[a-f0-9]{64}",row[k]) for k in ("lock","references"))
+                    and (re.fullmatch("[a-f0-9]{64}",row["provenance"]) if domain=="apsara" else row["provenance"] is None))
+    require(set(body) == fields and kind == body["kind"])
     require(sha256(LOCK.read_bytes()).hexdigest() == body["lock"])
-    require(body["platform"] in (("amd64","arm64") if kind=="images" else ("gateway","controller")))
+    require(body["platform"] in (("amd64","arm64") if kind!="aap" else ("gateway","controller")))
     require(type(body["issued"]) is int and 0 <= time.time()-body["issued"] < 3600)
     require(body["checks"] and body["checks"].keys() <= set(DOMAINS)
             and all(re.fullmatch("[a-f0-9]{64}",v) for v in body["checks"].values()))
     return dict(status="Verified",platform=body["platform"],expires=body["issued"]+3600,
-                domains=sorted(body["checks"]),digest=fingerprint(packet))
+                domains=sorted(body["checks"]),digest=fingerprint(packet),**({"summary":body["summary"]} if kind=="payload" else {}))
 
 
 def reports():
@@ -61,4 +75,4 @@ def reports():
 
 def covers(gate, domain, executor):
     return all(r["status"] == "Missing" or domain in r.get("domains",[])
-               for k,r in gate["reports"].items() if k == "images" or executor == "AAP")
+               for k,r in gate["reports"].items() if k != "aap" or executor == "AAP")

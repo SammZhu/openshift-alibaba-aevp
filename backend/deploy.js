@@ -1,7 +1,7 @@
 'use strict'
-let draft, step, editing, activeDraft, submitted
+let siteMode, draft, step, editing, activeDraft, submitted
 function clearDeployment(){
-  draft=null; step=0; editing=false; activeDraft=0; submitted=null
+  siteMode=false;draft=null; step=0; editing=false; activeDraft=0; submitted=null
 }
 clearDeployment()
 const deployNames=['选择环境','配置集群','核对与送审','执行与验收']
@@ -30,15 +30,26 @@ function readiness(g, historical=false){
     '<div class="depGrid"><div><small>交付包</small><b>'+status[source.status]+'</b></div>'+
     '<div><small>Local 独立环境</small><b>'+(env?(env.image?'UBI 容器 · ':'进程 · ')+'Ansible '+esc(env.core)+' · '+esc(env.arch):'不可用')+'</b></div>'+
     '<div><small>作业目录</small><b>按租户、云域和集群隔离</b></div>'+
-    '<div><small>镜像完整性报告</small><b>'+report('images')+'</b></div>'+
+    '<div><small>基础镜像报告（六项）</small><b>'+report('images')+'</b></div>'+
+    '<div><small>Release Payload 与配套镜像</small><b>'+report('payload')+'</b>'+
+    Object.entries(g.reports?.payload?.summary||{}).map(([domain,row])=>'<small>'+esc(domain)+' · '+row.images+' 个引用 · 13 个配套镜像'+(row.provenance?' · 已验重建签名':'')+'</small>').join('')+'</div>'+
     '<div><small>AAP 只读发现报告</small><b>'+report('aap')+'</b></div></div>'+
-    '<details><summary>查看校验依据与未满足条件</summary><p>缺少现场授权、云身份、镜像证明和实机执行适配。通过源码检查后仍只允许离线演练。</p>'+
+    '<details><summary>查看校验依据与未满足条件</summary><p>现场签名记录不授予派单权限。云身份、发行方签名和实机执行适配仍待验证。</p>'+
     '<pre>'+esc(JSON.stringify(g,null,2))+'</pre></details>'+
     (g.rehearsal?'':'<p class="issue">演练已暂停。请管理员检查报告有效期、交付签名、组合版本与执行环境。</p>')+'</section>'
 }
 function deploy(){
   const p=model.planning, {pins}=p.wizard, engineer=model.permissions.includes('plan-deployment')
   const gate=p.wizard.gate
+  const mode='<section class="panel space"><div class="row">'+depButton('simulation','离线演练','',!siteMode)+
+    depButton('site','实机安装','',siteMode)+'</div>'+badge('云端写入已锁定',false)+'</section>'
+  if(siteMode){
+    const ends=p.site.targets.filter(t=>['Authorized','Running'].includes(t.state)).map(t=>t.expires*1000)
+    if(ends.length)setTimeout(()=>{
+      if(model?.planning===p&&siteMode&&tab==='deploy'&&!busy)request()
+    },Math.max(10000,Math.min(...ends)-Date.now()+500))
+    return mode+sitePanel(p)
+  }
   const pending=p.reviews.filter(r=>r.manifest.result.deployment&&!r.job)
   const plans=p.history.filter(h=>h.deployment)
   const selected=plans.find(h=>h.digest===submitted)
@@ -65,7 +76,7 @@ function deploy(){
        step===1?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track
   }
   const ready=p.inventory?.fresh&&p.inventory.collected
-  return header+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
+  return mode+header+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
     '<button data-tab="planning">授权与预算设置 →</button></div><div class="numbers">'+
     [['受控库存',ready?'有效':'待采集'],['项目可用预算',cost(p.budget.monthlyFen-p.reserved.monthlyFen)],['待审批',pending.filter(r=>!r.state||r.state==='Pending').length]].map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'+
     '<p>复核员在「安装评估」签发各目标的 lab 授权并设置预算，工程师采集库存后即可配置。</p>'+
@@ -162,6 +173,15 @@ document.addEventListener('change',e=>{
 })
 async function deploymentAction(b){
   const cmd=b.dataset.deploy,id=b.dataset.id,p=model.planning
+  if(cmd==='site'||cmd==='simulation'){siteMode=cmd==='site';return render()}
+  if(cmd==='siteImport'){
+    const file=$('siteFile').files[0]
+    if(!file||file.size>16384)return notify('请选择 16 KiB 以内的签名事件 JSON。')
+    const before=model
+    const raw=await file.text()
+    if(model===before&&siteMode&&tab==='deploy')return request(model.role==='reviewer'?'site-authorization':'site-progress',raw)
+    return
+  }
   if(cmd==='new')newDraft()
   if(cmd==='exit')clearDeployment()
   if(cmd==='copy')newDraft(p.history.find(h=>h.digest===id).wizard)
@@ -193,4 +213,31 @@ async function deploymentAction(b){
     clearDeployment()
   }
   render()
+}
+
+function sitePanel(p){
+  const site=p.site
+  const labels={Pending:'待现场授权',Authorized:'授权已登记',Running:'执行中',Expired:'授权过期',Completed:'已报告完成',
+    Failed:'失败 · 先对账',Unknown:'状态未知 · 先对账',Reconciled:'已对账 · 待重新授权',Abandoned:'已终止',
+    Revoked:'授权已撤销',Unverified:'未验签'}
+  const canImport=site.trusted&&model.permissions.some(a=>a.startsWith('site-'))
+  return '<section class="panel deployHero"><small>OPENSHIFT　/　实机安装</small>'+
+    '<h2>现场授权与安装进度</h2><p>只展示从现场导入的签名记录。不会派单、重试或删除云资源。完成记录仍需独立验收。</p>'+
+    '<button disabled>启动实机安装 · 尚未开放</button></section>'+
+    '<section class="panel"><h2>交付与回传</h2><p>下载成功演练的签名回执，用 Ansible 在受控目录生成每个集群的 Inventory 和配置草案。复核员导入授权或撤销，原执行人导入进度或对账记录。</p>'+
+    (site.trusted?'':'<p class="issue">请管理员配置独立的授权与执行公钥。</p>')+
+    (canImport?'<div class="row"><input type="file" aria-label="签名事件" id="siteFile" accept=".json">'+
+      depButton('siteImport',model.role==='reviewer'?'导入签名授权或撤销':'导入签名进度或对账','',true)+'</div>':'')+'</section>'+
+    (site.targets.map(t=>{
+      const s=t.scope, entry=p.receipts.find(e=>e.digest===s.receipt)
+      const payload=entry.receipt.gate.reports?.payload?.summary?.[s.domain]
+      return '<section class="panel siteTarget"><div class="space"><h2>'+esc(s.name)+'</h2>'+badge(labels[t.state],t.state==='Completed')+'</div>'+
+        '<p>'+esc(s.domain)+' / '+esc(s.executor)+'　·　作业 '+esc(s.execution.slice(0,8))+'　·　'+t.completed+'/6 阶段　·　事件 #'+t.sequence+'　·　'+
+        (payload?'冻结时已核对 '+payload.images+' 个 Payload 引用':'演练未绑定完整镜像报告')+'</p>'+
+        '<div class="depSteps">'+p.wizard.stages.map((name,i)=>'<span class="'+(i<t.completed?'done':'')+'">'+(i<t.completed?'✓ ':i+1+'. ')+esc(name)+'</span>').join('')+'</div>'+
+        (t.expires?'<p>授权截止 '+esc(new Date(t.expires*1000).toLocaleString())+'</p>':'')+
+        (['Failed','Unknown','Expired'].includes(t.state)?'<p class="issue">暂停后续操作，核对资源归属、远端作业和最后确认阶段。状态不明时禁止重放。</p>':'')+
+        '<details><summary>核对范围、事件链和交付摘要</summary><pre>'+esc(JSON.stringify(t,null,2))+'</pre></details>'+
+        '<button data-download="receipt" data-id="'+entry.digest+'">下载签名交付回执</button></section>'
+    }).join('')||'<section class="panel">暂无交付目标。请先完成一次新版部署演练。</section>')
 }

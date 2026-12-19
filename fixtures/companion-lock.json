@@ -1,0 +1,12 @@
+{
+  "bundle": "sha256:122eca5a29dce19eb4f9988ed68d02e01e1a171d432258fd4088b0e2c7398467",
+  "catalog": "sha256:4057574a6222b7de55cce154de73a439de2ab8d20cbbd4eb1b9b53e30309e3eb",
+  "sidecars": {
+    "csi-provisioner": "v3.5.0",
+    "csi-attacher": "v4.3.0",
+    "csi-resizer": "v1.8.0",
+    "csi-snapshotter": "v6.3.0",
+    "csi-node-driver-registrar": "v2.8.0",
+    "livenessprobe": "v2.10.0"
+  }
+}

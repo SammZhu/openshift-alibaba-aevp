@@ -1,0 +1,113 @@
+---
+- name: Generate one isolated installation review directory from an approved rehearsal
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Require independently supplied receipt identity and site inputs
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - bundle_file is match('^/')
+          - trust_file is match('^/')
+          - expected_frozen is match('^[a-f0-9]{64}$')
+          - expected_execution is match('^[a-f0-9]{24}$')
+          - expected_attempt | string is match('^[1-9][0-9]*$')
+          - target_name is match('^[a-z][a-z0-9-]{0,22}[a-z0-9]$')
+          - site_placement is match('^/')
+          - site_inventory is match('^/')
+          - site_parent is match('^/')
+    - name: Require a private existing canonical parent owned by the operator
+      ansible.builtin.stat:
+        path: "{{ site_parent }}"
+        follow: false
+      register: parent
+    - ansible.builtin.assert:
+        that:
+          - parent.stat.isdir and not parent.stat.islnk and parent.stat.mode == '0700'
+          - parent.stat.uid == lookup('ansible.builtin.pipe', 'id -u') | int
+          - site_parent | realpath == site_parent
+    - name: Verify the signature and compile the restricted non-secret field set
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - integration/render_site.py
+          - "{{ bundle_file }}"
+          - "{{ trust_file }}"
+          - "{{ expected_frozen }}"
+          - "{{ expected_execution }}"
+          - "{{ expected_attempt }}"
+          - "{{ target_name }}"
+          - "{{ site_placement }}"
+          - "{{ site_inventory }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: projection
+      no_log: true
+    - name: Allocate a new review directory without reusing an earlier target
+      ansible.builtin.tempfile:
+        path: "{{ site_parent }}"
+        state: directory
+        prefix: "{{ target_name }}-"
+      register: review
+    - name: Write only the pinned inventory and approved projection
+      vars:
+        compiled: "{{ projection.stdout | from_json }}"
+      block:
+        - ansible.builtin.file:
+            path: "{{ review.path }}/group_vars"
+            state: directory
+            mode: '0700'
+        - name: Preserve upstream inventory dispatch defaults and dynamic groups
+          ansible.builtin.copy:
+            src: "{{ site_inventory }}"
+            dest: "{{ review.path }}/inventory.yml"
+            mode: '0600'
+        - ansible.builtin.stat:
+            path: "{{ review.path }}/inventory.yml"
+            checksum_algorithm: sha256
+          register: pinned
+        - ansible.builtin.assert:
+            that: pinned.stat.checksum == compiled.inventory
+        - name: Render reviewed overrides and authorization request without credentials
+          ansible.builtin.copy:
+            dest: "{{ review.path }}/{{ item.file }}"
+            content: "{{ item.content }}"
+            mode: '0600'
+          no_log: true
+          loop:
+            - file: group_vars/all.yml
+              content: "{{ compiled.variables | to_nice_yaml(indent=2) }}"
+            - file: request.json
+              content: "{{ compiled.request | to_nice_json }}"
+        - name: Validate inventory parsing and bound variables without running upstream tasks
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python | dirname }}/ansible-inventory", "-i", "{{ review.path }}/inventory.yml", "--host", local]
+          register: parsed
+          changed_when: false
+          no_log: true
+        - ansible.builtin.assert:
+            that:
+              - (parsed.stdout | from_json).ansible_connection == 'local'
+              - (parsed.stdout | from_json) | combine(compiled.variables) == parsed.stdout | from_json
+            quiet: true
+          no_log: true
+        - name: Mark the generated directory for review only
+          ansible.builtin.copy:
+            dest: "{{ review.path }}/README.md"
+            mode: '0600'
+            content: |
+              # 安装参数复核草案
+              由 site-handoff.yml 生成。仅供审核，NOT_TESTED。禁止直接执行或覆盖现场配置。
+              inventory.yml 保留上游静态定义，group_vars/all.yml 是有限覆盖项。
+              请核对项目、域、网络、凭据引用、镜像、审批窗口与 request.json 摘要。
+              修改后应重新生成并重新授权。参见 AEVP docs/SITE.md。
+        - ansible.builtin.debug:
+            msg: "NOT_TESTED {{ review.path }} {{ compiled.request.config }}"
+      rescue:
+        - name: Discard only the newly allocated incomplete review
+          ansible.builtin.file:
+            path: "{{ review.path }}"
+            state: absent
+        - ansible.builtin.fail:
+            msg: "Incomplete review discarded"
