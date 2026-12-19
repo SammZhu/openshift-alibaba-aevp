@@ -4,7 +4,7 @@
 
 ## 数据流与信任边界
 
-源码模式下，[portal.yml](../portal.yml) 复用 PostgreSQL 管理任务，按工作区建库、执行迁移并运行一个只绑定 127.0.0.1 的 HTTP 服务。浏览器通过同源 API 查询作业、发布版本和事件，后端调用相同的 Operator 协调器。原来的单文件页面仍独立运行，安装草稿没有同步到服务。
+源码模式下，[portal.yml](../portal.yml) 复用 PostgreSQL 管理任务，按工作区建库、执行迁移并运行一个只绑定 127.0.0.1 的 HTTP 服务。浏览器通过同源 API 查询作业、发布版本和事件，后端调用相同的 Operator 协调器。原来的单文件页面仍独立运行，可手动导入版本化输入，见[安装评估](OPERATIONS.md#安装评估与凭据授权)。
 
 [Podman 双容器部署](STANDALONE.md)通过私有 Unix 套接字访问独立的 Red Hat PostgreSQL 16，Portal 仅保留客户端。数据库不发布端口，宿主机仅在回环地址发布 Portal。
 
@@ -18,11 +18,14 @@
 
 ## 接口
 
-路径均以 `/api/v1/` 开头。非 SSO 请求使用 `Authorization: Bearer <当前模式的访问令牌>`，写请求使用 application/json，限制 1024 字节。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。
+路径均以 `/api/v1/` 开头。非 SSO 请求使用 `Authorization: Bearer <当前模式的访问令牌>`，写请求使用 application/json，默认限制 1024 字节，三个安装评估工程师接口限 16384 字节。拒绝重复 JSON 键。服务拒绝非本机 Host 和异源 Origin。未登录或过期返回 401，越权返回 403，参数不符返回 400，当前租户看不到的归档返回 404，版本冲突、非法状态与恢复校验失败返回 409。
 
 | 方法与路径 | 角色 | 输入及结果 |
 | --- | --- | --- |
-| GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态 |
+| GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态、planning 评估历史与授权元数据 |
+| POST sample-inventory / import-inventory | engineer | 空对象生成当前样例，或提交[库存快照](../fixtures/inventory.json)。account 只能匹配已登录项目 |
+| POST issue-reference / revoke-reference | reviewer | slot 和当前 version。新签或轮换、撤销生成下一版本，外部只读模式拒绝写入 |
+| POST assess-plan | engineer | inventory 为当前库存摘要，plan 为[完整输入](../fixtures/plan.json)。返回 planning 中的最近 20 次复算、授权状态和库存有效期 |
 | POST discover | engineer | 单字段 profile 取 Lite 快捷启用，或传入 selection 和 scenario，重新生成[初始化计划](PLATFORM.md) |
 | POST accept-plan / reject-plan | reviewer | digest，复核当前租户唯一待审计划 |
 | POST initialize | engineer | digest，执行已批准计划、恢复中断或核对已完成结果 |

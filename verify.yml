@@ -72,6 +72,12 @@
         chdir: "{{ playbook_dir }}"
       register: browser_result
       changed_when: false
+    - name: Compare the server calculation against the browser and all stage combinations
+      when: browser_test | default(false) | bool
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/planning.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Show browser results
       when: browser_test | default(false) | bool
       ansible.builtin.debug:

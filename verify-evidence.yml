@@ -22,11 +22,11 @@
             path: "{{ lab.path }}/{{ item }}"
             state: directory
             mode: '0700'
-          loop: [src, .ansible]
+          loop: [src, .ansible, enterprise]
         - ansible.builtin.copy:
             src: "{{ playbook_dir }}/{{ item }}"
             dest: "{{ lab.path }}/{{ item }}"
-          loop: [evidence.yml, ansible.cfg, src/evidence.py, src/installation.json, src/catalog.json]
+          loop: [evidence.yml, evidence-vault.yml, ansible.cfg, src/evidence.py, src/installation.json, src/catalog.json, enterprise/vault.py, enterprise/evidence_store.py]
         - ansible.builtin.stat:
             path: "{{ input_path }}"
             checksum_algorithm: sha256
@@ -58,6 +58,8 @@
             chdir: "{{ lab.path }}"
           register: wrong
           failed_when: wrong.rc == 0 or 'Verify the detached signature' not in wrong.stdout
+        - name: Exercise remote archive and versioned key lifecycle
+          ansible.builtin.include_tasks: tests/rotation.yml
         - name: Alter one byte after signing
           ansible.builtin.copy:
             content: "{{ lookup('file',input_path) }} "

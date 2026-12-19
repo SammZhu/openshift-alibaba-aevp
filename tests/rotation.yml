@@ -1,0 +1,57 @@
+---
+- ansible.builtin.tempfile:
+    state: directory
+  register: vault
+- name: Use an independent directory and never trust a key from the archived bundle
+  vars:
+    old_key: "{{ lab.path | realpath }}/.ansible/evidence-keys/signer.pem"
+    legacy: "{{ playbook_dir }}/tests/evidence-v1.json"
+    rotate: "{{ cli + ['-e','evidence_action=rotate','-e','expected_generation=1'] }}"
+    vault_cli: "{{ cli[:-1] + ['evidence-vault.yml','-e','vault_root=' ~ (vault.path | realpath),'-e','trusted_public_key=' ~ old_key] }}"
+    store: "{{ vault_cli + ['-e','vault_action=store','-e','evidence_digest=' ~ original.stat.checksum] }}"
+    recover: "{{ vault_cli + ['-e','vault_action=restore','-e','evidence_digest=' ~ original.stat.checksum,'-e','restore_dir=' ~ (lab.path | realpath) ~ '/recovered'] }}"
+  block:
+    - ansible.builtin.copy:
+        content: "{{ lookup('file','enterprise/locked.xml') | replace('365','364') }}"
+        dest: "{{ vault.path }}/locked.xml"
+    - name: Reject insufficient retention before publication
+      ansible.builtin.command:
+        argv: "{{ store }}"
+        chdir: "{{ lab.path }}"
+      register: weak
+      failed_when: weak.rc == 0
+    - ansible.builtin.copy:
+        src: "{{ playbook_dir }}/enterprise/locked.xml"
+        dest: "{{ vault.path }}/locked.xml"
+    - name: Store once, replay, rotate, verify historical signatures and recover independently
+      ansible.builtin.command:
+        argv: "{{ item }}"
+        chdir: "{{ lab.path }}"
+      loop:
+        - "{{ store }}"
+        - "{{ store }}"
+        - "{{ rotate }}"
+        - "{{ verify_args + ['-e','trusted_public_key=' ~ old_key] }}"
+        - "{{ cli + ['-e','evidence_action=seal','-e','evidence_file=' ~ legacy] }}"
+        - "{{ recover }}"
+    - ansible.builtin.stat:
+        path: "{{ lab.path }}/recovered/report.json"
+        checksum_algorithm: sha256
+      register: copy
+    - ansible.builtin.assert:
+        that: copy.stat.checksum == original.stat.checksum
+    - name: Refuse stale rotation, old signer, wrong generation and recovery over prior data
+      ansible.builtin.command:
+        argv: "{{ item }}"
+        chdir: "{{ lab.path }}"
+      loop:
+        - "{{ rotate }}"
+        - "{{ seal_args + ['-e','signing_key=' ~ lab.path ~ '/.ansible/evidence-keys/signer.key','-e','trusted_public_key=' ~ old_key] }}"
+        - "{{ verify_args }}"
+        - "{{ recover }}"
+      register: stale
+      failed_when: stale.rc == 0
+  always:
+    - ansible.builtin.file:
+        path: "{{ vault.path }}"
+        state: absent

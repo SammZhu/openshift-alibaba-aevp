@@ -12,7 +12,7 @@ ansible-playbook -i localhost, verify-postgresql.yml
 
 ## 项目控制台
 
-本机服务和单文件向导使用不同的入口。项目控制台提供平台初始化、后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者不会交换浏览器草稿。
+本机服务和单文件向导使用不同的入口。项目控制台提供平台初始化、后端查询、发布演练和备份复核。安装流程向导、拓扑和合成快照预览仍从根目录 index.html 进入。两者仅通过手工导出的计划输入交换安装选项，见[安装评估](#安装评估与凭据授权)。
 
 从仓库根目录以普通用户运行。准备 Python 3.11–3.13、Node.js 22 或 24、Git、PostgreSQL 16 完整工具。首次安装依赖需包源。若 pg_config 不在 PATH 中，将 AEVP_PG_BIN 设置为 PostgreSQL bin 的绝对路径。
 
@@ -136,9 +136,38 @@ ansible-playbook -i localhost, verify-apiserver.yml
 
 低配额将六项地域限额减半取整。达到 80% 提示，超额、未知配额、可用区不足、子网越界或重叠、固定 IP 冲突、保留网段冲突都阻止启动。共享 Hub 内的 VPC 重叠会阻止启动，双 Hub 按隔离网络假设给出互联预警。可把两个目标都设为 10.1.0.0/16 对比，再恢复默认。实际互联关系与已有库存仍需现场核对。
 
+## 安装评估与凭据授权
+
+1. 在单文件向导选择 public-lab、apsara-lab 中的一个或两个。选标准配额和隔离实验身份，核对全部计划，解决阻塞后点击「导出复算输入」。保存 `aevp-plan.json`，也可直接使用[双云样例](../fixtures/plan.json)。此文件含集群名和配置，不作为脱敏报告交付。
+2. 按[项目控制台](#项目控制台)启动默认令牌模式。用同一租户 reviewer 登录「安装评估」，在 public-lab/lab 与 apsara-lab/lab 点击「签发授权」。已有有效授权时可跳过。inspect 仅可用于不涉及资源变更的验证路径。每个引用绑定项目、目标、用途和版本，有效期 8 小时。轮换或撤销须匹配当前版本。
+3. 注销并使用同租户 engineer 登录，进入「安装评估」，点击「生成当前样例库存」。手工导入时复制[模板](../fixtures/inventory.json)，将 account 设为当前项目，用真实采集时刻替换过期示例时间（UTC，形如 `2026-01-01T12:00:00Z`），在库存栏选择文件并点击「导入库存」。限合成演练，不能给过期库存改时间冒充新采集。拒绝未来、满 24 小时、时间回退或同一时刻不同内容。相同快照重放不新增记录。
+4. 在复算栏选择步骤 1 的文件，点击「复算并保存」。双云样例的 Worker 峰值分别为 6 和 2。检查六项需求、每小时成本、合计及提示，重复相同输入检查摘要不变。用 reviewer 撤销任一对应授权，刷新后旧计划显示「需重新复算」。恢复授权后由工程师重新提交。只读 viewer 可查历史。服务重启后仍可查看最近 20 条，刷新会复查时效。身份无效、缺少目标地域或库存已变时拒绝保存。超额或网段冲突保存为阻塞。
+5. 在公有云 cn-wulanchabu、cn-hangzhou 或专有云 apsara-lab 分池填写 `available` 与 `fenPerHour`。两者顺序均为 ECS 台数、vCPU 核、内存 GiB、磁盘 GiB、负载均衡个数、快照个数。费率为非负整数人民币分/单位小时，使用可相加的分项费率，避免重复计费。每个目标按需求乘费率求和，合计按 720 小时峰值展示，包含短时测试资源，不含折扣、流量、许可和税费。数据无来源签名，结果仅供方案比较。`workersByZone` 按区填写剩余台数，`reserved` 为附加 IPv4 保留网段。两个目标每云各限一个，未预留容量。
+
+### 外部授权元数据
+
+源码服务可在停服后切换只读模式。在仓库外由受信管理员提供权限受控的独立目录，示例为 `$HOME/aevp-reference/north/public-lab/lab.json`。路径依次为项目、目标、用途。使用规范绝对路径和普通文件，禁止符号链接和组或其他用户可写文件。下例刻意已过期，部署方须用有效的合成授权信息替换，并为另一目标单独准备。轮换时单调增加版本。禁止写入实际 Secret、访问密钥和令牌。
+
+```json
+{"account":"north","target":"public-lab","purpose":"lab","version":1,"expires":"2026-01-01T00:00:00Z","revoked":false}
+```
+
+```sh
+export AEVP_REFERENCE_ROOT="$HOME/aevp-reference"
+ansible-playbook -i localhost, portal.yml
+```
+
+此时项目控制台隐藏本地签发操作，文件缺失、过期、越域或撤销时禁止复算。服务只读授权元数据，不获取或注入密钥。独立来源的真实性、防回滚及实际企业密钥服务仍需现场验证。停服后执行 `unset AEVP_REFERENCE_ROOT` 再启动恢复样例模式。回归使用样例模式，请在未设置该变量的终端运行。
+
 ## 工程证据签名与归档
 
 在仓库根目录使用普通用户、Python 3.11–3.13、ansible-core 2.18.20 与 OpenSSL 3。先在「验收报告」选择「导出脱敏 JSON」。E0 表示未安排或等待中，E1 表示过程记录（包括失败、取消或阻塞），E2 表示对应任务模拟通过。身份集成和清理确认没有现场证据，保持未实测。导出保留目标序号、云类型、样例 Hub、资源估计、任务类别、状态与尝试次数，移除集群名、IP、引用、传参、事件原文及 ACM 明细。
+
+新版 v2 绑定安装策略文件的 SHA-256。复核器也接受 #16 的 v1、aevp-install/v1 与目录 a88301c8 组合，按原始字节验签，不重写旧报告。未知格式或策略不匹配会失败。离线复现使用已安装 requirements-ci.txt 依赖的环境、Node.js 和本机 Chrome。下列验证创建临时身份及独立目录，不使用持久签名密钥。
+
+```sh
+ansible-playbook -i localhost, verify.yml -e browser_test=true
+```
 
 首次在本机创建独立的实验签名身份，已有身份时跳过。私钥位于忽略目录 `.ansible/evidence-keys/signer.key`，权限须为 0600 或 0400。单独保管公钥 `signer.pem`，不要分发私钥。
 
@@ -146,14 +175,14 @@ ansible-playbook -i localhost, verify-apiserver.yml
 ansible-playbook -i localhost, evidence.yml -e evidence_action=init
 ```
 
-将下载的报告保存在无空格的绝对路径，例如下例。按实际文件名调整，使用与生成页面相同版本的仓库。签名前核对文件来源，工具只检查限定结构和内部一致性。
+将下载的报告保存在无空格的绝对路径，例如下例。按实际文件名调整，使用与生成页面相同版本的仓库。轮换后相同摘要应改用原公钥复核，不能以新密钥重复封存。签名前核对文件来源，工具只检查限定结构和内部一致性。
 
 ```sh
 REPORT="$HOME/Downloads/LAB-001-simulated.json"
 ansible-playbook -i localhost, evidence.yml -e evidence_action=seal -e "evidence_file=$REPORT"
 ```
 
-记录输出中的 64 位 `evidence_digest`，独立保存。归档路径是 `artifacts/evidence/<摘要>/sealed/`，内有原始脱敏文件 `report.json` 和独立签名 `report.sig`。同一报告再次提交会复核原件，不覆盖。校验失败或归档不完整时保留目录排查。普通本地目录没有 WORM 防删除能力。
+记录输出中的 64 位 `evidence_digest`，独立保存。归档路径是 `artifacts/evidence/<摘要>/sealed/`，内有原始脱敏文件 `report.json` 和独立签名 `report.sig`。同代密钥下同一报告再次提交会复核原件，不覆盖。校验失败或归档不完整时保留目录排查。普通本地目录没有 WORM 防删除能力。
 
 复核机按同样相对路径放置归档，使用独立取得的可信公钥。执行 `read` 后粘贴摘要，按实际公钥绝对路径调整变量。无需私钥。
 
@@ -162,6 +191,27 @@ read -r DIGEST
 PUBLIC_KEY="$HOME/aevp-trust/signer.pem"
 ansible-playbook -i localhost, evidence.yml -e evidence_action=verify -e "evidence_digest=$DIGEST" -e "trusted_public_key=$PUBLIC_KEY"
 ```
+
+### 轮换与外部归档
+
+记录签名时输出的公钥文件摘要与证据摘要。首次轮换前确认已留存第一代公钥。以下命令仅在当前为第一代时成功，后续按实际代号设置 expected_generation。签发与轮换串行操作。
+
+```sh
+ansible-playbook -i localhost, evidence.yml -e evidence_action=rotate -e expected_generation=1
+```
+
+第二代默认使用 `.ansible/evidence-keys/v2/signer.pem` 及配套私钥，旧报告验签仍用原代可信公钥。轮换不重签同一摘要，不销毁旧密钥。请按组织策略离线保管旧私钥。当前代号由本机 active 文件维护，受信管理员需防止整个目录回滚。此实验不提供 KMS 或泄露撤销服务。
+
+将上文 DIGEST 与 PUBLIC_KEY 设为已签署原件对应值，公钥放在归档目录之外。选用仓库外新建的专用目录，保留策略样例为 Locked、AEVP-LAB、365 天。首次准备可执行以下命令。已存在的目录应独立核验策略，禁止覆盖。
+
+```sh
+VAULT="$HOME/aevp-evidence-lab"
+mkdir -m 700 "$VAULT" && cp enterprise/locked.xml "$VAULT/locked.xml"
+ansible-playbook -i localhost, evidence-vault.yml -e vault_action=store -e "vault_root=$VAULT" -e "evidence_digest=$DIGEST" -e "trusted_public_key=$PUBLIC_KEY"
+ansible-playbook -i localhost, evidence-vault.yml -e vault_action=restore -e "vault_root=$VAULT" -e "evidence_digest=$DIGEST" -e "trusted_public_key=$PUBLIC_KEY" -e "restore_dir=$HOME/review-$DIGEST"
+```
+
+使用无路径别名的绝对路径。源文件来自本地 sealed 目录，外部对象用摘要命名。适配器要求防覆盖，写后比对内容，前后复查保留策略。恢复使用独立摘要和公钥验证后才创建新目录，拒绝覆盖。普通文件系统无法阻止管理员删除。该入口只演练外部 WORM 接口约束，未连接真实 OSS。
 
 成功只表示归档内容与可信签名一致。浏览器数据为样例，不能证明现场操作、外部审批或真实库存。此入口与 Operator 审计流的 `archive.yml` 分开。
 
@@ -331,7 +381,7 @@ ansible-playbook -i localhost, verify.yml -e browser_test=true
 git diff --exit-code -- index.html
 ```
 
-成功时摘要显示 failed=0。基础测试检查 360 种计划组合、模拟审批和重试、报告隔离与 ACM 异常样例。浏览器测试还会切换绑定、验证身份与配额阻止路径、调整 Worker、完成模拟重试并用隔离的临时身份对下载文件签名、验签和测试篡改拒绝。最后一条命令在未改动的 Git 工作树内应无差异。若有差异请先审阅生成页与源码变更，再一并提交。仅下载 ZIP 时可跳过 Git 检查。
+成功时摘要显示 failed=0。基础测试检查 360 种计划组合、模拟审批和重试、报告隔离与 ACM 异常样例。浏览器测试还会切换绑定、验证身份与配额阻止路径、调整 Worker、对比后端的 360 组任务顺序和资源需求，并用临时身份验证 v1/v2 复核、签名轮换、篡改拒绝、外部保留及恢复。最后一条命令在未改动的 Git 工作树内应无差异。若有差异请先审阅生成页与源码变更，再一并提交。仅下载 ZIP 时可跳过 Git 检查。
 
 ### 可选的上游漂移检查
 

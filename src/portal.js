@@ -158,6 +158,13 @@ function conflicts(batch){
  }
  return issues
 }
+function planInput(){
+ const batch=targets()
+ if(!batch.length||quotaMode!==0||conflicts(batch.map(describe)).length||
+    batch.some(c=>c.name!==initial(c.cloud).cluster_name))return null
+ return {format:'aevp-plan/v1',policy:installation.version,source:catalog.version,hubMode:mode?'isolated':'shared',gitops,
+   targets:batch.map(({name,cloud,zone,rep,net,config,run})=>({name,cloud,zone,rep,net,config,run}))}
+}
 function review(){
  const batch=targets().map(describe),issues=conflicts(batch),resources=assess(batch)
  return title('核对安装计划','确认后锁定演练快照。仅本次覆盖值会在下一轮重置，现场参数保留占位。',action('revise','继续编辑'))+
@@ -172,7 +179,7 @@ function review(){
  }).join('')+
  '<div class="panel topgap"><h2>演练设置</h2><div class="fields">'+select('scenario','场景',['正常流程','首个目标模拟失败并重试','首个目标模拟阻塞'],scenario)+select('gitops','ACM 应用交付',['仅核对纳管','纳管及 GitOps 交付'],+gitops)+'</div>'+
  note('只演练步骤与验收判定。真实写操作、回归、身份变更和计费测试均须单独授权。隔离域分别确认。')+
- '<div class="topgap">'+checkbox('approve','确认目标和参数，仅启动离线模拟',approved)+'</div><div class="space endbar">'+action('revise','返回向导')+action('launch','生成演练并开始 →','primary',!!issues.length||!approved||!batch.length)+'</div></div>'
+ '<div class="topgap">'+checkbox('approve','确认目标和参数，仅启动离线模拟',approved)+'</div><div class="space endbar">'+'<span class="small">后端复算限标准配额及 public-lab / apsara-lab</span>'+action('exportPlan','导出复算输入','',!planInput())+action('revise','返回向导')+action('launch','生成演练并开始 →','primary',!!issues.length||!approved||!batch.length)+'</div></div>'
 }
 function empty(t,desc,dest,btn){return '<div class="panel"><h2>'+t+'</h2><p class="dim">'+desc+'</p><div class="topgap">'+action('nav:'+dest,btn,'primary')+'</div></div>'}
 const runState={cancelled:'已终止',pending:'等待中',running:'执行中',paused:'已暂停',failed:'失败',blocked:'已阻塞',passed:'模拟通过',skipped:'未安排',approval:'待模拟确认'}
@@ -309,7 +316,7 @@ function reports(){
  r.batch.map((c,n)=>'<div class="panel topgap"><div class="space"><h2>目标 '+(n+1)+' · '+c.name+' · '+clouds[c.cloud]+'</h2>'+chip(c.hub+' / '+c.set)+'</div><details><summary>资源预评估 · '+quotaLabels[r.quota]+'</summary>'+assessmentPanel(r.assessment[n],r.quota)+'</details><details><summary>ACM 计划快照</summary>'+codeBlock(c.acm)+'</details><details><summary>六阶段执行状态</summary>'+phaseTable(r,c,false)+'</details><div class="listrow"><b>验收项</b><b>需补充的现场证据</b><b>模拟状态</b></div>'+acceptance(r,c).map(x=>'<div class="listrow"><span>'+x.name+'</span><span class="small">'+x.need+'</span>'+'<span>'+x.grade+' · '+badge(x.state)+'</span></div>').join('')+'</div>').join('')
 }
 function reportJSON(r){
- return {format:'aevp-evidence/v1',policy:installation.version,createdAt:r.createdAt,mode:'simulation',hubMode:r.mode?'isolated':'shared',
+ return {format:'aevp-evidence/v2',policyDigest,policy:installation.version,createdAt:r.createdAt,mode:'simulation',hubMode:r.mode?'isolated':'shared',
   liveEvidence:false,verdict:'NOT_TESTED',source:catalog.version,runId:r.id,state:r.state,quota:r.quota,
   targets:r.batch.map((c,n)=>{
    const tasks=r.tasks.filter(t=>t.uid===c.id)
@@ -468,9 +475,11 @@ function click(e){
  else if(a==='libTab')libTab=n
  else if(a==='file'){book=v;libTab=0}
  else if(a==='print'){window.print();return}
- else if(a==='export'){
- const url=URL.createObjectURL(new Blob([JSON.stringify(reportJSON(current),null,2)],{type:'application/json'}))
- const anchor=document.createElement('a');anchor.href=url;anchor.download=current.id+'-simulated.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1200);return
+ else if(a==='export'||a==='exportPlan'){
+ const payload=a==='exportPlan'?planInput():reportJSON(current)
+ if(!payload)return
+ const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}))
+ const anchor=document.createElement('a');anchor.href=url;anchor.download=a==='exportPlan'?'aevp-plan.json':current.id+'-simulated.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1200);return
  }
  render()
 }

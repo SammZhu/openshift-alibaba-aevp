@@ -94,11 +94,18 @@ def validate_target(row, number, mode):
 def validate(raw):
     require(0 < len(raw) <= 2097152)
     doc = json.loads(raw.decode("utf8"), object_pairs_hook=unique)
-    keys(doc, "format policy createdAt mode hubMode liveEvidence verdict source runId state quota targets")
+    common = "format policy createdAt mode hubMode liveEvidence verdict source runId state quota targets"
+    if doc["format"] == "aevp-evidence/v1":
+        keys(doc, common)
+        require(doc["source"] == "a88301c806e1f3fc21fd3d132b3f039624a9ec9a" and doc["policy"] == "aevp-install/v1")
+    else:
+        keys(doc, common + " policyDigest")
+        require(doc["format"] == "aevp-evidence/v2" and doc["source"] == SOURCE)
+        require(doc["policyDigest"] == hashlib.sha256((SRC / "installation.json").read_bytes()).hexdigest())
     require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z", doc["createdAt"]))
     datetime.fromisoformat(doc["createdAt"])
-    require(doc["format"] == "aevp-evidence/v1" and doc["policy"] == POLICY["version"])
-    require(doc["source"] == SOURCE and doc["mode"] == "simulation" and doc["liveEvidence"] is False)
+    require(doc["policy"] == POLICY["version"])
+    require(doc["mode"] == "simulation" and doc["liveEvidence"] is False)
     require(doc["verdict"] == "NOT_TESTED" and doc["hubMode"] in ("shared", "isolated"))
     require(re.fullmatch("LAB-[0-9]{3,10}", doc["runId"]) and integer(doc["quota"], 0, 1))
     require(type(doc["targets"]) is list and 1 <= len(doc["targets"]) <= 100)

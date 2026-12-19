@@ -32,7 +32,7 @@ ansible-playbook -i localhost, verify-postgresql.yml
 
 ## 源码入口 · Lite 项目控制台
 
-需要平台初始化、服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行。只供可信的单机开发环境使用。
+需要平台初始化、服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行，可通过[安装评估](docs/OPERATIONS.md#安装评估与凭据授权)导入计划。只供可信的单机开发环境使用。
 
 使用普通用户和 Python 3.11–3.13、Node.js 22 或 24、Git 及完整的 PostgreSQL 16 工具。首次准备依赖需要包源，pg_config 应来自含 initdb 的安装。
 
@@ -83,9 +83,10 @@ ansible-playbook -i localhost, portal-oidc.yml
 2. 打开「ACM 快照」，展开 public-lab 与 apsara-lab，查看各自的 PlacementDecision、Policy 和 Search 摘要。两个目标可演练应用交付。
 3. 在「分组管理」撤销 hub-private 的 commerce 绑定，观察目标被移除。恢复绑定后重新选择候选。
 4. 在「安装向导」逐个选择目标，在「设置安装范围」中把凭据引用设为「示例 · 隔离实验身份」。调整 Worker、存储和回归选项。只读身份仅允许不含计费操作的验证路径。
-5. 点击「核对全部计划」，对比两域的 Worker 峰值、ECS、vCPU、内存、磁盘、负载均衡与快照配额。先切换到未知配额查看阻止原因，再恢复标准配额。按域确认演练，从「验收报告」导出脱敏 JSON。
+5. 点击「核对全部计划」，对比两域的 Worker 峰值、ECS、vCPU、内存、磁盘、负载均衡与快照配额。先切换到未知配额查看阻止原因，再恢复标准配额。如需复算，先点击「导出复算输入」。按域确认演练，从「验收报告」导出脱敏 JSON。
+6. 需要保存计划时，使用复算输入文件或[双云样例](fixtures/plan.json)。回到同一项目的「安装评估」，由 reviewer 为两个目标签发 lab 授权，engineer 生成当前样例库存，选择计划文件并点击「复算并保存」。按[操作指南](docs/OPERATIONS.md#安装评估与凭据授权)核对费用、过期提示和历史版本。
 
-[安装参数与预评估](docs/OPERATIONS.md#安装参数与双云预评估)使用合成库存和配额。六阶段白名单只控制本地演练，后端仅运行固定的检查任务。导出的 `aevp-evidence/v1` 用 E0、E1、E2 标识无结果、过程记录与模拟完成。按[签名与归档指南](docs/OPERATIONS.md#工程证据签名与归档)使用 `evidence.yml` 在浏览器外签名和验签。现场结论保持 `NOT_TESTED`，签名不授予现场验收资格。
+[安装参数与预评估](docs/OPERATIONS.md#安装参数与双云预评估)使用合成库存和配额。后端重新生成六阶段任务清单、校验授权并计算需求和样例费用，保存到租户 PostgreSQL。Secret Store 支持模拟授权与外部只读元数据，计划不会进入执行队列。导出的 `aevp-evidence/v2` 用 E0、E1、E2 标识无结果、过程记录与模拟完成。按[签名与归档指南](docs/OPERATIONS.md#工程证据签名与归档)使用 `evidence.yml` 在浏览器外签名、轮换和复核 v1/v2，使用 [evidence-vault.yml](evidence-vault.yml) 演练外部归档和恢复。现场结论保持 `NOT_TESTED`，签名不授予现场验收资格。
 
 [操作与排错](docs/OPERATIONS.md) · [设计和 ACM 数据契约](docs/DESIGN.md) · [开发路线与验收标准](docs/ROADMAP.md)
 
@@ -191,7 +192,7 @@ ansible-playbook -i localhost, verify.yml
 ansible-playbook -i localhost, verify-platform.yml
 ```
 
-前者运行两套 Operator 样例及故障注入测试。后者验证 27 种组合、权限边界和重试保护，仅外部组件样例使用回环 Mock Server，无需安装 PostgreSQL 服务。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，并用临时独立身份测试报告签名、归档、篡改拒绝和页面重建一致性。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
+前者运行两套 Operator 样例及故障注入测试。后者验证 27 种组合、权限边界和重试保护，仅外部组件样例使用回环 Mock Server，无需安装 PostgreSQL 服务。修改 `src/`、`fixtures/` 后重新运行并一并提交生成的 `index.html`。CI 在基础验证之前还运行 verify-metadata.yml，随后使用 Chrome 验证交互和下载，并用临时独立身份测试报告签名、归档、篡改拒绝、轮换、外部保留策略及页面重建一致性。详见[依赖准备、CI 复现和参数漂移检查](docs/OPERATIONS.md#离线维护)。
 
 ## 增量回归
 

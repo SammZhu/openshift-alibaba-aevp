@@ -2,7 +2,7 @@
 let key='', model=null, tab='overview', busy=false, timer
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const tabs={overview:'项目概览',quick:'快速开始',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
+const tabs={overview:'项目概览',quick:'快速开始',planning:'安装评估',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
 const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
 const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
 function notify(message){
@@ -23,7 +23,8 @@ async function logout(){
   if(sso){
     try {
       const response=await fetch('/api/logout',{method:'POST'})
-      if(!response.ok)return notify('退出失败，请重试。')
+      if(response.status===409&&action==='assess-plan')return notify('请刷新库存，并核对该项目每个目标与用途的有效授权。')
+    if(!response.ok)return notify('退出失败，请重试。')
     }catch{return notify('退出失败，请检查连接并重试。')}
   }
   clearLogin()
@@ -110,6 +111,37 @@ function backups(){
     b.state==='Requested'?button('verify-restore','批准并验证',b.id,true)+button('reject-restore','驳回',b.id):'')+'</div></div>').join('')||
     '<div class="feedback">本项目还没有备份。</div>')+'</section>'
 }
+function planning(){
+  const {inventory:i,references,history}=model.planning
+  const upload=(id,label,action)=>model.permissions.includes(action)?
+    '<div class="row"><input type="file" id="'+id+'" accept=".json" aria-label="'+label+'">'+button(action,label,'',true)+'</div>':''
+  return '<section class="panel"><div class="space"><h2>资源库存</h2>'+button('sample-inventory','生成当前样例库存')+'</div>'+
+    (i?'<p>'+badge(i.fresh?'有效':'已失效',i.fresh)+' '+i.digest.slice(0,12)+' · '+i.pools.join(' / ')+'</p><small>采集 '+i.capturedAt+' · 截止 '+i.expires+'</small>':'<p>请导入最近 24 小时的库存。</p>')+
+    upload('inventory','导入库存','import-inventory')+'</section>'+
+    '<section class="panel"><h2>凭据授权 · Secret Store</h2><p>'+(model.planning.external?'外部元数据只读，授权由管理员维护。':'复核员按目标及用途签发 8 小时样例授权。')+'轮换或撤销会使相关评估失效。</p>'+
+    references.map(r=>'<div class="history"><div class="space"><b>'+esc(r.slot)+' · v'+r.version+'</b>'+badge(r.state,r.state==='Active')+'</div>'+
+      '<div class="row"><small>'+(r.state==='Active'?'截止 '+r.expires:'')+'</small>'+(model.planning.external?'':button('issue-reference',r.version?'轮换授权':'签发授权',r.slot))+
+      (!model.planning.external&&r.state==='Active'?button('revoke-reference','撤销',r.slot):'')+'</div></div>').join('')+'</section>'+
+    '<section class="panel"><h2>复算与历史 · 最近 20 条</h2><p>从单文件向导导出复算输入。仅提交样例 JSON，禁止上传密钥。费用按峰值 × 720 小时估算，仅供演练。</p>'+
+    (!i?.fresh?'<p>需要有效库存。</p>':upload('plan','复算并保存','assess-plan'))+
+    history.map(h=>'<div class="history"><div class="space"><b>'+h.digest.slice(0,12)+' · ¥'+(h.monthlyFen/100).toFixed(2)+'</b>'+
+      badge(!h.current?'需重新复算':h.blocked?'容量或网络阻塞':'离线可容纳',h.current&&!h.blocked)+'</div>'+
+      '<small>'+h.recorded+' · 库存 '+h.inventory.slice(0,12)+' · NOT_TESTED</small>'+
+      h.targets.map(t=>'<p><b>'+esc(t.pool)+'</b> · '+esc(t.binding.slot)+' v'+t.binding.version+' · '+t.tasks.length+' 项任务 · Worker '+t.target+' → 峰值 '+t.peak+' · ¥'+(t.hourlyFen/100).toFixed(2)+'/小时</p>'+
+        '<small>'+t.demand.map((n,j)=>n+' '+['ECS','vCPU','GiB 内存','GiB 磁盘','负载均衡','快照'][j]).join(' / ')+'</small>'+
+        '<details><summary>复核任务顺序</summary><ol>'+t.tasks.map(task=>'<li>'+esc(['设置安装范围','准备镜像','创建集群','配置云组件','接入 Worker','验证平台'][task.stage])+' · '+esc(task.kind)+'</li>').join('')+'</ol></details>'+
+        [...t.errors,...t.warnings].map(x=>'<div class="feedback">'+esc(x)+'</div>').join('')).join('')+'</div>').join('')+'</section>'
+}
+async function uploadPlan(action){
+  const plan=action==='assess-plan', file=$(plan?'plan':'inventory').files[0], previous=model
+  if(!file||file.size>15000)return notify('请选择 15 KB 以内的 JSON 文件。')
+  try {
+    const raw=await file.text()
+    if(model!==previous)return
+    JSON.parse(raw)
+    return request(action,plan?'{"inventory":"'+model.planning.inventory.digest+'","plan":'+raw+'}':raw)
+  }catch{return notify('无法读取 JSON 文件。')}
+}
 function render(){
   $('signin').hidden=true
   $('console').hidden=false
@@ -118,7 +150,7 @@ function render(){
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
     '<div class="row">'+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>'+({overview,quick,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
+    '<button data-refresh>刷新数据</button></div>'+({overview,quick,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
 async function request(action='workspace',data,nextTab,probe=false){
   if(busy)return
@@ -127,7 +159,7 @@ async function request(action='workspace',data,nextTab,probe=false){
   clearTimeout(timer)
   try {
     const response=await fetch('/api/v1/'+action,{method:data?'POST':'GET',cache:'no-store',
-      headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:JSON.stringify(data)})
+      headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:typeof data==='string'?data:JSON.stringify(data)})
     if(response.status===401){clearLogin();if(probe){$('notice').textContent='';return}return notify('令牌无效或已过期，请重新登录。')}
     if(!response.ok)return notify(response.status===409?'状态已改变、配置相同或校验未通过，请刷新核对。':'请求被拒绝或服务不可用。')
     model=await response.json()
@@ -150,6 +182,12 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(['import-inventory','assess-plan'].includes(action))return uploadPlan(action)
+  if(['issue-reference','revoke-reference'].includes(action)){
+    const ref=model.planning.references.find(r=>r.slot===value)
+    return request(action,{slot:value,version:ref.version})
+  }
+  if(action==='sample-inventory')return request(action,{})
   if(action==='lite'){
     return request('discover',{profile:'Lite'},'platform')
   }
