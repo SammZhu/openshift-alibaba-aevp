@@ -113,15 +113,19 @@ function runCard(d,p){
     (['Running','Queued'].includes(d.phase)?button('cancel','取消部署',d.id):['Failed','Cancelled'].includes(d.phase)?button('retry','从检查点重试',d.id):'')+
     (entry?.proof?'<button data-download="receipt" data-id="'+entry.digest+'">下载签名回执</button>':'')+'</div></div>'
 }
+// Preserve edits before a select or a refresh replaces the focused input.
+document.addEventListener('input',e=>{
+  if(tab==='deploy'&&editing&&e.target.id==='dep-name')draft.clusters[activeDraft].name=e.target.value
+})
 document.addEventListener('change',e=>{
   if(tab!=='deploy'||!editing)return
   const id=e.target.id
   if(id==='deploy-network'){draft.hubMode=e.target.value;return}
-  if(!id.startsWith('dep-'))return
+  if(id==='dep-name'||!id.startsWith('dep-'))return
   const k=id.slice(4), x=draft.clusters[activeDraft], raw=e.target.value
   x[k]=typeof x[k]==='boolean'?raw==='true':typeof x[k]==='number'?Number(raw):raw
   if(!x.disk)x.verify=0
-  if(k!=='name')render()
+  render()
 })
 async function deploymentAction(b){
   const cmd=b.dataset.deploy,id=b.dataset.id,p=model.planning
