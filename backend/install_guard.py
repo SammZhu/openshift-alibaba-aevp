@@ -111,6 +111,9 @@ def workspace(space, item, frozen, execution):
     owner = dict(account=space.account, domain=item["route"]["domain"], name=item["name"])
     base = space.folder/"deployments"
     check(not space.folder.is_symlink())
+    if os.environ.get("AEVP_APPLIANCE") == "1":
+        import workspace_guard
+        check(workspace_guard.report(space.account)["state"] == "Ready")
     private(base)
     folder = base/digest(owner)
     try:

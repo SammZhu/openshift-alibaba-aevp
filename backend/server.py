@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import appliance
 import receipts
+import repairs
 from repository import Conflict, Repository
 import bootstrap
 import planning
@@ -30,8 +31,8 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
+    "engineer": repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "reviewer": repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -87,6 +88,9 @@ class Workspace:
             assessment = planning.snapshot(db, self.account)
             install_gate.decorate(db, self, assessment, actor)
             management = appliance.readiness(db, assessment["wizard"]["gate"])
+            management["workspace"] = repairs.snapshot(db, self)
+            if management["workspace"] and management["workspace"]["state"] != "Ready":
+                assessment["wizard"]["gate"]["rehearsal"] = False
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -132,6 +136,12 @@ class Workspace:
         return route
 
     def handle(self, action, data, validators, actor):
+        if (action in ("run-deployment", "retry", "confirm-deployment") and os.environ.get("AEVP_APPLIANCE") == "1"
+                and repairs.guard.report(self.account)["state"] != "Ready"):
+            raise Conflict()
+        if action in repairs.ENGINEER + repairs.REVIEWER:
+            with connect(self.database) as db:
+                return repairs.handle(db, self, action, data, actor)
         if action == "link-evidence":
             with connect(self.database) as db:
                 return receipts.link(db, self, data, actor)

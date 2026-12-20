@@ -1,4 +1,5 @@
 ---
+- import_playbook: verify-field.yml
 - name: Check the Lite Podman distribution with an isolated PG16 fixture
   hosts: localhost
   gather_facts: false
@@ -36,6 +37,8 @@
         state: directory
       register: scratch
     - block:
+        - ansible.builtin.include_tasks: lite/verify-space.yml
+          when: lookup('pipe', 'uname -s') == 'Linux'
         - ansible.builtin.include_tasks: lite/fixture.yml
         - ansible.builtin.assert:
             that:

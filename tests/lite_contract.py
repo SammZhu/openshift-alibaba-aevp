@@ -61,7 +61,6 @@ try:
     raise AssertionError()
 except ValueError:
     pass
-with patch.object(engine, "IS_EE", True), patch.object(engine, "identity", return_value={}), \
-        patch.object(engine.shutil, "which", side_effect=lambda name, path: name if name == "ansible-playbook"
-                     and path.split(":")[0] == "/opt/ee/bin" else None):
+with patch.object(engine, "IS_EE", True), patch.object(engine, "checked_tools", return_value={}), patch.object(engine, "identity", return_value={}), \
+        patch.object(engine.shutil, "which", side_effect=lambda name, path: name if path.split(":")[0] == "/opt/ee/bin" else None):
     a.tools_ok(engine.handle(None, {"op": "probe"})["tools"])

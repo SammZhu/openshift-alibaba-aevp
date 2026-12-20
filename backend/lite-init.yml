@@ -12,12 +12,29 @@
           - lookup('env', 'PGHOST') == '/tmp/aevp-db/pg16'
           - not lookup('env','AEVP_EE_IMAGE')
           - ansible_version.full == '2.18.20'
+    - name: Reject unsafe existing parents before initialization
+      ansible.builtin.stat:
+        path: "/opt/aevp/artifacts/{{ item }}"
+        follow: false
+        get_checksum: false
+      loop: [web, web/north, web/south]
+      register: parent
+      failed_when: parent.stat.exists and (not parent.stat.isdir or parent.stat.uid != 1001 or parent.stat.mode != '0700')
     - name: Prepare private local directories without touching the host
       ansible.builtin.file:
         path: "/opt/aevp/artifacts/{{ item }}"
         state: directory
         mode: '0700'
       loop: [web, web/north, web/south]
+    - name: Create deployment directories only for new tenants, never bypass approval on restart
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -I, -B, /opt/aevp/backend/workspace_guard.py, "{{ item }}", init]
+      loop: [north, south]
+      loop_control:
+        index_var: tenant_index
+      when: not parent.results[tenant_index + 1].stat.exists
+      register: initialized_workspace
+      changed_when: (initialized_workspace.stdout | from_json).changed
     - name: Wait for the dedicated database socket and check PostgreSQL 16
       ansible.builtin.command:
         argv: [psql, -XAt, -c, SHOW server_version_num]

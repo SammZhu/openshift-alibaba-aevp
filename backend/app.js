@@ -45,29 +45,46 @@ function button(action,label,extra='',primary=false){
 function badge(label,ok){
   return '<span class="chip '+(ok?'ok':'hold')+'">'+esc(label)+'</span>'
 }
+function workspaceActions(w){
+  if(!w)return ''
+  const row=w.history[0], state={Ready:'目录和权限已核对',Permissions:'收紧部署目录权限至 0700',Missing:'创建私有部署目录',Blocked:'目录类型或归属异常，请人工核对'}
+  const phases={Requested:'待复核',Approved:'已批准',Rejected:'已拒绝',Failed:'未完成',Applied:'已修复',Expired:'已失效'}
+  let controls=''
+  if(w.state==='Missing'||w.state==='Permissions'){
+    if(!row?.valid)controls=button('request-repair','提交修复申请',w.digest)
+    else if(row.phase==='Requested')controls=button('approve-repair','批准修复',row.ticket)+button('reject-repair','拒绝',row.ticket)
+    else controls=button('apply-repair','执行已批准的修复',row.ticket,true)
+  }
+  return '<section class="panel depResult"><div class="space"><h2>部署目录 · '+esc(state[w.state])+'</h2>'+badge(w.state==='Ready'?'就绪':'需核对',w.state==='Ready')+'</div>'+
+    '<p>仅限本项目的 deployments 目录。工程师申请，复核员批准后由原申请人执行。十分钟内有效，不改宿主机系统和云资源。</p>'+
+    '<div class="row">'+controls+'</div>'+w.history.map(r=>'<div class="history">'+esc(state[r.issue])+' · '+esc(!r.valid&&['Approved','Requested'].includes(r.phase)?'已失效':phases[r.phase])+
+    '<small>申请 '+esc(r.ticket.slice(0,10))+' · 截止 '+esc(new Date(r.expires).toLocaleString())+'</small></div>').join('')+'</section>'
+}
 function management(){
   const m=model.management, w=model.planning.wizard, env=w.gate.environment, host=m.host
   const item=(name,detail,status,ok=false)=>'<div class="entry"><div><b>'+esc(name)+'</b><small>'+esc(detail)+'</small></div>'+badge(status,ok)+'</div>'
   const panel=(title,body)=>'<section class="panel"><h2>'+title+'</h2>'+body+'</section>'
   const connected=!!m.engine, pod=m.mode==='Podman'
   const stamp=m.observed?new Date(m.observed*1000).toLocaleString():'开发模式'
-  const healthy=connected&&w.gate.rehearsal
+  const healthy=connected&&w.gate.rehearsal&&m.workspace?.state==='Ready'
   return '<section class="panel deployHero"><div class="space"><h2>Lite · '+(pod?'一体化容器':'开发环境')+'</h2>'+badge(healthy?'离线演练就绪':'未确认容器就绪',healthy)+'</div>'+
     '<p>'+esc(stamp)+' · 数据来自当前 Portal、数据库与执行链路，未连接云端。</p>'+
     '<button data-host-report>导出就绪报告</button></section><div class="splitview">'+
     panel('01　管理机初始化',
+      (pod?item('专用暂存区','管理员按随包指南运行独立的容器化 Ansible，初始化 media、cache 和 work。Portal 无宿主机挂载。','本机核对'):'')+
       item('管理机概要',host?host.arch+' · '+host.cpus+' vCPU · '+host.memoryMiB+' MiB · Podman '+host.version:'使用交付指南中的 podman info 命令提交最小摘要。',host?'操作员提供':'待提供')+
       (pod?item('工作目录',m.workspaceMiB+' MiB 可用 · 当前文件系统，未核对镜像缓存容量','已读取',true):'')+
       item('PostgreSQL',Math.floor(m.postgres/10000)+' · 项目数据库查询成功','已连接',true)+
       item('介质与宿主机权限','按安装方式检查磁盘、KVM、代理和工具，未修改宿主机。','待现场核对'))+
     panel('02　自动化与工程内容',
       item('自动化引擎 → 执行环境',connected?'Ansible '+env.core+' · '+env.arch+' · 任务摘要一致':pod?'检查 engine 和 ee 状态，恢复后刷新。':'源码或双容器模式使用原有执行路径。',connected?'可达':pod?'不可用':'未接入',connected)+
-      (connected?item('执行容器工具清单','已检测到 '+Object.keys(m.engine.tools).filter(k=>m.engine.tools[k]).join('、'),'仅检查路径',true)+
-      item('按安装方式补齐','未检测到 '+(Object.keys(m.engine.tools).filter(k=>!m.engine.tools[k]).join('、')||'无')+'。版本和授权需另行核对。','现场复核'):'')+
+      (connected?item('官方工具 · '+m.engine.toolchain.arch,Object.entries(m.engine.toolchain.versions).map(([k,v])=>k+' '+v).join(' / '),'摘要与版本已核对',true)+
+      item('执行容器工具清单','已检测到 '+Object.keys(m.engine.tools).filter(k=>m.engine.tools[k]).join('、'),'仅检查路径',true)+
+      item('宿主机与专有云工具另行核对','未检测到 '+(Object.keys(m.engine.tools).filter(k=>!m.engine.tools[k]).join('、')||'无')+'。版本和授权需另行核对。','现场复核'):'')+
       item('三仓交付包',connected?m.engine.index.files+' 个文件 · 内容与版本锁一致，未验签':'查看下方目标版本，未确认包内容。',connected?'已核对':'待检查',connected)+
       item('安装工程 / CAPI / CSI',w.pins.source.slice(0,8)+' / '+w.pins.capa.tag+' / '+w.pins.csi.tag,'目标版本')+
       item('现场执行','云凭据、网络、配额、介质和现场授权尚未验证。','已锁定'))+
-    '</div><section class="panel depResult"><div class="space"><h2>03　下一步</h2><div class="row"><button data-tab="quick">初始化 Lite</button><button data-tab="planning">凭据与库存演练</button><button data-tab="platform">可选集成</button>'+
+    '</div>'+workspaceActions(m.workspace)+'<section class="panel depResult"><div class="space"><h2>03　下一步</h2><div class="row"><button data-tab="quick">初始化 Lite</button><button data-tab="planning">凭据与库存演练</button><button data-tab="platform">可选集成</button>'+
     (w.gate.rehearsal?'<button class="primary" data-tab="deploy">集群部署 →</button>':'')+'</div></div>'+
     '<p>现场结论为 NOT_TESTED。ACM、GitOps 与 AAP 均可选。刷新数据会重新探测执行链路。</p></section>'
 }
@@ -251,6 +268,7 @@ async function request(action='workspace',data,nextTab,probe=false){
     const response=await fetch('/api/v1/'+action,{method:data?'POST':'GET',cache:'no-store',
       headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:typeof data==='string'?data:JSON.stringify(data)})
     if(response.status===401){clearLogin();if(probe){$('notice').textContent='';return}return notify('令牌无效或已过期，请重新登录。')}
+    if(response.status===409&&action.endsWith('-repair'))return notify('请检查工单时效、当前目录归属、审批和活动作业后刷新。')
     if(response.status===409&&action.startsWith('site-'))return notify('请核对角色、公钥、签名、授权窗口、事件顺序和生成配置摘要。')
     if(response.status===409&&action==='link-evidence')return notify('报告与回执不匹配、身份冲突或已经签名。')
     if(response.status===409&&action==='plan-deployment')return notify('请核对采集时间与所选目标的实验授权。')
@@ -286,7 +304,7 @@ $('console').onclick=e=>{
   }
   if(!b)return
   if(b.hasAttribute('data-host-report')){
-    const report={format:'aevp-lite-readiness/v1',...model.management,pins:model.planning.wizard.pins}
+    const report={format:'aevp-lite-readiness/v1',...model.management,workspace:model.management.workspace?.state,pins:model.planning.wizard.pins}
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
     a.download='aevp-lite-readiness.json'
@@ -299,6 +317,7 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action?.endsWith('-repair'))return request(action,action==='request-repair'?{digest:value}:{ticket:value})
   if(b.dataset.download||action==='link-evidence')return receiptAction(b)
   if(['import-inventory','assess-plan'].includes(action))return uploadPlan(action)
   if(['issue-reference','revoke-reference'].includes(action)){

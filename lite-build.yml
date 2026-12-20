@@ -23,6 +23,7 @@
         path: "{{ playbook_dir }}/.ansible"
         state: directory
         mode: '0700'
+    - ansible.builtin.include_tasks: lite/field.yml
     - name: Allocate a clean engine build context
       ansible.builtin.tempfile:
         state: directory
@@ -68,7 +69,7 @@
         - name: Export the three local application images together
           ansible.builtin.command:
             argv: [podman, save, --multi-image-archive, --format, docker-archive, -o, "{{ output }}/lite.tar",
-                   localhost/aevp-lite:ubi10-dev, localhost/aevp-automation:dev, localhost/aevp-install-ee:dev]
+                   localhost/aevp-lite:ubi10-dev, localhost/aevp-automation:dev, localhost/aevp-field-ee:dev]
         - name: Record checksums for an independently trusted transfer
           ansible.builtin.stat:
             path: "{{ output }}/{{ item }}"

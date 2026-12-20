@@ -1,0 +1,73 @@
+---
+- name: Select Linux toolchain using the Podman server architecture
+  ansible.builtin.command:
+    argv: [podman, info, --format, json]
+  changed_when: false
+  register: engine_info
+- ansible.builtin.include_tasks: "{{ playbook_dir }}/integration/native.yml"
+  vars:
+    podman_host: "{{ (engine_info.stdout | from_json).host }}"
+- name: Create isolated build context
+  ansible.builtin.tempfile:
+    state: directory
+    path: "{{ playbook_dir }}/.ansible"
+  register: field_build
+- block:
+    - ansible.builtin.file:
+        path: "{{ field_build.path }}/bin"
+        state: directory
+        mode: '0755'
+    - name: Prepare the pinned native archives in a private cache
+      ansible.builtin.file:
+        path: "{{ media }}"
+        state: directory
+        mode: '0700'
+      when: fetch_tools | default(false) | bool
+    - name: Download only when the preparation operator opts in
+      ansible.builtin.get_url:
+        url: "{{ item.base }}/{{ item.file }}"
+        dest: "{{ media }}/{{ item.file }}"
+        checksum: "sha256:{{ pins[native_arch][item.key][0] }}"
+        mode: '0600'
+        timeout: 120
+        use_netrc: false
+      loop: "{{ archives }}"
+      when: fetch_tools | default(false) | bool
+      register: fetched
+      retries: 2
+      delay: 5
+      until: fetched is succeeded
+    - name: Verify archive, members, executable hash and ELF architecture before staging
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", backend/field_tools.py, "{{ native_arch }}", "{{ item.key }}",
+               "{{ media }}/{{ item.file }}", "{{ field_build.path }}/bin"]
+        chdir: "{{ playbook_dir }}"
+      loop: "{{ archives }}"
+    - ansible.builtin.copy:
+        src: lite/Containerfile.field
+        dest: "{{ field_build.path }}/Containerfile"
+        mode: '0644'
+    - name: Add the verified native tools to the standalone EE
+      ansible.builtin.command:
+        argv: [podman, build, --pull=never, --layers, -t, localhost/aevp-field-ee:dev, "{{ field_build.path }}"]
+    - name: Check all version commands without network, elevated privileges or host mounts
+      ansible.builtin.command:
+        argv: [podman, run, --rm, --network=none, --pull=never, --read-only, --cap-drop=all,
+               --security-opt=no-new-privileges, "--tmpfs=/tmp:rw,nosuid,nodev,mode=1777",
+               --entrypoint=/opt/ee/bin/python, localhost/aevp-field-ee:dev, -I, -B, /opt/check/field_tools.py, verify]
+      changed_when: false
+  always:
+    - ansible.builtin.file:
+        path: "{{ field_build.path }}"
+        state: absent
+  vars:
+    pins: "{{ lookup('file',playbook_dir ~ '/backend/field-tools.json') | from_json }}"
+    media: "{{ playbook_dir }}/.ansible/o-media/{{ native_arch }}"
+    ocp: "{{ pins.version.oc }}"
+    mirror: "https://mirror.openshift.com/pub/openshift-v4/{{ 'x86_64' if native_arch == 'amd64' else 'aarch64' }}/clients/ocp/{{ ocp }}"
+    archives:
+      - key: aliyun
+        base: "https://github.com/aliyun/aliyun-cli/releases/download/v{{ pins.version.aliyun }}"
+        file: "aliyun-cli-linux-{{ pins.version.aliyun }}-{{ native_arch }}.tgz"
+      - {key: oc, base: "{{ mirror }}", file: "openshift-client-linux-{{ ocp }}.tar.gz"}
+      - {key: openshift-install, base: "{{ mirror }}", file: "openshift-install-linux-{{ ocp }}.tar.gz"}

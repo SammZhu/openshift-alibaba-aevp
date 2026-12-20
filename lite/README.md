@@ -36,6 +36,46 @@ podman info --format '{{.Host.OS}} {{.Host.Arch}} {{.Host.CPUs}} {{.Host.MemTota
 
 核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「集群部署」演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
 
+## 部署目录修复
+
+首次启动由容器内的 Ansible 创建私有租户目录。就绪中心应显示 aliyun 3.3.15、oc 4.20.50、kubectl v1.33.3、openshift-install 4.20.50。工具摘要、版本、引擎或三仓内容不符时停止部署，联系准备机重新核对同一批次镜像。辅助工具仅检查可执行路径。无需在宿主机补装云 CLI。
+
+目录漂移会暂停部署。工程师核对当前项目的 deployments 目录操作并申请，切换复核员批准或拒绝，原申请人在申请后十分钟内刷新、等待队列空闲并执行。只允许创建缺失的部署目录或收紧目录权限到 0700。操作完成后确认目录就绪和工单已修复。过期或目录变化后重新申请。归属不符、链接或其他阻断须人工核实。演练令牌仅用于验证角色分离。导出的就绪报告不含工单或确认码。
+
+## 管理机暂存区
+
+可选。仅在本机 Linux rootless Podman 上单独运行。此目录不与 Portal 共享，删除 Pod 不会移除它。仅使用新建的私有空目录，确保没有其他进程使用。不要挂载家目录、旧工程、链接、共享目录或客户数据。:Z 会让 Podman 重新标记整个挂载树的 SELinux 标签。首次只运行一次 mkdir，失败即停止，禁止接管旧目录。
+
+```sh
+mkdir -m 0700 "$HOME/aevp-stage"
+```
+
+在终端定义下列容器入口，初始化和日常管理均由镜像内的 Ansible Playbook 执行。重新登录只需重新定义函数。
+
+```sh
+aevp_manage_space() {
+  podman run --rm --network=none --pull=never --read-only --cap-drop=all \
+    --security-opt=no-new-privileges --userns=keep-id:uid=1001,gid=1001 --user=1001:1001 \
+    --tmpfs=/tmp:rw,nosuid,nodev,mode=1777 -v "$HOME/aevp-stage:/mnt/aevp:Z" \
+    -e AEVP_SPACE="$1" -e AEVP_APPROVAL="${2:-}" --entrypoint=ansible-playbook \
+    localhost/aevp-lite:ubi10-dev -i localhost, backend/host-space.yml
+}
+aevp_manage_space initialize
+aevp_manage_space plan
+```
+
+初始化创建归属标记和 media、cache、work 三个 0700 子目录。重复初始化不会修复漂移。正常时 changes 为空。日常检查仅运行 `aevp_manage_space plan`，核对缺失目录或过宽权限。标记异常、出现额外顶层文件、所有者不符或发现链接时停止人工复核。检查和修复不递归处理子目录内容。
+
+仅在确认变更范围后执行下列命令，在提示后粘贴本次 plan 输出中 approval= 后的完整值。确认码十分钟内有效，只用于本机管理员确认，无法替代企业审批。失败时重新检查。禁止粘贴账号或密钥。
+
+```sh
+printf '输入本次确认码 '
+read -r approval
+aevp_manage_space repair "$approval"
+unset approval
+aevp_manage_space plan
+```
+
 ## 停止、恢复及移除
 
 停止后可恢复同一 Pod，重新获取令牌并查看历史。先等待队列结束。数据库或引擎故障时查看对应组件日志，核对状态和摘要，禁止通过替换数据库或绕过审批恢复。

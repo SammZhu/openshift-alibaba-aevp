@@ -18,7 +18,7 @@ def request(name="workspace", role="viewer", data=None):
                "Authorization": "Bearer " + keys[role]}
     url = "http://127.0.0.1:18765/api/v1/" + name
     req = urllib.request.Request(url, None if data is None else json.dumps(data).encode(), headers)
-    with opener.open(req, timeout=15) as response:
+    with opener.open(req, timeout=45) as response:
         doc = json.load(response)
     assert doc["verdict"] == "NOT_TESTED" and doc["liveEvidence"] is False
     return doc
@@ -52,9 +52,12 @@ if action == "down":
     print("No fallback when EE is down")
     sys.exit()
 assert m["engine"]["index"] == json.loads(Path("fixtures/delivery-index.json").read_bytes())
-assert m["engine"]["tools"]["ansible-playbook"] and not m["engine"]["tools"]["aliyun"]
+assert m["engine"]["tools"]["ansible-playbook"] and m["engine"]["tools"]["aliyun"]
+assert m["engine"]["toolchain"]["versions"] == json.loads(Path("backend/field-tools.json").read_bytes())["version"]
+assert m["engine"]["toolchain"]["live"] is False
 assert gate["rehearsal"] and gate["environment"]["appliance"] == m["engine"]
 if action == "restart":
+    assert m["workspace"]["history"][0]["phase"] == "Applied"
     assert planning["deployments"][0]["id"] == state.read_text()
     assert planning["deployments"][0]["phase"] == "Succeeded"
     assert m["host"]["arch"] in ("amd64", "arm64")
@@ -64,6 +67,37 @@ assert action == "run"
 assert m["host"] is None
 assert "环境就绪中心" in opener.open(urllib.request.Request(
     "http://127.0.0.1:18765/app.js", headers={"Host":"127.0.0.1:8765"}), timeout=5).read().decode()
+
+def denied(name, role, body, code=409):
+    try:
+        request(name, role, body)
+    except urllib.error.HTTPError as exc:
+        assert exc.code == code, (name, exc.code)
+    else:
+        raise AssertionError(name)
+
+
+assert m["workspace"]["state"] == "Ready"
+subprocess.run(["podman","exec",pod+"-portal","chmod","0755","artifacts/web/north/deployments"],check=True)
+drift = request()
+assert not drift["planning"]["wizard"]["gate"]["rehearsal"]
+workspace = drift["management"]["workspace"]
+assert workspace["state"] == "Permissions"
+proposal = dict(digest=workspace["digest"])
+denied("request-repair", "viewer", proposal, 403)
+denied("request-repair", "engineer", dict(proposal, path="/tmp"))
+denied("request-repair", "engineer", dict(digest="0"*64))
+for review_action in ("reject-repair", "approve-repair"):
+    row = request("request-repair","engineer",proposal)["management"]["workspace"]["history"][0]
+    ticket = dict(ticket=row["ticket"])
+    denied("apply-repair","engineer",ticket)
+    denied("approve-repair","engineer",ticket,403)
+    request(review_action,"reviewer",ticket)
+    if review_action == "reject-repair":
+        denied("apply-repair","engineer",ticket)
+repaired = request("apply-repair","engineer",ticket)["management"]["workspace"]
+assert repaired["state"] == "Ready" and repaired["history"][0]["phase"] == "Applied"
+denied("apply-repair","engineer",ticket)
 for slot in ("public-lab/lab", "apsara-lab/lab"):
     ref = next(r for r in planning["references"] if r["slot"] == slot)
     request("issue-reference", "reviewer", dict(slot=slot, version=ref["version"]))

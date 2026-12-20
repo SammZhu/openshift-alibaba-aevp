@@ -12,13 +12,15 @@
 podman kube play aevp-lite.yaml
 ```
 
-使用[临时令牌](lite/README.md#启动)登录本机项目控制台，先打开「环境就绪中心」，查看应用初始化、主机概要、工具缺口和三仓内容，再进入「快速开始」。仅限临时演练，删除 Pod 视为丢弃全部数据。
+使用[临时令牌](lite/README.md#启动)登录本机项目控制台，先打开「环境就绪中心」，查看应用初始化、主机概要、现场工具版本、工作目录状态和三仓内容，再进入「快速开始」。仅限临时演练，删除 Pod 视为丢弃全部数据。
 
 **[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动 Lite 项目控制台，进入「集群部署」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算、独立审批、确认本次变更后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。
 
 [架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json) · [试点候选源码](fixtures/pilot-sources.json)
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
+
+**P0-O · [现场工具与受控修复](docs/LITE.md#工具链与修复)**　Lite 执行镜像预置阿里云 CLI 3.3.15、oc 和 openshift-install 4.20.50、kubectl v1.33.3。首次启动自动准备租户部署目录。目录异常时暂停部署，由工程师申请、复核员批准后原申请人执行。可选的[管理机暂存区](lite/README.md#管理机暂存区)通过单独的容器化 Ansible 管理。现场凭据、安装介质和实机权限仍需单独准备。
 
 **P0-N · [首装验收](docs/ACCESS.md#双签验收)**　两域离线演练覆盖阶段交接、只读集群健康检查、上游回归报告、资产审核签名和验收复核。无现场时运行[离线回归](docs/CLOSURE.md#离线回归)。状态契约升级至 v4，存量账本按原版对账。未启动安装或实机验证。
 

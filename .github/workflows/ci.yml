@@ -86,7 +86,7 @@ jobs:
           persist-credentials: false
       - name: Build, transfer and exercise the four-container Lite kit without a host runtime Ansible dependency
         run: |
-          ansible-playbook -i localhost, lite-build.yml -e "projects_root=$PWD/.ansible/projects" -e export_lite=true
+          ansible-playbook -i localhost, lite-build.yml -e "projects_root=$PWD/.ansible/projects" -e fetch_tools=true -e export_lite=true
           (cd artifacts/lite && sha256sum -c SHA256SUMS && podman load -i lite.tar)
           ansible-playbook -i localhost, verify-lite.yml -e expected_arch=${{ matrix.arch }}
       - uses: actions/upload-artifact@v7

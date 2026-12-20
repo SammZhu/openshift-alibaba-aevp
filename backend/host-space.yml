@@ -1,0 +1,42 @@
+---
+- name: Manage only the explicitly mounted user-owned staging area
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require a fixed action and explicit digest for repairs
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - lookup('env','AEVP_SPACE') in ['initialize','plan','repair']
+          - lookup('env','AEVP_SPACE') != 'repair' or lookup('env','AEVP_APPROVAL') is match('^[0-9]{10}-[a-f0-9]{64}$')
+          - lookup('pipe','id -u') | int == 1001
+    - name: Check the proposed changes independently before repair
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/host_space.py, plan]
+        chdir: /opt/aevp
+      when: lookup('env','AEVP_SPACE') == 'repair'
+      register: pending
+      changed_when: false
+      failed_when: pending.rc != 0 or (pending.stdout | from_json).changes | length == 0
+    - name: Recompute changes and refuse ownership drift
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/host_space.py, "{{ lookup('env','AEVP_SPACE') }}", "{{ lookup('env','AEVP_APPROVAL') | default('none', true) }}"]
+        chdir: /opt/aevp
+      register: result
+      changed_when: result.rc == 0 and (result.stdout | from_json).changed
+    - name: Independently confirm final ownership and modes after changes
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/host_space.py, plan]
+        chdir: /opt/aevp
+      register: verified
+      changed_when: false
+      failed_when: verified.rc != 0 or (verified.stdout | from_json).changes | length > 0
+      when: lookup('env','AEVP_SPACE') != 'plan'
+    - name: Report the approved scope
+      ansible.builtin.debug:
+        msg: "{{ result.stdout | from_json }}"
+    - name: Short-lived confirmation for this local plan only
+      ansible.builtin.debug:
+        msg: "approval={{ (result.stdout | from_json).approval }}"
+      when: lookup('env','AEVP_SPACE') == 'plan' and (result.stdout | from_json).approval is not none

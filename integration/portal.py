@@ -240,6 +240,10 @@ def tests():
         page.locator("#login").click()
         page.locator("nav [data-tab=management]").click()
         assert "未接入" in page.locator("article").inner_text()
+        actions = page.evaluate("""() => workspaceActions({state:'Permissions',history:[
+            {phase:'Requested',issue:'Permissions',ticket:'123456789abcdef',valid:true,expires:0}]})""")
+        assert 'approve-repair' in actions and 'reject-repair' in actions and 'apply-repair' not in actions
+        assert 'data-action' not in page.evaluate("() => workspaceActions({state:'Blocked',history:[]})")
         with page.expect_download() as download:
             page.locator("[data-host-report]").click()
         summary = json.loads(download.value.path().read_text())
