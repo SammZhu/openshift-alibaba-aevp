@@ -51,4 +51,4 @@ ansible-playbook -i localhost, site-usage.yml -e usage_action=release -e "usage_
 ansible-playbook -i localhost, site-usage.yml -e usage_action=approve -e "usage_input=$RELEASE" -e "current_event=$CURRENT_EVENT" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$APPROVAL_KEY" -e "usage_output=$APPROVED"
 ```
 
-释放只更新占用账本。若签名密钥丢失、信任配置变化或回执无法验签，停止操作并恢复原信任和证据。不可手工清表或重复派单。
+Portal 的双签释放只更新项目占用账本。已做现场预留时，须在 Completed、Abandoned 或 Revoked 后下载该目标的 Portal 释放回执，按[现场预留释放](CONTINUITY.md#续签和异常恢复)核对前序、未决租约和双签零值。Reconciled 不能释放现场预留。若签名密钥丢失、信任配置变化或回执无法验签，停止操作并恢复原信任和证据。不可手工清表或重复派单。

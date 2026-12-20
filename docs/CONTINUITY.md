@@ -56,7 +56,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 ## 隔离作业交接
 
-仅用于本机离线演练。不要运行客户 Playbook。按目标独立提供 state_key，内容为 32 字节随机密钥的单行 Base64，文件属操作账号，0600。加密密钥、runner 私钥、账本和原始现场材料分开备份。丢失或怀疑回滚时停止并人工对账。先执行 recover 查看 nextNode 和 aligned。仅在阶段一致、没有未决作业且独立核实上游审批后，在 FIELD_VARS 填 job_node 和 job_workspace，后者为每次新建的空白 0700 绝对目录。先按[接入指南](CLOSURE.md)执行 agent，Local 首节点使用 agent_output 验签。按 recover 返回填写 previous_checkpoint，首节点填字符串 initial，以后填上次 checkpoint 的摘要。job_approval 使用每节点独立的新绝对文件名。复核机需要已签的 capacity_approval 和当前报价，核对作业、冻结物、前序、配置和容量后才可签批。执行机不能持有审批私钥。
+仅用于本机离线演练。不要运行客户 Playbook。按目标独立提供 state_key，内容为 32 字节随机密钥的单行 Base64，文件属操作账号，0600。加密密钥、runner 私钥、账本和原始现场材料分开备份。丢失或怀疑回滚时停止并人工对账。先执行 recover 查看 nextNode 和 aligned。仅在阶段一致、没有未决作业且独立核实上游审批后，在 FIELD_VARS 填 job_node 和 job_workspace，后者为每次新建的空白 0700 绝对目录。先按[接入指南](CLOSURE.md)执行 agent，Local 首节点使用 agent_output 验签。首节点恢复前若曾续签或重授权，必须用最新事件重做 agent。按 recover 返回填写 previous_checkpoint，首节点填字符串 initial，以后填上次 checkpoint 的摘要。job_approval 使用每节点独立的新绝对文件名。复核机需要已签的 capacity_approval 和当前报价，核对作业、冻结物、前序、配置和容量后才可签批。执行机不能持有审批私钥。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=recover
@@ -79,7 +79,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ## 续签和异常恢复
 
 1. 原 reviewer 在旧窗口内按[签署事件](SITE.md)操作，将 EVENT 设为 Renewed，COUNT 保持原值，PREVIOUS 指向当前最新事件，EVIDENCE 记录授权依据。须在原截止前完成导入。新期限从签署起一小时，须晚于旧期限。同步当前摘要和完整链，保留原 freeze_file。凭据租约单独续期。
-2. 镜像报告临近到期时按[冻结准备](PILOT.md#冻结和复核)重新验证全部介质并签署新 payload_report。仅已续签或故障重授权的链允许换入内容完全相同的更新报告。重新 inspect、核对预留及当前作业。进度为零时更新发现和任务单。仅连续 Renewed 可在原目录用最新授权完成在途节点，旧授权不可提交。已执行的作业不得从头启动。check-flow 与 observe-flow 使用原冻结图和原观察标识。
+2. 镜像报告临近到期时按[冻结准备](PILOT.md#冻结和复核)重新验证全部介质并签署新 payload_report。仅已续签或故障重授权的链允许换入内容完全相同的更新报告。重新 inspect、核对预留及当前作业。进度为零时更新发现和任务单。保留原 job_approval 和已签名 record.json。仅连续 Renewed 可在原目录用最新授权完成在途节点，旧授权不可提交。已执行的作业不得从头启动。若 Local 领取租约后尚未记录就发生续签，暂停并按失联流程核对。check-flow 与 observe-flow 使用原冻结图和原观察标识。
 3. 中断或结果不明先停调度并保留预留。依照[中断与恢复](SITE.md#中断与恢复)登记 Unknown 或 Failed。核对远端作业、账单和资源，确认原执行器已隔离，完成 Reconciled 后保持进度重新 Authorized。若已有未决租约，在重授权前用 audit-job 查看 retryEvidence。失联或撤权时清空 current_grant，由独立同步方将最新已登记事件摘要写入另一份 0600 文件 audit_anchor，并同步 event_chain 和 latest_digest。只读查询需要原始交付回执、复核目录、账本和 state_key，无需执行授权、报价和签名私钥。只有确认该作业未产生副作用、允许重做时，审批人才能在故障重授权中将该值作为 EVIDENCE。重新复算和签批，在新工作目录接管相同节点。无法判断、检查点不匹配、过期未续签时均禁止直接重做。旧工作目录不能提交检查点。
 
 ```sh

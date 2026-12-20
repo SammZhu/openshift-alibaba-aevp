@@ -115,10 +115,12 @@ def exercise_agent(parent,inputs,invoke):
     result=json.loads((parent/"result").read_bytes())
     assert validate(result,grant,key("runner").public_key())["count"]==1
     if scope["executor"]=="Local":
+        invoke(dict(start,agent_output=str(parent/"wrong")),False)
         invoke(start,True)
         invoke(dict(start,field_action="checkpoint"),False)
         invoke(dict(start,field_action="local-record"),True)
         invoke(dict(start,field_action="local-record"),False)
+        invoke(dict(start,field_action="checkpoint",job_approval=str(parent/"wrong")),False)
         trace=json.loads((first/"record.json").read_bytes())["body"]
         assert trace["launch"] is False and trace["argv"][3].endswith("platform-versions.yml")
         invoke(dict(start,field_action="checkpoint"),True)

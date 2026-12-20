@@ -92,6 +92,7 @@ def ledger(folder,readonly=False):
     conn.execute("BEGIN IMMEDIATE")
     conn.execute("CREATE TABLE IF NOT EXISTS holds(subject TEXT PRIMARY KEY,pool TEXT,rowdata TEXT,released TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS epochs(pool TEXT PRIMARY KEY,version INTEGER,hash TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS job_bindings(subject TEXT PRIMARY KEY,ordinal INTEGER,capacity TEXT,approval TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS leases(subject TEXT PRIMARY KEY,ordinal INTEGER,grant_id TEXT,workspace TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS checkpoints(subject TEXT,ordinal INTEGER,packet TEXT,PRIMARY KEY(subject,ordinal))")
     return conn
@@ -141,7 +142,8 @@ def release(args,scope,event,folder,path,previous,ack,current):
             dict(format="aevp-release-ack/v1",subject=subject,event=args[-1],release=digest(packet),sequence=body["sequence"]))
     with closing(ledger(folder)) as db,db:
         require(private(current).decode().strip()==args[-1] and not db.execute(
-            "SELECT 1 FROM leases WHERE subject=?",(subject,)).fetchone())
+            "SELECT 1 FROM leases WHERE subject=? UNION ALL SELECT 1 FROM job_bindings WHERE subject=?",
+            (subject,subject)).fetchone())
         held,done=db.execute("SELECT rowdata,released FROM holds WHERE subject=?",(subject,)).fetchone()
         require(len(body["workers"])==len(json.loads(held)["workers"]) and done in (None,digest(packet)))
         if not done:

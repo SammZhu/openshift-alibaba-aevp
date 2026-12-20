@@ -167,6 +167,16 @@ with tempfile.TemporaryDirectory() as tmp:
     drop=dict(field,field_action="release-hold",audit_anchor=str(parent/"audit"),previous_usage=str(parent/"usage.json"),
               portal_ack=str(parent/"ack"),current_grant=str(parent/"latest"),capacity_root=str(parent/"ledger"),
               latest_digest=latest,event_chain=field["event_chain"]+[str(parent/"running.json"),str(parent/"revoked.json")])
+    import sqlite3
+    with sqlite3.connect(parent/"ledger/field.sqlite") as db:
+        db.execute("INSERT INTO leases VALUES(?,?,?,?)",(receipts.digest(request["scope"]),2,latest,"fixture"))
+    for changes in ({},{"previous_usage":str(parent/"release.json")},{"portal_ack":str(parent/"usage.json")}):
+        action=dict(drop,release_file=str(parent/"approved.json"),**changes)
+        run=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(action)],capture_output=True,text=True)
+        assert run.returncode
+        if not changes:
+            with sqlite3.connect(parent/"ledger/field.sqlite") as db:
+                db.execute("DELETE FROM leases WHERE workspace='fixture'")
     for name,ok in (("release.json",False),("approved.json",True),("approved.json",True)):
         action=dict(drop,release_file=str(parent/name))
         run=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(action)],capture_output=True,text=True)

@@ -284,8 +284,8 @@ function intakeGuide(t){
     (t.ticket?'<p>配置 '+esc(t.config.slice(0,12))+' · 授权 '+esc(t.latestDigest.slice(0,12))+' · 任务单不含凭据</p>'+
       depButton('ticket','下载代理任务单',id,true,Date.now()>=t.expires*1000):'<p>仅在授权或续签有效、进度为零时提供任务单。</p>'),
     '<p>在操作机执行 discover。独立审核员核对资源归属后签署完整库存，再执行 reconcile。漏列、多出或类型冲突均须停止。按现场区名和规格执行 price，复核差额后 approve-capacity，再 reserve。</p>',
-    aap?'<p>执行 flow、plan-flow 和独立签名 approve-flow。仅获准的隔离环境可用 create-flow 创建模板。逐作业演练 restore-job 和 checkpoint。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
-      '<p>使用独立目录和逐节点审批运行 local-record。仅记录已冻结命令，不连接云端。失联后使用 audit-job 对账，禁止重发。</p>',
+    aap?'<p>执行 flow、plan-flow 和独立签名 approve-flow。仅获准的隔离环境可用 create-flow 创建模板。逐作业演练 approve-job、restore-job 和 checkpoint。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
+      '<p>先运行 agent 并保留回执，再逐节点执行 approve-job、restore-job、local-record 和 checkpoint。仅记录已冻结命令，不连接云端。失联后使用 audit-job 对账，禁止重发。</p>',
     '<p>在受控操作机执行 agent。回执仅证明离线检查，不能启动安装。完成双签验收后使用 pack 和 verify-pack 归档。</p>'+
     (t.ticket&&!t.agent&&!t.agentStale&&model.permissions.includes('site-agent')?
       '<div class="row"><input type="file" id="agentFile" aria-label="代理回执" accept=".json">'+depButton('agentImport','导入代理回执',id,true)+'</div>':'')

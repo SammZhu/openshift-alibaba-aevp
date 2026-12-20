@@ -19,8 +19,6 @@ from probe import private
 from receipts import digest,encode,signed,check_signature
 from site_package import StrictLoader
 from task_graph import compile_nodes
-
-
 from job_contract import checked_state,extends,inputs
 from onsite import read,store
 
@@ -122,6 +120,8 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
         summary=dict(completed=event["completed"],nextNode=job["identifier"] if job else None,checkpoint=prior,
                      aligned=aligned,outstanding=bool(lease),verdict="NOT_TESTED",launch=False)
         if lease:
+            require(job and lease[0]==index and lease[1] in anchors
+                    and anchors[lease[1]]["completed"]==job["stage"])
             summary["retryEvidence"]=digest(["retry",lease[1],summary["nextNode"],prior])
         guard()
         if mode=="recover" or audit:
@@ -136,10 +136,11 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
                         yaml.load(files["group_vars/all.yml"],Loader=StrictLoader)])==args[7])
         inputs(job,state)
         if mode=="restore-job":
-            require(check_signature(reviewer,read(approval))==decision(binding,job,prior,args[-1],capacity))
-            if scope["executor"]=="Local" and index==0 and event["sequence"]==1:
+            authorized=read(approval)
+            require(check_signature(reviewer,authorized)==decision(binding,job,prior,args[-1],capacity))
+            if scope["executor"]=="Local" and index==0:
                 from agent_report import validate
-                review=validate(read(agent),history[0],runner)
+                review=validate(read(agent),history[-1],runner)
                 require(review["pricing"]["capacity"]==capacity and review["seal"]==seal)
             if lease:
                 require(lease[0]==index and lease[1]!=args[-1] and event["state"]=="Authorized" and event["sequence"]>1
@@ -148,8 +149,15 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
             restore(root,files)
             summary.update(outstanding=True,retryEvidence=digest(["retry",args[-1],node,prior]))
             db.execute("INSERT OR REPLACE INTO leases VALUES(?,?,?,?)",(subject,index,args[-1],str(root)))
+            db.execute("INSERT OR REPLACE INTO job_bindings VALUES(?,?,?,?)",
+                       (subject,index,capacity,digest(authorized)))
         else:
             require(mode in ("local-record","checkpoint") and lease and lease[0]==index and lease[2]==str(root))
+            bound_capacity,approval_id=db.execute(
+                "SELECT capacity,approval FROM job_bindings WHERE subject=? AND ordinal=?",(subject,index)).fetchone()
+            original=read(approval)
+            require(digest(original)==approval_id and check_signature(reviewer,original)==
+                    decision(binding,job,prior,lease[1],bound_capacity))
             # Same workspace can finish an in-flight node after uninterrupted reviewer renewals.
             start=anchors[lease[1]]["sequence"]
             require(all(p["body"]["state"]=="Renewed" for p in history[start:]))
@@ -158,10 +166,10 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
             extends(state,new)
             trace=None
             if scope["executor"]=="Local":
-                trace=record(archive,job,scope,values,state,prior,capacity,args[-1],seal)
+                trace=record(archive,job,scope,values,state,prior,bound_capacity,lease[1],seal)
                 path=root/"record.json"
                 if mode=="local-record":
-                    require(state==new)
+                    require(state==new and lease[1]==args[-1] and capacity==bound_capacity)
                     packet=signed(load_pem_private_key(private(key),None),trace)
                     check_signature(runner,packet)
                     guard()
@@ -174,10 +182,11 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
             nonce=os.urandom(12)
             data=b64encode(nonce+cipher.encrypt(nonce,encode(new),encode(context))).decode()
             signer=load_pem_private_key(private(key),None)
-            packet=signed(signer,dict(context=context,data=data,grant=args[-1],record=digest(trace) if trace else None))
+            packet=signed(signer,dict(context=context,data=data,grant=args[-1],approval=approval_id,record=digest(trace) if trace else None))
             check_signature(runner,packet)
             db.execute("INSERT INTO checkpoints VALUES(?,?,?)",(subject,index,encode(packet).decode()))
             db.execute("DELETE FROM leases WHERE subject=?",(subject,))
+            db.execute("DELETE FROM job_bindings WHERE subject=?",(subject,))
             summary.pop("retryEvidence",None)
             following=jobs[index+1] if index+1<len(jobs) else None
             summary.update(checkpoint=digest(packet),outstanding=False,nextNode=following["identifier"] if following else None,
