@@ -1,0 +1,20 @@
+---
+- name: Validate the installation handoff on the isolated execution host
+  hosts: local
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Check the stage and consume a short-lived lab lease without logging it
+      ansible.builtin.assert:
+        that:
+          - aevp_offline is sameas true
+          - aevp_stage is integer and 0 <= aevp_stage < 6
+          - aevp_calls | length > 0
+          - aevp_config is match('^[a-f0-9]{64}$')
+          - (lookup('ansible.builtin.file', lookup('env','AEVP_LEASE_FILE')) | hash('sha256')) == aevp_proof
+          - teardown_confirmed is sameas false
+          - control_plane_count == 3
+          - cloud_platform in ['public','apsara']
+          - worker_zone_count * replicas_per_zone > 0
+          - not ansible_check_mode
+      no_log: true

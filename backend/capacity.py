@@ -55,7 +55,9 @@ def issues(summary, inventory, cap):
 
 
 def active(db):
-    return [row[0] for row in db.execute("SELECT reservation FROM installation_attempts WHERE released IS NULL")]
+    return [row[0] for row in db.execute("""SELECT reservation FROM installation_attempts WHERE released IS NULL
+        UNION ALL SELECT reservation FROM site_runs WHERE released IS NULL
+        UNION ALL SELECT reservation FROM site_usage WHERE released IS NULL""")]
 
 
 def admit(db, doc, inventory):

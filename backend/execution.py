@@ -16,6 +16,7 @@ import install_gate
 import receipts
 import registration
 import deployment
+import site_control
 import install_guard as guard
 from repository import Conflict
 
@@ -205,6 +206,7 @@ def subprocess_play(play, fields, stopped, timeout, update=None, work=None, gate
 def recover(db):
     if not db.execute("SELECT pg_try_advisory_xact_lock(871401)").fetchone()[0]:
         return
+    site_control.recover(db)
     for ident,phase in db.execute("SELECT id,phase FROM executions WHERE phase IN ('Running','Cancelling') FOR UPDATE"):
         log(db, ident, "Cancelled" if phase == "Cancelling" else "Failed", "Interrupted on restart")
 
@@ -241,12 +243,18 @@ class Worker(threading.Thread):
                 recover(owner)
                 row = owner.execute("""SELECT id,kind,target,request_key,payload FROM executions
                     WHERE phase='Queued' ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
-                if not row:
-                    return False
-                self.claim = secrets.token_hex(16)
-                owner.execute("UPDATE executions SET claim=%s WHERE id=%s",(self.claim,row[0]))
-                log(owner, row[0], "Running", "Claimed by "+self.node)
-            self.perform(*row)
+                if row:
+                    self.claim = secrets.token_hex(16)
+                    owner.execute("UPDATE executions SET claim=%s WHERE id=%s",(self.claim,row[0]))
+                    log(owner, row[0], "Running", "Claimed by "+self.node)
+                else:
+                    site_job=site_control.take(owner)
+                    if not site_job:
+                        return False
+            if row:
+                self.perform(*row)
+            else:
+                site_control.run(self,site_job)
             return True
 
     def owned(self, db, ident):

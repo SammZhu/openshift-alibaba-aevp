@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as tmp:
         placement.write_text(json.dumps(site))
         args=dict(bundle_file=str(bundle),trust_file=str(trust),expected_execution=body["execution"],expected_attempt=1,
                   expected_frozen=body["frozen"],target_name=target["name"],site_placement=str(placement),
-                  site_inventory=str(inventory),site_parent=str(parent))
+                  site_inventory=str(inventory),site_parent=str(parent),review_root=str(parent))
         cmd=[str(Path(sys.executable).with_name("ansible-playbook")),"-i","localhost,","site-handoff.yml","-e",json.dumps(args)]
         result=subprocess.run(cmd,capture_output=True,text=True)
         assert result.returncode==0 and "NOT_TESTED" in result.stdout,result.stdout[-1400:]
@@ -68,6 +68,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert inventory.read_bytes()==(directory/"inventory.yml").read_bytes()
         variables=yaml.safe_load((directory/"group_vars/all.yml").read_bytes())
         request=json.loads((directory/"request.json").read_bytes())
+        indexed=parent/receipts.digest(request["scope"])
+        for name in ("request.json","inventory.yml","group_vars/all.yml","README.md"):
+            assert (indexed/name).read_bytes()==(directory/name).read_bytes()
         assert request["scope"]==scope(body,target) and not request["live"]
         assert request["config"]==receipts.digest([request["scope"],target["inventory"],variables])
         assert variables==render(target,site) and not variables["teardown_confirmed"]
@@ -88,7 +91,30 @@ with tempfile.TemporaryDirectory() as tmp:
     sign(True)
     packet=json.loads((parent/"running.json").read_bytes())
     assert packet["body"]["previous"]==receipts.digest(json.loads((parent/"auth.json").read_bytes()))
-    event_args.update(previous_event=str(parent/"running.json"),site_event="Unknown",event_output=str(parent/"unknown.json"))
+    event_args.update(previous_event=str(parent/"running.json"),site_event="Revoked",site_key=str(parent/"approval"),
+                      event_output=str(parent/"revoked.json"))
+    sign(True)
+    import time
+    observation=dict(captured=int(time.time()),demand=[3,12,64,256,0,0],workers=[0],monthlyFen=10000,evidence="a"*64)
+    source=parent/"observation.json"
+    source.write_text(json.dumps(observation))
+    usage=dict(usage_action="observe",usage_input=str(source),current_event=str(parent/"revoked.json"),
+               runner_trust=str(parent/"runner.pem"),approval_trust=str(parent/"approval.pem"),
+               site_key=str(parent/"runner"),usage_output=str(parent/"usage.json"))
+    def record(ok=True):
+        run=subprocess.run(cmd[:3]+["site-usage.yml","-e",json.dumps(usage)],capture_output=True,text=True)
+        assert (run.returncode==0)==ok,run.stdout[-600:]
+    record()
+    usage.update(usage_action="release",previous_usage=usage["usage_output"],usage_output=str(parent/"release.json"))
+    record(False)
+    source.write_text(json.dumps(dict(observation,demand=[0]*6,monthlyFen=0)))
+    record()
+    usage.update(usage_action="approve",usage_input=usage["usage_output"],usage_output=str(parent/"approved.json"))
+    record(False)
+    usage.update(site_key=str(parent/"approval"))
+    record()
+    assert "approval" in json.loads(Path(usage["usage_output"]).read_bytes())
+    event_args.update(site_key=str(parent/"runner"),previous_event=str(parent/"running.json"),site_event="Unknown",event_output=str(parent/"unknown.json"))
     (directory/"group_vars/all.yml").write_text("changed: true")
     sign(False)
     inventory.write_bytes(b"forged")

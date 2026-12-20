@@ -90,6 +90,11 @@
         argv: ["{{ ansible_playbook_python }}", tests/release_checks.py]
         chdir: "{{ playbook_dir }}"
       changed_when: false
+    - name: Verify Local subprocess and TLS workflow and lease transports without real credentials
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/transports.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Parse both generated inventories against the pinned upstream object
       when: projects_root is defined
       ansible.builtin.command:

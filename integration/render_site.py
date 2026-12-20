@@ -23,7 +23,7 @@ def material(bundle,trust,frozen,execution,attempt,name,placement,inventory):
     variables = render(target,location)
     request = dict(scope=scope(receipt,target),config=fingerprint([scope(receipt,target),INVENTORY,variables]),
                    playbooks=target["playbooks"],source=target["source"],live=False,verdict="NOT_TESTED")
-    return dict(request=request, variables=variables, inventory=INVENTORY)
+    return dict(request=request, variables=variables, inventory=INVENTORY,subject=fingerprint(request["scope"]))
 
 
 if __name__=="__main__":

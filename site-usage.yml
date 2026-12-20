@@ -1,0 +1,36 @@
+---
+- name: Sign a scoped resource observation or independently approve release of the hold
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require a signed event, countersigners and an explicit output
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - usage_action in ['observe','release','approve']
+          - usage_input is match('^/')
+          - current_event is match('^/')
+          - usage_action != 'release' or previous_usage is match('^/')
+          - approval_trust is match('^/')
+          - runner_trust is match('^/')
+          - site_key is match('^/')
+          - usage_output is match('^/')
+    - name: Verify event identity, freshness and signing role before creating an immutable output
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - integration/usage.py
+          - "{{ usage_action }}"
+          - "{{ usage_input }}"
+          - "{{ current_event }}"
+          - "{{ previous_usage | default('') }}"
+          - "{{ approval_trust }}"
+          - "{{ runner_trust }}"
+          - "{{ site_key }}"
+          - "{{ usage_output }}"
+        chdir: "{{ playbook_dir }}"
+      register: result
+      no_log: true
+    - ansible.builtin.debug:
+        msg: "NOT_TESTED · {{ usage_action }} · {{ result.stdout }}"

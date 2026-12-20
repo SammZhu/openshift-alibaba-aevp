@@ -110,7 +110,10 @@ def exercise(page, server, request, keys, wait_for, finished):
             raise ConnectionResetError()
         return result
 
-    with patch.object(workflow.Controller, "call", drop):
+    import hashlib
+    import handoff
+    with patch.object(workflow.Controller, "call", drop), patch.object(
+            handoff,"INVENTORY",hashlib.sha256(b"fixture").hexdigest()):
         queued = send("run-deployment",f'[data-action=run-deployment][data-value="{frozen}"]')
         ident = queued["deployments"][0]["id"]
         assert request("run-deployment","engineer",payload)["planning"]["deployments"][0]["id"] == ident
@@ -132,11 +135,13 @@ def exercise(page, server, request, keys, wait_for, finished):
     assert body["verdict"] == "NOT_TESTED" and body["deployment"] == row["targets"]
     assert len(body["handoff"])==2
     page.locator('[data-deploy=site]').click()
-    assert page.locator(".siteTarget").count()==2 and page.locator(".deployHero button").is_disabled()
+    page.locator(".siteTarget").nth(1).wait_for(timeout=4000)
+    targets=page.locator(".siteTarget").filter(has_text=ident[:8])
+    assert targets.count()==2
     locked=page.locator(".siteView .deployHero button")
-    assert locked.inner_text()=="启动实机安装 · 尚未开放"
+    assert locked.is_disabled() and locked.inner_text()=="启动实机安装 · 尚未开放"
     assert locked.evaluate("b=>getComputedStyle(b).color!==getComputedStyle(b).backgroundColor")
-    assert page.locator(".siteTarget .done").count()==0
+    assert targets.locator(".done").count()==0
     page.locator("#logout").click()
     from site_checks import exercise_site
     exercise_site(space,page,login,request,body)
