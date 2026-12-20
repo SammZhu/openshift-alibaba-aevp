@@ -190,10 +190,13 @@ with tempfile.TemporaryDirectory() as tmp:
 """)
         inv=root/"inventory.yml"
         inv.write_text("all:\n  hosts:\n    local: {}\n")
-        hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (inv,play)}
+        versions=play.with_name("platform-versions.yml")
+        versions.write_bytes(play.read_bytes())
+        from pilot_checks import workflow_target
+        hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (inv,play,versions)}
         def local():
             local_stage(Path(sys.executable).with_name("ansible-playbook"),root,inv,
-                        dict(domain="public",executor="Local",variables=dict(installation_method="Assisted")),
+                        dict(workflow_target("public")[0],executor="Local"),
                         0,lease,emit,hashes)
         local()
         assert events[-1]==("Succeeded",play.name,None)

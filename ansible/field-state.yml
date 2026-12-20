@@ -1,0 +1,14 @@
+---
+- name: Rebuild the reviewed workspace or check the ordered encrypted state chain
+  ansible.builtin.command:
+    argv: >-
+      {{ [ansible_playbook_python,'integration/job_state.py'] + field_args +
+      [field_action,(sealed.stdout | from_json).freeze,(sealed.stdout | from_json).expires | string,
+      current_grant,capacity_root,state_key,site_key if field_action == 'checkpoint' else '',
+      job_workspace | default(''),job_node | default(''),
+      (capacity_check.stdout | from_json).capacity if field_action != 'recover' else ''] }}
+    chdir: "{{ playbook_dir }}"
+  register: job_state
+  changed_when: field_action != 'recover'
+- ansible.builtin.debug:
+    msg: "{{ job_state.stdout | from_json }}"

@@ -21,9 +21,9 @@ ansible-playbook -i localhost, portal.yml -e portal_action=test -e portal_runtim
 ## 准备授权
 
 1. 为单个目标选择专用账号、隔离网络和预算。确认域名、VPC、路由与混合云互联不冲突。首次建议公有云 Local，AAP 另开一份专用计划。每次试点指定停止条件、恢复负责人和资源归属复核人。
-2. 按[冻结和复核](PILOT.md#冻结和复核)准备签名源码、同架构完整 Payload、Portal 回执、现场授权链和独立 freeze_file。保留 FIELD_VARS，指向受控 YAML 文件。接收方移除 freeze_key。旧版缺少 stages 的回执不能编译安装工作流，须重新规划、审批、演练及冻结。
+2. 按[冻结和复核](PILOT.md#冻结和复核)准备签名源码、同架构完整 Payload、Portal 回执、现场授权链和独立 freeze_file。保留 FIELD_VARS，指向受控 YAML 文件。接收方移除 freeze_key。旧版缺少 stages、diskTest 或 estimateFen 的回执不能编译安装工作流，须重新规划、审批、演练及冻结。
 3. 在「集群部署 → 实机安装」查看目标、subject、config 和 latestDigest。独立授权同步方将当前有效的 latestDigest 放入本机 current 文件，撤销、同步失效或断联时清空。绝对路径、非符号链接，密钥、令牌、外部配置及 current 文件均为操作用户持有的 0600。不要把凭据、原始账单、证据正文或数据库连接参数上传到 Portal。
-4. discover、flow、check-flow 和 observe-flow 都要重验原始材料，仅支持初次 Authorized 且进度为 0 的有效窗口。镜像报告和授权以较早失效时间为准。进入 Running 后按[进度交接](SITE.md)维护事件链。不同项目、环境和授权窗口的材料不可混用。
+4. 所有入口重验原件。discover、flow 仅用于进度 0。check-flow 需另设 current_grant，指向上述 current 文件。check-flow 和 observe-flow 支持有效的 Authorized、Running、Renewed。镜像报告和授权以较早失效时间为准。进入 Running 后按[进度交接](SITE.md)维护事件链。不同项目、环境和授权窗口的材料不可混用。
 
 ## 按标签自动发现
 
@@ -68,7 +68,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 - 按 install_flow 中的 source 固定 Project，关闭自动更新。Inventory 顶层变量只有 aevp_domain、aevp_config 和 aevp_seal，分别取清单的 domain、config、seal。主机和组内配置还须现场独立核验。控制器路径支持 gateway 和 controller。
 - 每阶段先审批，成功边只连接下一节点。审批模板名称为 identifier、短横线及 reason，超时 1–1800 秒。作业模板的 extra_vars 使用 variables 对应的 JSON 对象，节点 extra_data 为空。禁用提示、调查、计划、并发、分片和实例组回退。只允许固定的一个凭据与实例组，检查源提交及 EE 摘要。检查不验证实际 RBAC、审批人身份和运行时环境。
-- 专有云拆分 10 和 12。两域都在阶段 10 后单独准备 Worker 管理身份，经 worker-identity 审批和 platform-worker-client 的 inspect 后才允许进入 12。ACM、GitOps 及额外授权节点只表示人工核对。未配置相应集成时仍要确认适用范围。缺少节点、额外分支、越权参数、未完整分页均拒绝。
+- 专有云拆分 10 和 12。两域都在阶段 10 后单独准备 Worker 管理身份，经 worker-identity 审批和 platform-worker-client 的 inspect 后才允许进入 12。当前六阶段任务不调度 ACM、GitOps 或 live 回归，额外步骤须独立核验，不得插入冻结图。缺少节点、额外分支、越权参数、未完整分页均拒绝。
 
 ## 跨主机接管
 
@@ -85,13 +85,13 @@ FIELD_VARS 追加 observer_config 指向 0600 JSON。hosts 是两个不同的数
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=observe-flow -e observer_confirm=RECORD_ONLY
 ```
 
-记录返回的 job、epoch、remote 和 status。此命令执行一次只读观察并写共享账本。若状态非终态，旧租约满 60 秒后，备用机填自己的 worker 和上次 epoch 执行同一命令。要求同一冻结摘要、同一控制器及作业、唯一匹配、未结束的意图与准确代次。分页、撤权、未过期或已结束均停止。授权窗口或阶段发生变化时改用人工对账。此入口不重启安装、不取消远端任务、不自动更新 Portal 现场事件。共享账本演练验证进程隔离，物理双主机、网络分区和外部审计留存仍须现场验证。
+记录返回的 job、epoch、remote 和 status。此命令执行一次只读观察并写共享账本。若状态非终态，旧租约满 60 秒后，备用机填自己的 worker 和上次 epoch 执行同一命令。要求同一冻结摘要、同一控制器及作业、唯一匹配、未结束的意图与准确代次。分页、撤权、未过期或已结束均停止。阶段变更、续签或故障重授权后按[连续性指南](CONTINUITY.md)更新材料，保留原图、冻结摘要和观察标识，再核对唯一作业。此入口不重启安装、不取消远端任务、不自动更新 Portal 现场事件。共享账本演练验证进程隔离，物理双主机、网络分区和外部审计留存仍须现场验证。
 
 ## 双签验收
 
 适用于按[基线](../fixtures/first-install.json)完成验证及清理的隔离试点。保留运行中的生产集群不能使用清零证明。每次更新 FIELD_VARS 中的 event_chain 和 latest_digest，签名前独立复核授权状态。缺少证据或存在失败项时不得填 Passed。
 
-1. 在阶段 5/6 的 Running 事件后完成平台验证，先保留证据，再登记 Completed。设置 evidence_dir 指向隔离目录。对基线 accept 中除 dual-sign-release 外的八项，分别准备同名 .evidence 脱敏文件（每份最多 8 MiB、内容不可重复）及 .json 索引。示例中的 observed 填最近一次授权后的 UTC 秒，sha256 为对应文件摘要。先执行 evidence。
+1. 在阶段 5/6 的 Running 或 Renewed 事件后完成平台验证，先保留证据，再登记 Completed。设置 evidence_dir 指向隔离目录。对基线 accept 中除 dual-sign-release 外的八项，分别准备同名 .evidence 脱敏文件（每份最多 8 MiB、内容不可重复）及 .json 索引。示例中的 observed 填最近一次授权后的 UTC 秒，sha256 为对应文件摘要。先执行 evidence。
 2. 按[现场进度](SITE.md)设置 EVENT 为 Completed、COUNT 为 6、EVIDENCE 为刚返回的 evidence 摘要，运行 site-event.yml 并导入 Portal。更新事件链后按[用量和双签释放](DISPATCH.md#用量和双签释放)录入最新用量及真实清零证明。禁止用离线空清单代替现场清理。
 3. 将最终双签清零包设为 release_file。执行人用 site_key 指向 runner 私钥，acceptance_output 为新草稿路径，执行 attest。原复核人在独立主机取得全部材料，将 acceptance_draft 指向该草稿，site_key 改为审批私钥，acceptance_output 改为新的最终文件，执行 countersign。
 4. 原 reviewer 在「集群部署 → 实机安装」选择最终文件并点击「导入双签验收记录」。核对九项证据及摘要。Portal 只保存签名和摘要，原件另行归档。已完成事件、验收复核和预算释放分别展示。若后续用量发生变化，旧验收记录不再显示为有效。人工复核残留并重新走独立试点。

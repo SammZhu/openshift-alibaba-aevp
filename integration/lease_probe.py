@@ -22,7 +22,7 @@ def probe(args,config):
             and binding["version"]>0 and type(binding["slot"]) is str and binding["slot"])
 
     def guard():
-        require(stage<6 and event["state"]=="Authorized" and event["expires"]>time.time() and
+        require(stage<6 and event["state"] in ("Authorized","Renewed","Running") and event["expires"]>time.time() and
                 private(cfg["current"]).decode().strip()==grant)
 
     tls=ssl.create_default_context(cadata=regular(cfg["ca"],1048576).decode())

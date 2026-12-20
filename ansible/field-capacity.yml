@@ -1,0 +1,18 @@
+---
+- name: Select only the approved capacity operation
+  ansible.builtin.set_fact:
+    capacity_inputs: >-
+      {{ [asset_trust | default(''),capacity_snapshot | default(''),capacity_root | default(''),capacity_approval | default('')] }}
+    capacity_mode: "{{ field_action if field_action in ['price','reserve','release-hold','approve-capacity'] else ('review' if field_action == 'approve-flow' else 'check') }}"
+- name: Calculate from reviewed placement and enforce shared pool limits
+  ansible.builtin.command:
+    argv: >-
+      {{ [ansible_playbook_python,'integration/field_capacity.py'] + field_args +
+      [capacity_mode,(sealed.stdout | from_json).freeze if field_action != 'release-hold' else '',
+      (sealed.stdout | from_json).expires | string if field_action != 'release-hold' else '',current_grant] +
+      capacity_inputs + [site_key if field_action == 'approve-capacity' else '',approved_capacity | default(''),release_file | default('')] }}
+    chdir: "{{ playbook_dir }}"
+  register: capacity_check
+  changed_when: capacity_mode in ['reserve','release-hold','approve-capacity']
+- ansible.builtin.debug:
+    msg: "{{ capacity_check.stdout | from_json }}"

@@ -45,7 +45,7 @@ def run(args,action,folder,usage_path,key_path,draft_path,output):
     latest_grant=next(read(path)["body"] for path in reversed(chain) if read(path)["body"]["state"]=="Authorized")
     results=checks(folder,scope,event["config"],latest_grant["issued"])
     if action=="evidence":
-        require(event["state"]=="Running" and event["completed"]==5 and event["expires"]>time.time())
+        require(event["state"] in ("Running","Renewed") and event["completed"]==5 and event["expires"]>time.time())
         return dict(evidence=digest(results),subject=digest(scope),live=False)
     require(event["state"]=="Completed" and event["evidence"]==digest(results))
     terminal=read(chain[-1])

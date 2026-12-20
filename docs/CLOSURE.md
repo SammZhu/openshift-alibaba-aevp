@@ -17,7 +17,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=test -e portal_runtim
 
 ## 现场准备
 
-1. 按[现场交接](SITE.md)准备专用账号、网络与预算，完成签名交付、明确中止条件及恢复责任人。原复核员登记首次授权。打开「集群部署 → 实机安装 → 授权环境接入向导」，核对项目、目标与当前授权，下载该目标的代理任务单。初次 Authorized 且进度为 0 时才提供下载。任务单用于匹配目标，不携带执行权限。
+1. 按[现场交接](SITE.md)准备专用账号、网络与预算，完成签名交付、明确中止条件及恢复责任人。原复核员登记首次授权。打开「集群部署 → 实机安装 → 授权环境接入向导」，核对项目、目标与当前授权，下载该目标的代理任务单。Authorized 或 Renewed 有效且进度为 0 时才提供下载。任务单用于匹配目标，不携带执行权限。
 2. 按[独立复核授权包](FIELD.md#独立复核授权包)在仓库外建立 FIELD_VARS 指向的 YAML 文件，按[冻结和复核](PILOT.md#冻结和复核)签署并独立检查原件。每次变更后换新目录，私钥由相应人员独立保管。执行机不得持有审批或冻结私钥。
 3. 按[按标签自动发现](ACCESS.md#按标签自动发现)准备 discovery_config 和 discovery_output。下列参数按步骤追加至同一目标的 FIELD_VARS。current_grant 和发现配置的 current 指向同一份最新授权摘要文件，由独立同步方维护，撤权或失联立即清空。手工静态副本不能感知撤权。输入均使用无符号链接的绝对路径。密钥、令牌、策略和授权摘要文件归当前用户所有且为 0600。输出目录 0700，文件名须未占用。
 
@@ -49,6 +49,10 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 按 ID 和类型对比最多 10000 项，ECS 必须声明角色。有效输入有差异时先写入受限明细再失败。missing 为库存有而发现缺失，unexpected 为仅发现，conflicting 为类型不同。先独立查证并更换输出路径后重采。匹配只证明两份清单在本范围内一致，空集同样不能证明无残留。计量仍按独立接口及其资产数量限制执行。禁止据此删除资源或释放预算。
 
+## 容量和预算
+
+两个执行器均须先按[现场复算与预留](CONTINUITY.md#复算与预留)执行 price、approve-capacity 和 reserve。代理会在每个阶段重新核对预留。跨作业状态演练见[隔离作业交接](CONTINUITY.md#隔离作业交接)。
+
 ## 专用工作流
 
 Local 目标跳至下一节。AAP 先按[安装流程](ACCESS.md#aap-安装流程)准备 install_flow 并执行 flow。已有现场模板可直接配置 controller_policy 并运行 check-flow。以下为自动创建新模板的独立路径，site-workflow.yml 只管理旧的断言模板。
@@ -70,7 +74,13 @@ Local 目标跳至下一节。AAP 先按[安装流程](ACCESS.md#aap-安装流�
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=plan-flow
 ```
 
-获得明确的控制器写入授权后，按审批记录在 FIELD_VARS 设置 approved_plan 为带引号的完整 plan 摘要。程序确认摘要一致，审批人身份由现场流程保障。以下操作会在目标 AAP 中创建工作流、作业模板、凭据和实例组关联、审批节点及成功边。不会创建云资源、修改或启动已有模板。
+在 FIELD_VARS 设置 approved_plan 为带引号的完整 plan 摘要，flow_approval 为独立签名的新文件路径。在受控审批环境使用相同配置标识以及已签批的容量快照，临时将 site_key 指向复核人的审批私钥。approve-flow 复算计划、验证容量签批并签名，无需访问控制器、写令牌或现场账本。创建时仍必须通过共享预留校验。复核人应独立核对只读预览，签批完成后移除私钥访问权限。签名仅对当前目标、授权、配置、冻结图、预留和控制器依赖有效。
+
+```sh
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=approve-flow
+```
+
+在配置机核对签名文件并取得明确的控制器写入授权后才可执行。以下操作会在目标 AAP 中创建工作流、作业模板、凭据和实例组关联、审批节点及成功边。不会创建云资源、修改或启动已有模板。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=create-flow -e create_confirm=CREATE_TEMPLATES_ONLY
@@ -90,7 +100,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=agent
 ```
 
-操作机重新计算对账结果，在每阶段前检查授权，依次执行仓库内固定域的六次 Ansible 参数断言，签署前重新校验输入。任何失败均停止。不会消费浏览器命令、运行客户 Inventory 或启动上游安装。由原 engineer 在「回传与归档」导入 agent_output。查看匹配数量和有效期。签名结果仅对当前授权有效，重复回传会被拒绝。过期后须重新授权。代理回执不能更新现场阶段或预算。
+操作机重新计算对账结果，在每阶段前检查授权，依次执行仓库内固定域的六次 Ansible 参数断言，签署前重新校验输入。任何失败均停止。不会消费浏览器命令、运行客户 Inventory 或启动上游安装。由原 engineer 在「回传与归档」导入 agent_output。查看匹配数量、库存版本、资源需求、月费差额和有效期。签名结果仅对当前授权有效，重复回传会被拒绝。回执过期时按[续签与恢复](CONTINUITY.md#续签和异常恢复)更新授权、库存、预留和任务单。代理回执不能更新现场阶段或预算。
 
 ## 验收归档
 

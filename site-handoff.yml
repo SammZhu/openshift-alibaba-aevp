@@ -104,7 +104,8 @@
               首次安装前按 AEVP docs/PILOT.md 使用 site-field.yml 的 freeze 与 inspect 核验源码、镜像报告和授权。
               使用 AEVP docs/ACCESS.md 核对首次接入、只读发现与安装流程。完成第 5 阶段后先运行 field_action=evidence。
               第 6 阶段登记 Completed 并双签清零后，再依次运行 field_action=attest 与 countersign。
-              按 AEVP docs/CLOSURE.md 核对接入向导、reconcile、agent 及 AAP 的 plan-flow。create-flow 须独立审批。
+              按 AEVP docs/CLOSURE.md 完成 reconcile。按 docs/CONTINUITY.md 执行 price、approve-capacity、reserve，再执行 agent。
+              AAP 先 flow、plan-flow、approve-flow。create-flow 会写控制器，须另获授权。用 recover 核对检查点，续签保持原冻结。
               双签后用 site-field.yml 的 pack 和 verify-pack 归档并复核。只保留索引，原件另存。
               冻结清单不得当作实机启动许可。费用采集使用独立只读身份，未出账时停止对账。
               请核对项目、域、网络、凭据引用、镜像、审批窗口与 request.json 摘要。

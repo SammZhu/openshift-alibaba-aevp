@@ -64,7 +64,7 @@ ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "ex
 
 需导入[双签验收记录](ACCESS.md#双签验收)时，先在阶段 5/6 运行 evidence，使用返回的摘要签署 Completed。
 
-由批准原计划的 reviewer 在「实机安装」导入这个 JSON。用[现场授权包复核](FIELD.md#独立复核授权包)独立核对回执、配置和事件链。签发起一小时有效。之后每次以 PREVIOUS 指向上一条已登记的事件原件，对照界面显示的序号和摘要。EVENT、COUNT、SITE_KEY 按表设置，每次更换 OUTPUT 与 EVIDENCE。在对应签名机运行，不能把两把私钥放到同一台操作机。
+由批准原计划的 reviewer 在「实机安装」导入这个 JSON。用[现场授权包复核](FIELD.md#独立复核授权包)独立核对回执、配置和事件链。每次签发起一小时有效。按[续签与恢复](CONTINUITY.md#续签和异常恢复)维护完整链和当前摘要。之后每次以 PREVIOUS 指向上一条已登记的事件原件，对照界面显示的序号和摘要。EVENT、COUNT、SITE_KEY 按表设置，每次更换 OUTPUT 与 EVIDENCE。在对应签名机运行，不能把两把私钥放到同一台操作机。
 
 ```sh
 ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "expected_config=$CONFIG" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$SITE_KEY" -e "site_event=$EVENT" -e "completed=$COUNT" -e "previous_event=$PREVIOUS" -e "evidence_digest=$EVIDENCE" -e "event_output=$OUTPUT"
@@ -77,6 +77,7 @@ ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "ex
 | Failed / Unknown | 保持上次已完成数，已失败或无法确认 | 执行密钥，原执行人 |
 | Reconciled / Abandoned | 仅在失败或未知后保持原数，确认可继续或终止 | 执行密钥，原执行人 |
 | Authorized | 对账后保持原数，重新授权 | 审批密钥，原复核人 |
+| Renewed | 旧授权到期前签署并导入，保持原阶段与配置，严格延长有效期 | 审批密钥，原复核人 |
 | Revoked | 非终态下保持原数并撤销 | 审批密钥，原复核人 |
 
 每个目标按准备环境、准备镜像、安装控制面、配置云组件、接入 Worker、验证平台依次记录。导入后刷新页面核对状态。终止、撤销、完成均不可继续。签名文件上限 16 KiB。签名只证明指定密钥的声明，证据原件和实际资源须独立核实。事件不自动从现场采集。未接入企业身份时只区分演练角色。

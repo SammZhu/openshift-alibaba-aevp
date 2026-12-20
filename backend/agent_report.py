@@ -18,15 +18,23 @@ def validate(packet,grant,key):
     scope=event["scope"]
     now=time.time()
     report=check_signature(key,packet)
-    require(event["state"]=="Authorized" and event["completed"]==0)
-    require(set(report)=={"ticket","seal","flow","inventory","issued","expires","count","stages","verdict"})
+    require(event["state"] in ("Authorized","Renewed") and event["completed"]==0)
+    require(set(report)=={"ticket","seal","pricing","flow","inventory","issued","expires","count","stages","verdict"})
     require(digest(report["ticket"])==digest(ticket(scope,event,digest(grant))) and report["verdict"]=="NOT_TESTED")
     require(all(re.fullmatch("[a-f0-9]{64}",report[k]) for k in ("seal","inventory")))
     require(re.fullmatch("[a-f0-9]{64}",report["flow"]) if scope["executor"]=="AAP" else report["flow"] is None)
     require(type(report["count"]) is int and 0<=report["count"]<=10000 and digest(report["stages"])==digest(list(range(6))))
     require(type(report["issued"]) is int and type(report["expires"]) is int
             and event["issued"]<=report["issued"]<=now<report["expires"]<=min(event["expires"],report["issued"]+900))
-    return dict(digest=digest(packet),count=report["count"],expires=report["expires"],seal=report["seal"])
+    price=report["pricing"]
+    require(set(price)=={"capacity","tasks","monthlyFen","deltaFen","estimateFen","expires","demand","version","verdict"}
+            and price["verdict"]=="NOT_TESTED" and set(price["demand"])=={"ecs","cpu","GiB","diskGiB","lb","snapshot"}
+            and all(type(n) is int and 0<=n<=10**12 for n in price["demand"].values())
+            and all(re.fullmatch("[a-f0-9]{64}",price[k]) for k in ("tasks","capacity"))
+            and all(type(price[k]) is int and 0<price[k]<=10**12 for k in ("estimateFen","monthlyFen","version","expires"))
+            and type(price["deltaFen"]) is int and price["deltaFen"]==price["monthlyFen"]-price["estimateFen"]
+            and report["expires"]<=price["expires"]<=event["expires"])
+    return dict(digest=digest(packet),pricing=price,count=report["count"],expires=report["expires"],seal=report["seal"])
 
 
 def ingest(db,space,packet,actor):
@@ -39,9 +47,11 @@ def ingest(db,space,packet,actor):
         require(re.fullmatch("[a-f0-9]{24}",job["execution"]) and type(job["attempt"]) is int
                 and 0<job["attempt"]<2**31 and re.fullmatch("[a-z][a-z0-9-]{0,22}[a-z0-9]",job["name"]))
         ref=(job["execution"],job["attempt"],job["name"])
-        receipt,_,grant,trust=identity(db,space,*ref)
+        receipt,target,grant,trust=identity(db,space,*ref)
         require(receipt["actor"]==actor and receipt["reviewer"]!=actor)
-        validate(packet,grant,trust[1])
+        from task_graph import compile_nodes
+        price=validate(packet,grant,trust[1])["pricing"]
+        require(price["tasks"]==digest(compile_nodes(target)) and price["estimateFen"]==target["estimateFen"])
         require(db.execute("""INSERT INTO site_agent_reports(anchor,packet,imported_by) VALUES (%s,%s,%s)
                                ON CONFLICT DO NOTHING""",(anchor,Jsonb(packet),actor)).rowcount==1)
     except (ValueError,KeyError,TypeError,OSError,IndexError,OverflowError) as exc:

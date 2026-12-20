@@ -61,11 +61,11 @@ def exercise_site(space,page,login,request,body):
                     config=config,evidence="b"*64,sequence=previous["body"]["sequence"]+1 if previous else 1,
                     previous=digest(previous) if previous else None)
         data.update(changes)
-        return signed(approval if state in ("Authorized","Revoked") else runner,data)
+        return signed(approval if state in ("Authorized","Renewed","Revoked") else runner,data)
 
     def add(state,n,**kwargs):
         nonlocal previous
-        approve = state in ("Authorized","Revoked")
+        approve = state in ("Authorized","Renewed","Revoked")
         event=packet(state,n,**kwargs)
         result=request("site-authorization" if approve else "site-progress","reviewer" if approve else "engineer",event)
         previous=event
@@ -111,12 +111,18 @@ def exercise_site(space,page,login,request,body):
             page.locator('[data-deploy=ticket]').click()
         ticket=json.loads(download.value.path().read_bytes())
         assert ticket["subject"]==digest(wanted) and ticket["grant"]==digest(previous)
-        report=dict(ticket=ticket,issued=now,expires=now+500,seal="a"*64,inventory="f"*64,flow=None,
+        from task_graph import compile_nodes
+        target=body["handoff"][0]
+        estimate=target["estimateFen"]
+        price=dict(estimateFen=estimate,monthlyFen=estimate+720,deltaFen=720,expires=now+500,
+                   tasks=digest(compile_nodes(target)),capacity="c"*64,version=2,verdict="NOT_TESTED",
+                   demand=dict(ecs=6,cpu=24,GiB=96,diskGiB=1220,lb=2,snapshot=1))
+        report=dict(ticket=ticket,pricing=price,issued=now,expires=now+500,seal="a"*64,inventory="f"*64,flow=None,
                     stages=list(range(6)),count=4,verdict="NOT_TESTED")
         observation=signed(runner,report)
         request("site-agent","reviewer",observation,403)
         request("site-agent","engineer",observation,409,account="south")
-        for bad in (dict(stages=[0]),dict(expires=now-1),dict(ticket=dict(ticket,live=True))):
+        for bad in (dict(pricing=dict(price,deltaFen=10)),dict(pricing=dict(price,tasks="b"*64)),dict(stages=[0]),dict(expires=now-1),dict(ticket=dict(ticket,live=True))):
             request("site-agent","engineer",signed(runner,dict(report,**bad)),409)
         for title in ("库存对账","Local 隔离","回传与归档"):
             page.locator('[data-deploy=intakeNext]').click()
@@ -126,6 +132,7 @@ def exercise_site(space,page,login,request,body):
             page.locator('[data-deploy=agentImport]').click()
         assert response.value.ok
         page.get_by_text("已核验代理签名",exact=False).first.wait_for()
+        page.get_by_text("现场复算 · 库存 v2",exact=False).first.wait_for()
         request("site-agent","engineer",observation,409)
         page.locator(".dispatchCheck summary").first.click()
         with page.expect_response("**/site-check-start") as response:
@@ -139,10 +146,14 @@ def exercise_site(space,page,login,request,body):
         add("Running",1)
         assert "agent" not in request()["planning"]["site"]["targets"][0]
         request("site-agent","engineer",observation,409)
-        add("Unknown",1)
+        request("site-authorization","reviewer",packet("Renewed",2,expires=now+900),409)
+        add("Renewed",1,issued=int(time.time()),expires=now+900)
+        now=previous["body"]["issued"]
+        assert "preview" not in request()["planning"]["site"]["targets"][0]
+        add("Unknown",1,expires=previous["body"]["expires"])
         request("site-progress","engineer",packet("Running",2),409)
         request("site-authorization","reviewer",packet("Authorized",1),409)
-        add("Reconciled",1)
+        add("Reconciled",1,expires=previous["body"]["expires"])
         add("Authorized",1)
         add("Failed",1)
         add("Reconciled",1)

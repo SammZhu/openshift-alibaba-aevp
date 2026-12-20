@@ -53,13 +53,13 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 ## 从界面部署 OpenShift 集群
 
-**[授权环境接入向导与首装归档](CLOSURE.md)**　从项目控制台打开「集群部署 → 实机安装」，逐目标使用「授权环境接入向导」。请先核验签名和现场授权。使用 site-field.yml 的 reconcile 对账，AAP 可先用 plan-flow 核验依赖，经独立审核后才使用 create-flow。agent 仅做六阶段离线检查。由原工程师导入代理回执，验收双签后执行 pack 和 verify-pack。无实机时按[专项回归](CLOSURE.md#离线回归)验证。
+**[授权环境接入向导与首装归档](CLOSURE.md)**　从项目控制台打开「集群部署 → 实机安装」，逐目标使用「授权环境接入向导」。请先核验签名和现场授权。使用 site-field.yml 的 reconcile 对账，按[操作机指南](CONTINUITY.md)执行 price、approve-capacity、reserve。AAP 先用 flow、plan-flow 核验依赖，独立签署 approve-flow 后才可获准执行 create-flow。用 recover 查看作业进度。agent 仅做六阶段离线检查。由原工程师导入代理回执，验收双签后执行 pack 和 verify-pack。无实机时按[专项回归](CLOSURE.md#离线回归)验证。
 
 **[首次授权接入与验收](ACCESS.md)**　签名冻结后用 site-field.yml 的 discover 只读发现候选资源。AAP 目标使用 flow 和 check-flow 复核真实任务，observe-flow 只接管观察。第 5 阶段之后先生成证据摘要，再登记第 6 阶段，清零双签后由原复核人导入验收记录。无环境时仅运行[离线回归](ACCESS.md#离线验证)。
 
 **[首次实机验收准备](PILOT.md)**　在「实机安装」逐目标查看验收范围。准备签名源码包和完整镜像报告后再生成计划。独立复核员使用 site-field.yml 冻结或检查交付材料。site-workflow.yml 仅初始化[隔离验证项目](PILOT.md#aap-专用工作流)。上游安装模板使用[独立配置入口](CLOSURE.md#专用工作流)。
 
-**P0-J 离线演练**　先查看[安装交付包与执行门禁](#安装交付包与执行门禁)。　按[项目控制台](#项目控制台)前 3 步启用 Lite，保持服务运行。使用同一租户的 engineer 和 reviewer 分别登录。无需已注册集群、AAP、ACM 或 GitOps。使用内置样例授权，外部授权元数据模式仅可估算。以下流程与单文件原型的 JSON 导入相互独立。
+**P0-K 离线演练**　先查看[安装交付包与执行门禁](#安装交付包与执行门禁)。　按[项目控制台](#项目控制台)前 3 步启用 Lite，保持服务运行。使用同一租户的 engineer 和 reviewer 分别登录。无需已注册集群、AAP、ACM 或 GitOps。使用内置样例授权，外部授权元数据模式仅可估算。以下流程与单文件原型的 JSON 导入相互独立。
 
 1. **准备授权和预算**　reviewer 打开「安装评估」，为 public-lab/lab 和 apsara-lab/lab 签发授权，已有有效授权可复用。将项目并发预算设为 80000 元用于此样例。保存预算会更新版本，已冻结计划须重新核对。不要在演练中途重新采集库存或更改授权。
 2. **选择环境**　engineer 进入「集群部署」，点击「双云只读采集与询价」，确认库存有效。点击「新建部署」，保留默认隔离双域和两个目标。也可单选，或为另两个 east 槽位签发 lab 授权后选择最多四个。共享网络须使用不重叠的 VPC。每个槽位在活动预留中只能使用一次。

@@ -36,7 +36,7 @@ def sign(folder, expected, approval, runner, secret, prior, state, count, eviden
     now = int(time.time())
     event = dict(format="aevp-site/v1",scope=request["scope"],config=expected,state=state,issued=now,
                  completed=int(count),evidence=evidence,previous=digest(previous) if prior else None,
-                 sequence=prev["sequence"]+1 if prior else 1,expires=now+3600 if state=="Authorized" else prev["expires"])
+                 sequence=prev["sequence"]+1 if prior else 1,expires=now+3600 if state in ("Authorized","Renewed") else prev["expires"])
     packet = signed(signer,event)
     validate(packet,previous,request["scope"],keys,now)
     require(state not in ("Running","Completed") or now<event["expires"])

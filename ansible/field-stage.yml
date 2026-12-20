@@ -1,7 +1,7 @@
 ---
 - name: Stop at each boundary if authorization has changed
   ansible.builtin.command:
-    argv: "{{ agent_command + ['guard'] + agent_inputs + ['','','','',''] }}"
+    argv: "{{ agent_command + ['guard'] + agent_inputs + ['','','','',''] + agent_limits }}"
     chdir: "{{ playbook_dir }}"
   changed_when: false
 - name: Execute the packaged domain assertion without site inventory or arbitrary commands

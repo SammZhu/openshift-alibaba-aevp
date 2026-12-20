@@ -135,15 +135,22 @@ def controller_fixture(flow):
     return cfg,data,rows
 
 
+def workflow_target(domain):
+    private=domain=="apsara"
+    from task_graph import schedule
+    v=dict(installation_method="Agent-based",ccm_enabled=False,csi_disk_enabled=False,oadp_enabled=False)
+    stages=[[] for _ in range(6)]
+    for row in schedule(private,v,dict(sync=1,source=0,checks=0),0,5,False,False,False):
+        if row["kind"]!="acm":
+            stages[row["stage"]].append(row["kind"])
+    files={"alibaba-openshift/ansible/playbooks/"+task+".yml" for stage in stages for task in stage+["site-apsara"]}
+    target=dict(domain=domain,stages=stages,executor="AAP",source="b"*40,variables=v,diskTest=False)
+    return target,files
+
+
 def workflow(domain):
     private=domain=="apsara"
-    stages=[["platform-versions"],["apsara/mirror-build/05" if private else "mirror-build"],
-            ["platform-security-audit"],["08a-capi-core"],
-            ["apsara/10/10","platform-worker-client","apsara/12/12"] if private else
-            ["10-prepare-worker-bootimage","platform-worker-client","12-capa-machinedeployment"],
-            ["platform-acceptance","acm"]]
-    files={"alibaba-openshift/ansible/playbooks/"+task+".yml" for stage in stages for task in stage+["site-apsara"]}
-    target=dict(domain=domain,stages=stages,executor="AAP",source="b"*40)
+    target,files=workflow_target(domain)
     flow=graph(target,files,"a"*64,"c"*64)
     cfg,data,rows=controller_fixture(flow)
     assert inspect(data.__getitem__,flow,cfg)==digest(flow)
@@ -152,7 +159,7 @@ def workflow(domain):
     rejected(lambda:inspect(data.__getitem__,flow,cfg))
     injected.update(results=[],count=0)
     from install_transport import commands
-    stage=commands(dict(target,variables=dict(installation_method="Agent-based")),4)
+    stage=commands(target,4)
     assert len(stage)==3 and stage[1][0]=="platform-worker-client.yml"
     if private:
         assert stage[0][1]["apsara_to"]=="10" and stage[2][1]["apsara_from"]=="12"

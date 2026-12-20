@@ -12,7 +12,8 @@ from handoff import scope
 from receipts import check_signature, digest, require
 from repository import Conflict
 
-AUTH = ("Authorized","Revoked")
+AUTH = ("Authorized","Renewed","Revoked")
+ACTIVE = ("Authorized","Running","Renewed")
 TERMINAL = ("Revoked","Completed","Abandoned")
 
 
@@ -42,6 +43,8 @@ def validate(packet, previous, expected, trust, now):
     require(0<=event["completed"]<=6)
     if state=="Authorized":
         require(old in ("Pending","Reconciled") and issued < expires <= issued+3600)
+    elif state=="Renewed":
+        require(old in ACTIVE and prev["issued"]<issued<prev["expires"]<expires<=issued+3600)
     else:
         require(prev and expires==prev["expires"])
         if state=="Revoked":
@@ -49,7 +52,7 @@ def validate(packet, previous, expected, trust, now):
         elif state in ("Reconciled","Abandoned"):
             require(old in ("Failed","Unknown"))
         else:
-            require(old in ("Authorized","Running"))
+            require(old in ACTIVE)
             if state in ("Running","Completed"):
                 require(issued<expires)
                 done += 1
@@ -92,8 +95,10 @@ def ingest(db, space, packet, actor, approval):
         previous = history(db,receipt,target,trust)
         now = time.time()
         validate(packet,previous,scope(receipt,target),trust,now)
-        if event["state"] in ("Authorized","Running","Completed"):
+        if event["state"] in ACTIVE+("Completed",):
             require(now < event["expires"])
+            if event["state"]=="Renewed":
+                require(now < previous["body"]["expires"])
         db.execute("INSERT INTO site_events(execution,attempt,target,sequence,envelope,imported_by) VALUES (%s,%s,%s,%s,%s,%s)",
                    (wanted["execution"],wanted["attempt"],target["name"],event["sequence"],Jsonb(packet),actor))
     except (KeyError,ValueError,TypeError,OSError,OverflowError) as exc:
@@ -119,7 +124,7 @@ def view(db, space, entries):
                 if last:
                     event = last["body"]
                     row.update(event, latestDigest=digest(last))
-                    if event["state"] in ("Authorized","Running") and time.time()>=event["expires"]:
+                    if event["state"] in ACTIVE and time.time()>=event["expires"]:
                         row["state"]="Expired"
             except Exception:
                 row["state"]="Unverified"

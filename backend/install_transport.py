@@ -15,33 +15,13 @@ from delivery import require
 from repository import Conflict
 from readiness import fingerprint
 
-# Keep the split public playbook order, including ISO import before the mirror for Assisted.
-MIRROR = ["03-create-mirror-stack","04-prepare-mirror","05-verify-mirror"]
-CONTROL = ["06-create-cluster-stack"]
-AGENT = ["06a-build-agent-iso","06b-reimage-masters","07-install-cluster-agent"]
-POST = ["platform-versions","08a-capi-core","08-deploy-post-install"]
-WORKERS = ["10-prepare-worker-bootimage","platform-worker-client","12-capa-machinedeployment"]
-PRIVATE = [("00a","00"),("mirror-build","08d"),("06","07"),("08a","08"),None,("13","15")]
+from task_graph import compile_nodes
 
 
 def commands(target, stage):
     require(type(stage) is int and 0<=stage<6)
-    method=target["variables"]["installation_method"]
-    require(method in ("Assisted","Agent-based"))
-    if target["domain"]=="apsara":
-        require(method=="Agent-based")
-        if stage==4:
-            return [("site-apsara.yml",dict(apsara_from="10",apsara_to="10")),
-                    ("platform-worker-client.yml",dict(worker_client_action="inspect")),
-                    ("site-apsara.yml",dict(apsara_from="12",apsara_to="12"))]
-        start,end = PRIVATE[stage]
-        return [("site-apsara.yml",dict(apsara_from=start,apsara_to=end))]
-    require(target["domain"]=="public")
-    assisted = method=="Assisted"
-    before = ["01-prepare-iso","02-import-image"] if assisted else []
-    phases = [["00-preflight"],before+MIRROR,CONTROL+(["07-install-cluster"] if assisted else AGENT),
-              POST,WORKERS,["platform-compatibility","platform-acceptance"]]
-    return [(name+".yml",{}) for name in phases[stage]]
+    return [(node["playbook"].split("/")[-1],node["variables"]) for node in compile_nodes(target)
+            if node["stage"]==stage and node["kind"]=="job"]
 
 
 class Lease:
@@ -163,6 +143,7 @@ def local_stage(runner, project, inventory, target, stage, lease, emit, hashes):
     require(inventory.is_absolute() and inventory.resolve()==inventory)
     import hashlib
     root=project/"ansible/playbooks"
+    require(not any(n["kind"]=="approval" and n["reason"]!="stage" and n["stage"]==stage for n in compile_nodes(target)))
     batch=commands(target,stage)
     for path in [inventory]+[root/name for name,_ in batch]:
         require(path.resolve()==path and path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==hashes[path.name])
@@ -323,7 +304,7 @@ def rehearse(context,stage,lease,emit,stopping):
     calls=commands(target,stage)
     if target["executor"]=="AAP":
         template=42 if target["domain"]=="apsara" else 41
-        intent=fingerprint([context["authorization"],stage,calls])
+        intent=fingerprint([context["authorization"],stage,compile_nodes(target)])
         emit("Started","workflow",None)
         LabController(template,lease).run(intent,stage,context["config"],emit,stopping)
         return

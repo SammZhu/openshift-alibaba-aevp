@@ -22,12 +22,18 @@ def extract(sources):
     assert pins["ccm_release_digest"] == CCM_IMAGE and pins["ccm_apsara_sha"] == CCM_REVISION
     assert json.loads((ROOT/"fixtures/companion-lock.json").read_bytes()) == dict(
         bundle=pins["csi_bundle_release_digest"],catalog=pins["csi_catalog_release_digest"],sidecars=pins["csi_mirror_sidecars"])
-    from install_transport import commands
+    from task_graph import compile_nodes,schedule
+    paths=set()
     for domain,method in (("public","Assisted"),("public","Agent-based"),("apsara","Agent-based")):
-        target=dict(domain=domain,variables=dict(installation_method=method))
-        paths={name for i in range(6) for name,_ in commands(target,i)}
-        for name in paths:
-            assert read("alibaba-openshift",rev,"ansible/playbooks/"+name)
+        variables=dict(installation_method=method,ccm_enabled=True,csi_disk_enabled=True,oadp_enabled=False)
+        stages=[[] for _ in range(6)]
+        for row in schedule(domain=="apsara",variables,dict(sync=1,source=0,checks=1),0,5,False,True,False):
+            if row["kind"]!="acm":
+                stages[row["stage"]].append(row["kind"])
+        target=dict(domain=domain,variables=variables,stages=stages,diskTest=True)
+        paths.update(n["playbook"] for n in compile_nodes(target) if n["kind"]=="job")
+    for path in paths:
+        assert read("alibaba-openshift",rev,path)
     from handoff import INVENTORY
     assert hashlib.sha256(read("alibaba-openshift",rev,"ansible/inventory.yml")).hexdigest() == INVENTORY
     result = dict(source=rev, lock=hashlib.sha256(lock).hexdigest(), core=pins["capi_core_tag"],

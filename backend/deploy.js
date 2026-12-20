@@ -51,7 +51,7 @@ function deploy(){
         request()
       },1700)
     }
-    const ends=p.site.targets.filter(t=>['Authorized','Running'].includes(t.state)).map(t=>t.expires*1000)
+    const ends=p.site.targets.filter(t=>['Authorized','Running','Renewed'].includes(t.state)).map(t=>Math.min(t.expires,t.agent?.expires??Infinity)*1000)
     if(ends.length)setTimeout(()=>{
       if(model?.planning===p&&siteMode&&tab==='deploy'&&!busy)request()
     },Math.max(10000,Math.min(...ends)-Date.now()+500))
@@ -261,17 +261,21 @@ async function deploymentAction(b){
 function intakeGuide(t){
   const id=t.subject, open=intake?.subject===id, aap=t.scope.executor==='AAP'
   const trigger=depButton('intake',open?'收起接入向导':'授权环境接入向导',id)
+  const q=t.agent?.pricing
+  const price=q?'<p class="agentResult">现场复算 · 库存 v'+q.version+' · '+q.demand.ecs+' 台 ECS / '+q.demand.cpu+' vCPU / '+q.demand.GiB+
+    ' GiB 内存 / '+q.demand.diskGiB+' GiB 磁盘 · 原月估 '+cost(q.estimateFen)+' → 现场月估 '+cost(q.monthlyFen)+
+    ' · 差额 '+cost(q.deltaFen)+' · 预留凭据 '+esc(q.capacity.slice(0,12))+' · 离线口径</p>':''
   const result=t.agent?'<p class="agentResult">已核验代理签名 · '+t.agent.count+' 项资产匹配 · 六阶段离线检查 · 有效至 '+
-    esc(new Date(t.agent.expires*1000).toLocaleString())+'</p>':t.agentStale?'<p class="issue">回执过期或信任已变化，停止接入并重新授权。</p>':''
-  const head='<div class="row">'+trigger+result+'</div>'
+    esc(new Date(t.agent.expires*1000).toLocaleString())+'</p>':t.agentStale?'<p class="issue">回执过期或信任已变化，检查信任。有效期内进度为零可续签，重新复算并取得新回执。</p>':''
+  const head='<div class="row">'+trigger+result+price+'</div>'
   if(!open)return head
   const i=intake.index, steps=['独立授权','库存对账',aap?'AAP 工作流':'Local 隔离','回传与归档']
   const body=[
     '<p>核对专用账号、网络、预算和恢复负责人。由复核员登记初次授权，再用 site-field.yml 的 inspect 验签冻结材料。</p>'+
     (t.ticket?'<p>配置 '+esc(t.config.slice(0,12))+' · 授权 '+esc(t.latestDigest.slice(0,12))+' · 任务单不含凭据</p>'+
-      depButton('ticket','下载代理任务单',id,true,Date.now()>=t.expires*1000):'<p>仅初次授权有效且进度为零时提供任务单。</p>'),
-    '<p>在操作机执行 discover。独立审核员核对资源归属后签署完整库存，再执行 reconcile。漏列、多出或类型冲突均须停止。</p>',
-    aap?'<p>先执行 flow 和 plan-flow，审批摘要后用 create-flow 创建专用模板。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
+      depButton('ticket','下载代理任务单',id,true,Date.now()>=t.expires*1000):'<p>仅在授权或续签有效、进度为零时提供任务单。</p>'),
+    '<p>在操作机执行 discover。独立审核员核对资源归属后签署完整库存，再执行 reconcile。漏列、多出或类型冲突均须停止。按现场区名和规格执行 price，复核差额后 approve-capacity，再 reserve。</p>',
+    aap?'<p>执行 flow、plan-flow 和独立签名 approve-flow。仅获准的隔离环境可用 create-flow 创建模板。逐作业演练 restore-job 和 checkpoint。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
       '<p>使用集群专用工作目录，核对 Inventory、配置与 Worker 权限。Local 路径无需配置 AAP。</p>',
     '<p>在受控操作机执行 agent。回执仅证明离线检查，不能启动安装。完成双签验收后使用 pack 和 verify-pack 归档。</p>'+
     (t.ticket&&!t.agent&&!t.agentStale&&model.permissions.includes('site-agent')?
@@ -284,7 +288,7 @@ function intakeGuide(t){
 
 function sitePanel(p){
   const site=p.site
-  const labels={Pending:'待现场授权',Authorized:'授权已登记',Running:'执行中',Expired:'授权过期',Completed:'已报告完成',
+  const labels={Pending:'待现场授权',Authorized:'授权已登记',Renewed:'授权已续签',Running:'执行中',Expired:'授权过期',Completed:'已报告完成',
     Failed:'失败 · 先对账',Unknown:'状态未知 · 先对账',Reconciled:'已对账 · 待重新授权',Abandoned:'已终止',
     Revoked:'授权已撤销',Unverified:'未验签'}
   const canImport=site.trusted&&model.permissions.some(a=>a.startsWith('site-'))
@@ -302,6 +306,9 @@ function sitePanel(p){
         '<p>'+esc(s.domain)+' / '+esc(s.executor)+'　·　作业 '+esc(s.execution.slice(0,8))+'　·　'+t.completed+'/6 阶段　·　事件 #'+t.sequence+'　·　'+
         (payload?'冻结时已核对 '+payload.images+' 个 Payload 引用':'演练未绑定完整镜像报告')+'</p>'+
         '<div class="depSteps">'+p.wizard.stages.map((name,i)=>'<span class="'+(i<t.completed?'done':'')+'">'+(i<t.completed?'✓ ':i+1+'. ')+esc(name)+'</span>').join('')+'</div>'+
+        (['Authorized','Renewed','Running'].includes(t.state)?'<p>授权版本 '+t.sequence+' · 检查点 '+t.completed+'/6 · 到期前由复核人签署 Renewed，更新当前摘要。'+
+          (t.completed?'先 recover 核对下一作业，禁止从头派单。':'')+'</p>':
+          ['Expired','Unknown','Failed','Reconciled'].includes(t.state)?'<p class="issue">暂停执行并保留额度。失联先登记 Unknown，对账后登记 Reconciled，再授权并核对检查点。</p>':'')+
         (t.expires?'<p>授权截止 '+esc(new Date(t.expires*1000).toLocaleString())+'</p>':'')+
         (['Failed','Unknown','Expired'].includes(t.state)?'<p class="issue">暂停后续操作，核对资源归属、远端作业和最后确认阶段。状态不明时禁止重放。</p>':'')+
         (t.state==='Completed'?'<p class="fieldReview">'+(t.review?'已复核 '+t.review.count+' 项双签证据 · '+esc(t.review.digest.slice(0,12))+' · 仅核验材料':t.reviewStale?'用量或信任已变化，请重新核查':'六阶段已完成 · 等待双签清零与验收证据')+'</p>':'')+

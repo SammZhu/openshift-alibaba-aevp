@@ -42,7 +42,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=inspect
 ```
 
-输出为不可覆盖的签名清单，引用三仓源码、组合锁、配套镜像、执行环境、配置、最新事件与[验收基线](../fixtures/first-install.json)。它不复制镜像层或密钥。失效时间取报告与授权中较早者。过期、撤权、配置或交付变更后停止使用，重新审核并换新输出路径。inspect 校验材料在当前窗口内有效，无法离线获知未提交的撤权。核验后仍为 NOT_TESTED。
+输出为不可覆盖的签名清单，引用三仓源码、组合锁、配套镜像、执行环境、配置、首次授权与[验收基线](../fixtures/first-install.json)。它不复制镜像层或密钥。清单保留初次截止时间。续签和故障重授权后按[续签与恢复](CONTINUITY.md#续签和异常恢复)保留原冻结文件，当前有效期取最新授权与同内容镜像报告中较早者。撤权、配置或交付变更后停止使用。inspect 校验材料在当前窗口内有效，无法离线获知未提交的撤权。核验后仍为 NOT_TESTED。
 
 ## 原生只读采集
 
