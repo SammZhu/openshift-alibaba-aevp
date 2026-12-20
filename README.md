@@ -8,7 +8,7 @@
 
 [架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json) · [试点候选源码](fixtures/pilot-sources.json)
 
-[候选核验](docs/CONTINUITY.md#三仓候选)独立比较三仓 Git 树和 CRD。维持 CAPI v0.1.26 与 CSI v0.1.16，候选源码尚未发布。Local 记录器不执行云端安装，验收状态保持 NOT_TESTED。
+[候选核验](docs/CONTINUITY.md#三仓候选)独立比较三仓合并后的 main 提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 记录器不执行云端安装，验收状态保持 NOT_TESTED。
 
 **P0-L · [授权环境接入向导](docs/CLOSURE.md)**　在源码版「集群部署 → 实机安装」按目标下载任务单。Local 与 AAP 从同一冻结任务编译。按[现场复算与恢复](docs/CONTINUITY.md)执行容量核价、独立签批和共享预留，核对 Portal 的临时 Worker、CSI 容量、稳态月估和预留上限。审批后在隔离目录记录 Local 调用，失联后只读取证。支持隔离作业交接、续签及故障对账演练。创建模板会写入获授权的控制器，默认演练只访问回环服务。无现场环境时仅运行[离线回归](docs/CLOSURE.md#离线回归)。安装与云端写入仍锁定。
 

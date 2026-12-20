@@ -29,7 +29,9 @@ def verify(root,policy):
                 and git("rev-parse",ref+"^{tree}").decode().strip()==pin["tree"])
         if repo=="alibaba-openshift":
             require(set(pin)=={"commit","tree"} and hashlib.sha256(git("show",ref+":ansible/vars/images.yml")).hexdigest()==lock["lock"])
-            require(git("show",ref+":ansible/tasks/worker_peak.yml"))
+            # Both installation guards must survive an update of the candidate tree.
+            for path in ("playbooks/platform-managed.yml","tasks/managed_handoff.yml","tasks/worker_peak.yml"):
+                require(git("show",ref+":ansible/"+path))
             continue
         old,=[lock[k] for k in ("capa","csi") if lock[k]["repo"]==repo]
         schema=git("show",ref+":"+old["crd"])

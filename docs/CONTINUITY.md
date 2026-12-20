@@ -4,7 +4,7 @@
 
 ## 三仓候选
 
-[部署锁](../fixtures/deployment-lock.json)继续使用原安装源码 a88301c 和正式镜像。安装源码含 #134 的独立改动。[试点候选](../fixtures/pilot-sources.json)独立固定安装工程 #135、CAPI #39 和 CSI #44 的提交及树。两份安装源码各有独立改动，现场冻结前仍需合并验证。候选 CSI CRD 摘要有变化，当前只验证已有模板使用的字段。不能用该结果替代镜像签名、升级或兼容性验收。
+[部署锁](../fixtures/deployment-lock.json)继续使用原安装源码 a88301c 和正式镜像。[试点候选](../fixtures/pilot-sources.json)固定三仓合并后的 main 提交及 Git 树。安装工程同时包含 [#134](https://github.com/SammZhu/alibaba-openshift/pull/134) 的 ACM Worker 加密状态和调度交接、[#135](https://github.com/SammZhu/alibaba-openshift/pull/135) 的选区与峰值预留保护。组件源码对应 [CAPI #39](https://github.com/SammZhu/openshift-capi-alicloud/pull/39) 与 [CSI #44](https://github.com/SammZhu/alibaba-cloud-csi-operator/pull/44)。候选 CSI CRD 摘要有变化，当前只验证已有模板使用的字段。不能用该结果替代镜像签名、升级或兼容性验收。
 
 按[离线准备](CLOSURE.md#离线回归)配置 PROJECTS_ROOT。CANDIDATE_ROOT 是另一个绝对目录，含同名三个仓库，须已取回候选锁列出的提交。若同一本地克隆同时含两套 Git 对象，可设置 `export CANDIDATE_ROOT="$PROJECTS_ROOT"`。在 AEVP 根目录运行
 

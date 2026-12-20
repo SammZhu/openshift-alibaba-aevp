@@ -279,19 +279,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: SammZhu/alibaba-openshift
-          ref: 26bc21b86a9e63034317f040ecf602efa731c1ae
+          ref: 38501ba54f46c9b1abac7ff0d12bb06c4e6f91ae
           path: .ansible/candidates/alibaba-openshift
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
           repository: SammZhu/openshift-capi-alicloud
-          ref: 3dd32cc5352cf94256006199421abf12a68011f0
+          ref: 756eee54529786a7b3736cf58daf5def8e57c378
           path: .ansible/candidates/openshift-capi-alicloud
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
           repository: SammZhu/alibaba-cloud-csi-operator
-          ref: 50f98d969c6384298a2c176a81c62d85b01ce53d
+          ref: ea8c5c09a80090d8163d337c3ff70547da77ba74
           path: .ansible/candidates/alibaba-cloud-csi-operator
           persist-credentials: false
       - name: Verify real pinned sources, signing, execution isolation and deployment gates
