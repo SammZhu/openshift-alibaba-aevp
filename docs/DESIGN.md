@@ -128,14 +128,14 @@ flowchart LR
 
 | 工程 | AEVP 负责的衔接 | 执行与验收 |
 | --- | --- | --- |
-| [alibaba-openshift](https://github.com/SammZhu/alibaba-openshift/tree/7fca1a325b1344652277ef7c9417c79b54c949c9) | 将向导参数映射到该版本的 inventory、配置样例和受控变量。冻结部署仓库提交、[组合版本锁](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/ansible/vars/images.yml)及目标域镜像摘要 | Ansible 编排镜像、网络与基础设施、OpenShift 安装、CCM、CAPI、CSI 和平台回归。保留原有归属登记、安全审计与清理流程 |
+| [alibaba-openshift](https://github.com/SammZhu/alibaba-openshift/tree/5170e3de64aa6037005f40825109091bf72d6267) | 将向导参数映射到该版本的 inventory、配置样例和受控变量。冻结部署仓库提交、[组合版本锁](https://github.com/SammZhu/alibaba-openshift/blob/5170e3de64aa6037005f40825109091bf72d6267/ansible/vars/images.yml)及目标域镜像摘要 | Ansible 编排镜像、网络与基础设施、OpenShift 安装、CCM、CAPI、CSI 和平台回归。保留原有归属登记、安全审计与清理流程 |
 | [openshift-capi-alicloud](https://github.com/SammZhu/openshift-capi-alicloud) | 向导收集 Worker 池、实例规格、可用区、副本与伸缩范围 | 由上游 Ansible 创建 MachineDeployment，CAPI 管理 Worker 和 ECS 生命周期。回读期望与就绪副本、节点、实例及归属，禁止 Portal 绕过控制器直接删机 |
 | [alibaba-cloud-csi-operator](https://github.com/SammZhu/alibaba-cloud-csi-operator) | 配置云盘、NAS、StorageClass 和快照验证范围 | 通过上游部署流程配置 AlibabaCloudCSIDriver，复核驱动状态和实际卷读写，按授权验证快照恢复。停用和卸载独立审批，保留消费者及资源归属保护 |
 
 版本以部署工程锁定的源码和镜像为准。公有云核对发布摘要，Apsara 核对对应源码及域内重建摘要。AEVP 管理机架构与 OpenShift 目标平台、组件镜像架构分别校验。目录快照用于展示，实际派单只接受与审批版本一致的签名交付物和固定入口。
 
-- **公有云**　按[安装指南](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/QUICKSTART.md)选择 Assisted 的 `site.yml` 或 Agent-based 的 `site-agent.yml`。首次安装按[安全指南](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/docs/PLATFORM-SECURITY.md)分步核验 07 后的集群身份、OLM 基线、08a、08、10、专用 Worker 客户端与 12。首次安装不直接一键重跑 `site-post.yml`。
-- **Apsara**　按[专有云指南](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/docs/apsara/QUICKSTART.md)在域内执行 `site-apsara.yml`，使用受控的阶段范围。需要 OADP 时在 07 后等待订阅审批。至 10 后核验安全基线并创建专用 Worker 客户端，再进入 12。后续计费测试单独授权，禁止包装入口与分步任务重复执行。
+- **公有云**　按[安装指南](https://github.com/SammZhu/alibaba-openshift/blob/5170e3de64aa6037005f40825109091bf72d6267/QUICKSTART.md)选择 Assisted 的 `site.yml` 或 Agent-based 的 `site-agent.yml`。首次安装按[安全指南](https://github.com/SammZhu/alibaba-openshift/blob/5170e3de64aa6037005f40825109091bf72d6267/docs/PLATFORM-SECURITY.md)分步核验 07 后的集群身份、OLM 基线、08a、08、10、专用 Worker 客户端与 12。首次安装不直接一键重跑 `site-post.yml`。
+- **Apsara**　按[专有云指南](https://github.com/SammZhu/alibaba-openshift/blob/5170e3de64aa6037005f40825109091bf72d6267/docs/apsara/QUICKSTART.md)在域内执行 `site-apsara.yml`，使用受控的阶段范围。需要 OADP 时在 07 后等待订阅审批。至 10 后核验安全基线并创建专用 Worker 客户端，再进入 12。后续计费测试单独授权，禁止包装入口与分步任务重复执行。
 
 ### 两种执行方式
 
@@ -148,7 +148,7 @@ AEVP 的运行形态（Standalone 或 Operator）和每个目标的执行方式�
 
 - **新建身份**　安装前锁定租户、云账号、域、地域、集群名与目标 ID。首次安装后核验资源栈归属、API 和 clusterID，建立不可静默替换的身份绑定，再开放后续操作。ACM 可在安装完成后接管多集群纳管与治理。
 - **状态与凭据**　沿用原工程每集群唯一的持久安装目录。AAP 作业在不同节点运行时须访问同一受控状态或固定到原操作机。工作区、凭据、镜像和证据留在授权域内。执行时解析短期引用，浏览器不能传入任意命令、额外变量、跳过任务或原始密钥。
-- **调度与故障**　每个目标同时只有一个调度方。按部署 ID、目标、冻结版本和阶段记录幂等键。对于 AAP 受理后超时、本地进程失联等情况，保持占用并显示「待对账」。先按作业 ID 与资源归属确认执行结果，禁止自动切换到另一执行器重发。切换需排空原调度、核对状态、重新冻结并审批。Worker 续期另按[原工程的交接流程](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/docs/ACM-OFFLINE.md)办理。
+- **调度与故障**　每个目标同时只有一个调度方。按部署 ID、目标、冻结版本和阶段记录幂等键。对于 AAP 受理后超时、本地进程失联等情况，保持占用并显示「待对账」。先按作业 ID 与资源归属确认执行结果，禁止自动切换到另一执行器重发。切换需排空原调度、核对状态、重新冻结并审批。Worker 续期另按[原工程的交接流程](https://github.com/SammZhu/alibaba-openshift/blob/5170e3de64aa6037005f40825109091bf72d6267/docs/ACM-OFFLINE.md)办理。
 - **取消与成本**　取消请求先停止新阶段，确认在途任务及已创建资源。将已创建的资源转为实际占用，未核实部分保留预留，只释放已确认未使用的额度。销毁另行预览、审批和归属核验。实机路径不得沿用离线预检结束即释放全部额度的规则。
 - **证据**　执行器回传阶段回执，验收方通过目标 API 和上游验收结果独立核对。记录部署版本、集群身份、作业、检查项及实测结论。模拟回执和预检签名不得作为实机成功依据。
 
@@ -191,4 +191,4 @@ AEVP 的运行形态（Standalone 或 Operator）和每个目标的执行方式�
 3. 只读采集、应用发布、安装、清理分开授权。凭据引用由本域执行器解析。单独控制 Secret、令牌签发、OLM 高权限资源、ECS 删除、CSI 卸载及计费测试。每个集群独立作业锁，提供超时、取消、对账和审计。
 4. 在线报告需包含签名、时间、环境归属、证据摘要与保留期限。错误、跳过、未测、部分完成、清理失败均须区分。禁止上传未脱敏证据到公共仓库或模型服务。
 
-参考 [上游混合云方案](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/docs/ACM-MANAGED-SERVICE.md) 和 Red Hat ACM 2.16 的[集群管理](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html-single/clusters/index)、[GitOps](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html-single/gitops/gitops)、[Search](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html/search/acm-search) 与[可观测性](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html-single/observability/observability)。上线前按实际安装版本核验 CRD 和支持范围。
+参考 [上游混合云方案](https://github.com/SammZhu/alibaba-openshift/blob/5170e3de64aa6037005f40825109091bf72d6267/docs/ACM-MANAGED-SERVICE.md) 和 Red Hat ACM 2.16 的[集群管理](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html-single/clusters/index)、[GitOps](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html-single/gitops/gitops)、[Search](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html/search/acm-search) 与[可观测性](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.16/html-single/observability/observability)。上线前按实际安装版本核验 CRD 和支持范围。

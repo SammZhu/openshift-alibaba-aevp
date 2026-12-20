@@ -99,7 +99,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=prove-jobs
 ```
 
-作业证明签出后，另行取得隔离集群变更与清理授权，在锁定的 alibaba-openshift 工作树按 [PLATFORM-REGRESSION.md](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/docs/PLATFORM-REGRESSION.md) 执行对应域的 live 回归，保留原报告为 observation_dir/regression.json。AEVP 编译的作业只允许 inspect，不能代替这一步。仅接受相同集群、安装指纹、版本和镜像摘要，Apsara 首批限 linux/amd64 和未转换的镜像。核实测试 Worker 与两块卷、快照、驱动保护、恢复及清理记录。
+作业证明签出后，另行取得隔离集群变更与清理授权，在锁定的 alibaba-openshift 工作树按 [PLATFORM-REGRESSION.md](https://github.com/SammZhu/alibaba-openshift/blob/5170e3de64aa6037005f40825109091bf72d6267/docs/PLATFORM-REGRESSION.md) 执行对应域的 live 回归，保留原报告为 observation_dir/regression.json。AEVP 编译的作业只允许 inspect，不能代替这一步。仅接受相同集群、安装指纹、版本和镜像摘要，Apsara 首批限 linux/amd64 和未转换的镜像。核实测试 Worker 与两块卷、快照、驱动保护、恢复及清理记录。
 
 ### 采集和独立复核
 

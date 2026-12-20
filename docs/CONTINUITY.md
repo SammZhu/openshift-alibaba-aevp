@@ -4,7 +4,7 @@
 
 ## 三仓候选
 
-[部署锁](../fixtures/deployment-lock.json)使用 [#136](https://github.com/SammZhu/alibaba-openshift/pull/136) 的 7fca1a32 及原正式镜像。原 a88301c 以[历史锁](../fixtures/release-lock.json)留存。[试点候选](../fixtures/pilot-sources.json)固定试点安装提交与组件开发提交及 Git 树。安装工程同时包含 [#134](https://github.com/SammZhu/alibaba-openshift/pull/134) 的 ACM Worker 加密状态和调度交接、[#135](https://github.com/SammZhu/alibaba-openshift/pull/135) 的选区与峰值预留保护。组件源码对应 [CAPI #39](https://github.com/SammZhu/openshift-capi-alicloud/pull/39) 与 [CSI #44](https://github.com/SammZhu/alibaba-cloud-csi-operator/pull/44)。候选 CSI CRD 摘要有变化，当前只验证已有模板使用的字段。不能用该结果替代镜像签名、升级或兼容性验收。
+[部署锁](../fixtures/deployment-lock.json)使用 [#136](https://github.com/SammZhu/alibaba-openshift/pull/136) 合并后的 main 提交 5170e3de 及原正式镜像。原 a88301c 以[历史锁](../fixtures/release-lock.json)留存。[试点候选](../fixtures/pilot-sources.json)固定试点安装提交与组件开发提交及 Git 树。安装工程同时包含 [#134](https://github.com/SammZhu/alibaba-openshift/pull/134) 的 ACM Worker 加密状态和调度交接、[#135](https://github.com/SammZhu/alibaba-openshift/pull/135) 的选区与峰值预留保护。组件源码对应 [CAPI #39](https://github.com/SammZhu/openshift-capi-alicloud/pull/39) 与 [CSI #44](https://github.com/SammZhu/alibaba-cloud-csi-operator/pull/44)。候选 CSI CRD 摘要有变化，当前只验证已有模板使用的字段。不能用该结果替代镜像签名、升级或兼容性验收。
 
 按[离线准备](CLOSURE.md#离线回归)配置 PROJECTS_ROOT。CANDIDATE_ROOT 是另一个绝对目录，含同名三个仓库，须已取回候选锁列出的提交。若同一本地克隆同时含两套 Git 对象，可设置 `export CANDIDATE_ROOT="$PROJECTS_ROOT"`。在 AEVP 根目录运行
 

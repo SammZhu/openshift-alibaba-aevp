@@ -261,7 +261,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: SammZhu/alibaba-openshift
-          ref: 7fca1a325b1344652277ef7c9417c79b54c949c9
+          ref: 5170e3de64aa6037005f40825109091bf72d6267
           path: .ansible/projects/alibaba-openshift
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -279,7 +279,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: SammZhu/alibaba-openshift
-          ref: 7fca1a325b1344652277ef7c9417c79b54c949c9
+          ref: 5170e3de64aa6037005f40825109091bf72d6267
           path: .ansible/candidates/alibaba-openshift
           persist-credentials: false
       - uses: actions/checkout@v6
