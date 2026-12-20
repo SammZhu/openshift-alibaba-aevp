@@ -142,7 +142,7 @@ def exercise_site(space,page,login,request,body):
         request("site-check-start","engineer",launch,409)
         run=wait(0,"Passed")
         assert run["completed"]==6 and len(run["logs"])==19 and run["logs"][-1]["status"]=="Passed" and not run["heldFen"]
-        page.wait_for_function("!busy")
+        page.locator('#console[aria-busy="false"]').wait_for()
         page.locator("#logout").click()
         add("Running",1)
         assert "agent" not in request()["planning"]["site"]["targets"][0]
@@ -167,7 +167,7 @@ def exercise_site(space,page,login,request,body):
             page.locator('[data-deploy=siteImport]').click()
         assert response.value.ok
         previous=event
-        page.wait_for_function("!busy")
+        page.locator('#console[aria-busy="false"]').wait_for()
         first=page.locator(".fieldBaseline").first
         first.locator("summary").click()
         assert "NOT_TESTED" in first.inner_text() and "CSI" in first.inner_text()
