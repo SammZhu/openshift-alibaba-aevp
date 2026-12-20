@@ -72,7 +72,7 @@ def handle(conn, request):
                     and fields["cluster"]["route"]["executor"] == "Local")
     if IS_EE:
         if check:
-            return dict(identity(), tools={tool: shutil.which(tool) is not None for tool in api.TOOLS})
+            return dict(identity(), tools={tool: shutil.which(tool, path="/opt/ee/bin:/usr/bin:/bin") is not None for tool in api.TOOLS})
         api.require(set(request) == {"op", "fields"})
         return execute(conn, fields)
     expected = content()
