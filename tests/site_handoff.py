@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
         site=dict(region=target["variables"]["region"],base_domain="example.net",oss_bucket="test-bucket",
                   zones=["zone-a","zone-b","zone-c"],control_plane_type="ecs.g7.xlarge",aliyun_profile="site")
         if target["domain"]=="apsara":
-            site.update(region="private-test",apsara_image_id="m-site",apsara_oss_endpoint="oss.example.net",
+            site.update(region="private-test",existing_vpc_id="vpc-helper",existing_vswitch_id="vsw-mirror",apsara_image_id="m-site",apsara_oss_endpoint="oss.example.net",
                         mirror_instance_type="ecs.g7.xlarge")
         for bad in (dict(extra_vars={}),dict(aliyun_profile="{{lookup}}"),dict(zones=["a","a"]),dict(ssh_priv_key_file="x")):
             try:
@@ -83,6 +83,13 @@ with tempfile.TemporaryDirectory() as tmp:
             if target["variables"]["csi_nas_enabled"]:
                 services.append("NAS")
             site["profile"].update(organization="org1",group="group1",endpoints={k:k.lower()+".example.net" for k in services})
+            from pilot_checks import rejected
+            peer=dict(target,network="peering")
+            rejected(lambda:render(peer,site))
+            alternate={k:v for k,v in site.items() if not k.startswith("existing_")}
+            rejected(lambda:render(target,alternate))
+            alternate.update(apsara_peer_operator_vpc_id="vpc-peer")
+            assert render(peer,alternate)["aevp_network"]=="peering"
         placement.write_text(json.dumps(site))
         args=dict(bundle_file=str(bundle),trust_file=str(trust),expected_execution=body["execution"],expected_attempt=1,
                   expected_frozen=body["frozen"],target_name=target["name"],site_placement=str(placement),
@@ -169,14 +176,27 @@ with tempfile.TemporaryDirectory() as tmp:
               latest_digest=latest,event_chain=field["event_chain"]+[str(parent/"running.json"),str(parent/"revoked.json")])
     import sqlite3
     with sqlite3.connect(parent/"ledger/field.sqlite") as db:
-        db.execute("INSERT INTO leases VALUES(?,?,?,?)",(receipts.digest(request["scope"]),2,latest,"fixture"))
+        db.execute("INSERT INTO leases VALUES(?,?,?,?)",(receipts.digest(request["scope"]),2,field["latest_digest"],"fixture"))
+        db.execute("INSERT INTO job_bindings VALUES(?,?,?,?)",(receipts.digest(request["scope"]),2,"c"*64,"d"*64))
     for changes in ({},{"previous_usage":str(parent/"release.json")},{"portal_ack":str(parent/"usage.json")}):
         action=dict(drop,release_file=str(parent/"approved.json"),**changes)
         run=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(action)],capture_output=True,text=True)
         assert run.returncode
         if not changes:
+            def close(mode,key,ok=True,proof="b"*64):
+                inputs=dict(drop,field_action=mode,site_key=str(parent/key),close_evidence=proof,
+                            close_draft=str(parent/"draft-close"),close_approval=str(parent/"review-close"))
+                result=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(inputs)],capture_output=True,text=True)
+                assert (result.returncode==0)==ok,result.stdout[-850:]
+            close("reconcile-job","runner")
+            close("approve-close","runner",False)
+            close("approve-close","approval")
+            close("close-job","",False,"a"*64)
+            close("close-job","")
+            close("close-job","")
             with sqlite3.connect(parent/"ledger/field.sqlite") as db:
-                db.execute("DELETE FROM leases WHERE workspace='fixture'")
+                assert db.execute("SELECT count(*) FROM closures").fetchone()==(1,)
+                assert db.execute("SELECT count(*) FROM holds WHERE released IS NULL").fetchone()==(1,)
     for name,ok in (("release.json",False),("approved.json",True),("approved.json",True)):
         action=dict(drop,release_file=str(parent/name))
         run=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(action)],capture_output=True,text=True)

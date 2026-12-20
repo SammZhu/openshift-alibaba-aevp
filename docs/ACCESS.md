@@ -68,7 +68,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 - 按 install_flow 中的 source 固定 Project，关闭自动更新。Inventory 顶层变量只有 aevp_domain、aevp_config 和 aevp_seal，分别取清单的 domain、config、seal。主机和组内配置还须现场独立核验。控制器路径支持 gateway 和 controller。
 - 每阶段先审批，成功边只连接下一节点。审批模板名称为 identifier、短横线及 reason，超时 1–1800 秒。作业模板的 extra_vars 使用 variables 对应的 JSON 对象，节点 extra_data 为空。禁用提示、调查、计划、并发、分片和实例组回退。只允许固定的一个凭据与实例组，检查源提交及 EE 摘要。检查不验证实际 RBAC、审批人身份和运行时环境。
-- 专有云拆分 10 和 12。两域都在阶段 10 后单独准备 Worker 管理身份，经 worker-identity 审批和 platform-worker-client 的 inspect 后才允许进入 12。当前六阶段任务不调度 ACM、GitOps 或 live 回归，额外步骤须独立核验，不得插入冻结图。缺少节点、额外分支、越权参数、未完整分页均拒绝。
+- 专有云拆分 10 和 12。两域都在阶段 10 后单独准备 Worker 管理身份，经 worker-identity 审批后，在尚无 CAPA 注册时用 platform-worker-client 的 create 首次签发，交接 worker_token，进入 12 登记 UID 与命名空间，随后 inspect。已有注册禁止重复 create。当前六阶段任务不调度 ACM、GitOps 或 live 回归，额外步骤须独立核验，不得插入冻结图。缺少节点、额外分支、越权参数、未完整分页均拒绝。
 
 ## 跨主机接管
 

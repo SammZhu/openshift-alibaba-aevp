@@ -22,7 +22,7 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - field_action in ['approve-job','local-record','audit-job','price','approve-capacity','reserve','release-hold','approve-flow','checkpoint','restore-job','recover','verify','collect','freeze','inspect','discover','flow','check-flow','observe-flow','lease-check','evidence','attest','countersign','pack','verify-pack','plan-flow','create-flow','reconcile','agent']
+          - field_action in ['reconcile-job','approve-close','close-job','approve-job','local-record','audit-job','price','approve-capacity','reserve','release-hold','approve-flow','checkpoint','restore-job','recover','verify','collect','freeze','inspect','discover','flow','check-flow','observe-flow','lease-check','evidence','attest','countersign','pack','verify-pack','plan-flow','create-flow','reconcile','agent']
           - event_chain is sequence and event_chain is not string and event_chain | length > 0
           - latest_digest is match('^[a-f0-9]{64}$')
           - expected_config is match('^[a-f0-9]{64}$')
@@ -88,6 +88,25 @@
           changed_when: field_action == 'freeze'
         - ansible.builtin.debug:
             msg: "{{ sealed.stdout | from_json }}"
+    - name: Reconcile, countersign or close only a fenced terminal lease
+      when: field_action in ['reconcile-job','approve-close','close-job']
+      block:
+        - ansible.builtin.assert:
+            that:
+              - close_evidence is match('^[a-f0-9]{64}$')
+              - close_draft is match('^/')
+              - field_action == 'reconcile-job' or close_approval is match('^/')
+              - field_action == 'approve-close' or capacity_root is match('^/')
+        - ansible.builtin.command:
+            argv: >-
+              {{ [ansible_playbook_python,'integration/close_job.py'] + field_args +
+              [field_action,capacity_root | default(''),audit_anchor,close_evidence,
+              site_key if field_action != 'close-job' else '',close_draft,close_approval | default('')] }}
+            chdir: "{{ playbook_dir }}"
+          register: closed_job
+          changed_when: not ((closed_job.stdout | from_json).replayed | default(false))
+        - ansible.builtin.debug:
+            msg: "{{ closed_job.stdout | from_json }}"
     - name: Verify the signed site quote and sibling reservations
       when: field_action in ['approve-job','local-record','price','approve-capacity','reserve','release-hold','plan-flow','create-flow','agent','checkpoint','restore-job','approve-flow']
       ansible.builtin.include_tasks: ansible/field-capacity.yml

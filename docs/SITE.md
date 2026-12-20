@@ -25,7 +25,7 @@ ansible-playbook -i localhost, portal.yml
 ```
 
 1. 按[部署向导](OPERATIONS.md#从界面部署-openshift-集群)完成新版演练。切换到「集群部署 → 实机安装」，核对目标和执行器，下载签名交付回执。每个目标从 0/6 开始，未配置公钥时禁用导入。旧回执仍可独立验签，需重新演练才能生成交接材料。
-2. 在受控工作机上按[独立复核](OPERATIONS.md#从界面部署-openshift-集群)准备 BUNDLE、TRUST、FROZEN、EXECUTION、ATTEMPT。TRUST 为该项目的回执公钥。TARGET 为一个已签名的集群名。INVENTORY 指向锁定提交 a88301c806e1f3fc21fd3d132b3f039624a9ec9a 的 alibaba-openshift/ansible/inventory.yml。PARENT 必须是当前用户拥有的现存 0700 目录。
+2. 在受控工作机上按[独立复核](OPERATIONS.md#从界面部署-openshift-集群)准备 BUNDLE、TRUST、FROZEN、EXECUTION、ATTEMPT。TRUST 为该项目的回执公钥。TARGET 为一个已签名的集群名。INVENTORY 指向锁定提交 7fca1a325b1344652277ef7c9417c79b54c949c9 的 alibaba-openshift/ansible/inventory.yml。PARENT 必须是当前用户拥有的现存 0700 目录。
 3. PLACEMENT 指向下列格式的现场 JSON，每个目标一份。使用客户审核过的可用区名、规格、OSS 桶和本机配置档名称。配置档只允许名称。公有云地域必须与冻结计划一致。专有云将演练槽位 apsara-lab 映射到实际地域。基础域名和现场映射须额外审核，原演练预算和库存未按现场值复算。
 
 新版草案必须填写 profile，owner 为现场云账号标识。Apsara 另填组织、资源集与服务主机名，不带协议和路径。必填 ROS、ECS、VPC、RAM、CLOUDDNS，仅在启用 CCM 时增加 SLB，仅在启用 NAS 时增加 NAS。旧草案仅保留历史对账用途。下例使用 CCM 开启、专有云 NAS 关闭的默认组合。
@@ -36,10 +36,10 @@ ansible-playbook -i localhost, portal.yml
 {"base_domain":"example.net","region":"cn-wulanchabu","zones":["cn-wulanchabu-a","cn-wulanchabu-b","cn-wulanchabu-c"],"oss_bucket":"example-iso","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","profile":{"owner":"tenant1"}}
 ```
 
-Apsara 示例
+公有云固定 jump，预留一台跳板机。Apsara 在向导中选择 helper 时使用下方示例。选择 peering 时删除 existing_vpc_id 和 existing_vswitch_id，改用 apsara_peer_operator_vpc_id 指定操作机 VPC。两种路径互斥，需在现场复核 CIDR、路由和可用区。
 
 ```json
-{"base_domain":"example.net","region":"private-site","zones":["zone-a","zone-b"],"oss_bucket":"example-private","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","mirror_instance_type":"ecs.g7.xlarge","apsara_image_id":"m-example","apsara_oss_endpoint":"oss.example.net","profile":{"owner":"tenant1","organization":"org1","group":"group1","endpoints":{"ROS":"ros.example.net","ECS":"ecs.example.net","VPC":"vpc.example.net","RAM":"ram.example.net","CLOUDDNS":"dns.example.net","SLB":"slb.example.net"}}}
+{"base_domain":"example.net","region":"private-site","zones":["zone-a","zone-b"],"oss_bucket":"example-private","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","mirror_instance_type":"ecs.g7.xlarge","existing_vpc_id":"vpc-helper","existing_vswitch_id":"vsw-mirror","apsara_image_id":"m-example","apsara_oss_endpoint":"oss.example.net","profile":{"owner":"tenant1","organization":"org1","group":"group1","endpoints":{"ROS":"ros.example.net","ECS":"ecs.example.net","VPC":"vpc.example.net","RAM":"ram.example.net","CLOUDDNS":"dns.example.net","SLB":"slb.example.net"}}}
 ```
 
 ## 生成受控草案

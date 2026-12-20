@@ -4,11 +4,13 @@
 
 ## 离线回归
 
+试点同时按[三仓候选](CONTINUITY.md#三仓候选)设置 CANDIDATE_ROOT。回归使用临时签名密钥恢复工作树，运行受限的 Local 检查，并演练制品、撤权、关闭租约与单独释放预留。
+
 按[源码准备](OPERATIONS.md#项目控制台)、[上游仓库](SITE.md#先跑离线验证)和[企业演练](ENTERPRISE.md)准备虚拟环境、PROJECTS_ROOT、PostgreSQL、Chrome、控制面缓存。从仓库根目录运行。
 
 ```sh
 python -m pip install -r requirements-native.txt
-ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT" -e test_sdk=true
+ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT" -e "candidate_root=$CANDIDATE_ROOT" -e test_sdk=true
 ansible-playbook -i localhost, portal.yml -e portal_action=test
 ansible-playbook -i localhost, portal.yml -e portal_action=test -e portal_runtime=Operator
 ```

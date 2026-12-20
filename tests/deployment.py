@@ -36,7 +36,9 @@ for index, method in [(0, "Assisted"), (0, "Agent-based"), (1, "Agent-based")]:
         assert left["stages"][4][-2] == "platform-worker-client"
         assert left["stages"][5][-1] == "platform-acceptance"
 
-assert not assess(dict(hubMode="isolated", clusters=samples))["blocked"]
+assert assess(dict(hubMode="isolated", clusters=samples))["blocked"]  # six peak Workers vs five
+assert not assess(dict(hubMode="isolated", clusters=samples[:3]))["blocked"]
+assert assess(dict(hubMode="isolated",clusters=[samples[0]]))["targets"][0]["footprint"]["workers"]==[2,1]
 # Different names and networks cannot reserve the same authorization twice.
 holds = []
 for n in (1,2):
@@ -44,7 +46,7 @@ for n in (1,2):
     holds.append(capacity.reservation(deploy_plan.compile_plan(form), assess(form)))
 assert capacity.totals(holds)[1] == ["目标已预留"]
 assert assess(dict(hubMode="shared", clusters=[samples[0],dict(samples[1],net=0)]))["blocked"]
-for invalid in [dict(executor="AWX"), dict(method="Shell"), dict(name="{{lookup}}"), dict(zone=True),
+for invalid in [dict(network="helper"), dict(executor="AWX"), dict(method="Shell"), dict(name="{{lookup}}"), dict(zone=True),
                 dict(name="a/b"), dict(model=0), dict(ccm=1), dict(template=40), dict(nas="true"),
                 dict(disk=False,verify=1), dict(domain="arbitrary"), dict(rep=30), dict(slot="apsara-lab")]:
     try:

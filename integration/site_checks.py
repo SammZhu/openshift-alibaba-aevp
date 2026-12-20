@@ -26,7 +26,7 @@ def exercise_site(space,page,login,request,body):
         site=dict(base_domain="example.net",region=target["variables"]["region"],zones=["zone-a","zone-b","zone-c"],
                   oss_bucket="example-iso",aliyun_profile="site",control_plane_type="ecs.g7.xlarge")
         if target["domain"]=="apsara":
-            site.update(region="private-site",apsara_image_id="m-example",mirror_instance_type="ecs.g7.xlarge",
+            site.update(region="private-site",existing_vpc_id="vpc-helper",existing_vswitch_id="vsw-mirror",apsara_image_id="m-example",mirror_instance_type="ecs.g7.xlarge",
                         apsara_oss_endpoint="oss.example.net")
         site["profile"]=dict(owner="tenant1")
         if target["domain"]=="apsara":
@@ -117,6 +117,7 @@ def exercise_site(space,page,login,request,body):
         price=dict(estimateFen=estimate,steadyFen=estimate,peakHourlyFen=1,smokeGiB=60*int(target['diskTest']),monthlyFen=estimate+720,deltaFen=720,expires=now+500,
                    tasks=digest(compile_nodes(target)),capacity="c"*64,version=2,verdict="NOT_TESTED",
                    demand=dict(ecs=7,cpu=28,GiB=112,diskGiB=1340,lb=2,snapshot=1,nasGiB=20*int(target["diskTest"] and target["variables"]["csi_nas_enabled"])))
+        price["demand"].update({k:target["footprint"][k] for k in ("ecs","diskGiB","lb","snapshot","nasGiB")})
         report=dict(ticket=ticket,pricing=price,issued=now,expires=now+500,seal="a"*64,inventory="f"*64,flow=None,
                     stages=list(range(6)),count=4,verdict="NOT_TESTED")
         observation=signed(runner,report)

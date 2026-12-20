@@ -22,13 +22,14 @@ def compile_plan(form):
     p.require(type(form["clusters"]) is list and 1 <= len(form["clusters"]) <= 4)
     targets = []
     for values in form["clusters"]:
-        p.fields(values, "slot name executor method region zone rep net domain disk nas ccm size model verify")
+        p.fields(values, "slot name executor method region zone rep net domain disk nas ccm size model verify network")
         slot, name = values["slot"], values["name"]
         p.require(slot in p.TARGETS and type(name) is str and re.fullmatch("[a-z][a-z0-9-]{0,22}[a-z0-9]", name))
         p.require(name not in p.TARGETS or name == slot)
         p.require(values["executor"] in ("Local", "AAP"))
         item = next(t for t in SAMPLES["targets"] if t["name"] == slot)
         cloud = item["cloud"]
+        p.require(values["network"] in (("helper","peering") if cloud else ("jump",)))
         p.integer(values["zone"], 1, 2 if cloud else 3)
         p.require(values["region"] in p.POLICY["clouds"][cloud]["regions"])
         p.require(values["method"] in (["Agent-based"] if cloud else ["Assisted","Agent-based"]))
@@ -87,7 +88,7 @@ def workflow(plan, rows):
         items.append(dict(name=t["name"], route=route, stages=stages, region=v["region"],
                           version=v["openshift_version"], method=v["installation_method"],
                           vpc="10.%d.0.0/16" % t["net"], domain=v["base_domain"], ccm=v["ccm_enabled"],
-                          systemDisk=v["system_disk_size"], machine=machine, driver=driver,
+                          network=form["network"], peak=row["footprint"], systemDisk=v["system_disk_size"], machine=machine, driver=driver,
                           pools=[dict(name="caworkers-"+z, replicas=t["rep"]) for z in "abc"[:t["zone"]]],
                           workers=row["target"], diskTest=bool(form["verify"])))
     return dict(gate=gate, pins=pins, items=items, localPlay=digest([PLAY.read_text(), PLAY.with_name("deploy-stage.yml").read_text()]), mode="Simulation")
@@ -97,5 +98,5 @@ def capabilities():
     return dict(gate=guard.baseline(), stages=STAGES, pins=json.loads(LOCK.read_bytes()), defaults=[
         dict(slot=t["name"], name=t["name"], executor="Local", method=t["config"]["installation_method"],
              region=t["config"]["region"], zone=t["zone"], rep=t["rep"], net=t["net"], domain="example.test",
-             disk=True, nas=not t["cloud"], ccm=True, size=120, model=1, verify=0)
+             network="helper" if t["cloud"] else "jump", disk=True, nas=not t["cloud"], ccm=True, size=120, model=1, verify=0)
         for t in SAMPLES["targets"]])

@@ -8,12 +8,12 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - delivery_action | default('verify') in ['build','sign','verify']
+          - delivery_action | default('verify') in ['build','sign','verify','restore']
           - delivery_tar is match('^/')
           - delivery_action | default('verify') != 'build' or projects_root is match('^/')
           - delivery_action | default('verify') == 'build' or delivery_sig is match('^/')
           - delivery_action | default('verify') != 'sign' or delivery_key is match('^/')
-          - delivery_action | default('verify') != 'verify' or delivery_trust is match('^/')
+          - delivery_action | default('verify') not in ['verify','restore'] or delivery_trust is match('^/')
     - name: Assemble only files from the three committed Git trees
       when: delivery_action | default('verify') == 'build'
       ansible.builtin.command:
@@ -32,6 +32,30 @@
         chdir: "{{ playbook_dir }}"
       register: verified
       changed_when: false
+    - name: Recreate clean shallow Git checkouts after detached verification
+      when: delivery_action | default('verify') == 'restore'
+      block:
+        - ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/restore_project.py, "{{ delivery_tar }}", "{{ delivery_sig }}", "{{ delivery_trust }}", "{{ delivery_root }}"]
+            chdir: "{{ playbook_dir }}"
+          register: recovered
+          changed_when: true
+        - name: Run both production combination checks without cloud operations
+          ansible.builtin.command:
+            argv:
+              - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+              - -c
+              - local
+              - -i
+              - local,
+              - playbooks/platform-versions.yml
+              - -e
+              - "aevp_installer_sha={{ (recovered.stdout | from_json)['alibaba-openshift'] }}"
+              - -e
+              - "cloud_platform={{ item }}"
+            chdir: "{{ delivery_root }}/alibaba-openshift/ansible"
+          loop: [public, apsara]
+          changed_when: false
     - name: Display verified digests without granting installation access
       when: delivery_action | default('verify') == 'verify'
       ansible.builtin.debug:

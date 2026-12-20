@@ -19,7 +19,7 @@
   "csi_nas_class_suffix": "",
   "csi_static_credentials": true,
   "csi_storageclass_settle_retries": 30,
-  "enable_jump_host": false,
+  "enable_jump_host": true,
   "existing_vpc_id": "",
   "existing_vswitch_id": "",
   "image_pull_proxy": "",

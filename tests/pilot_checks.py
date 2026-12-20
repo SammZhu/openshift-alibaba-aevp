@@ -160,7 +160,7 @@ def workflow(domain):
     injected.update(results=[],count=0)
     from install_transport import commands
     stage=commands(target,4)
-    assert len(stage)==3 and stage[1][0]=="platform-worker-client.yml"
+    assert len(stage)==4 and stage[1][1]=={"worker_client_action":"create"} and stage[3][1]=={"worker_client_action":"inspect"} and stage[1][0]=="platform-worker-client.yml"
     if private:
         assert stage[0][1]["apsara_to"]=="10" and stage[2][1]["apsara_from"]=="12"
     rejected(lambda:graph(dict(target,executor="Local"),files,"a"*64,"c"*64))

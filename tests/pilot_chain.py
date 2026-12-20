@@ -62,12 +62,21 @@ def exercise(root,start,target,grant,quote,capacity):
         invoke("approve-job")
         invoke("restore-job")
         path=directory/"ansible/state.yml"
-        assert checked_state(path.read_bytes(),v)==state
+        previous_state=checked_state(path.read_bytes(),v)
+        extends(state,previous_state)
+        state=previous_state
+        def stage_file(key):
+            f=directory/"handoff"/key
+            f.write_bytes(b"fixture-"+key.encode())
+            f.chmod(0o600)
+            return str(f)
+        for key in state.get("artifacts",{}):
+            assert (directory/"handoff"/key).read_bytes()==b"fixture-"+key.encode()
         invoke("local-record")
         trace=json.loads((directory/"record.json").read_bytes())["body"]
         assert trace["previous"]==previous and trace["node"]==node["identifier"] and trace["launch"] is False
         if name=="01-prepare-iso.yml":
-            state["artifacts"]=dict(iso="1"*64)
+            state["iso_path"]=stage_file("iso")
         if name=="03-create-mirror-stack.yml":
             state.update(mirror_stack_id="mirror1",mirror_vpc_id="vpc-1",mirror_private_vsw_1="vsw-1",mirror_zone_id=v["zone"])
         if name.startswith("07-install"):
@@ -75,16 +84,19 @@ def exercise(root,start,target,grant,quote,capacity):
                        platform="public",vpc="vpc-1",endpoint="api.example.net")
             state.update(cluster_stack_id="stack1",api_lb_endpoint=stack["endpoint"],
                          ownership=dict(stack=stack,cluster_id="ocp-id",capa={}))
-            state.setdefault("artifacts",{})["kubeconfig"]="2"*64
+            state["kubeconfig_path"]=stage_file("kubeconfig")
             rejected(lambda:checked_state(encode(dict(state,mirror_vpc_id="vpc-other")),v))
             rejected(lambda:checked_state(encode(state),dict(v,cluster_name="other")))
         if name=="10-prepare-worker-bootimage.yml":
             state.update(worker_boot_image_id="m-image")
-            state["ownership"]["capa"]=dict(uid="uid1",namespace=v["worker_namespace"],pools={},workers={})
+        if node["variables"].get("worker_client_action")=="create":
+            stage_file("worker_token")
         if name=="12-capa-machinedeployment.yml":
-            state["ownership"]["capa"].update(pools={"caworkers-a":"uid-1"},workers={"worker-1":"i-1"})
+            state["ownership"]["capa"]=dict(uid="uid1",namespace=v["worker_namespace"],pools={"caworkers-a":"uid-1"},workers={"worker-1":"i-1"})
         path.write_bytes(encode(state))
         previous=invoke("checkpoint")["checkpoint"]
+        state.pop("iso_path",None)
+        state.pop("kubeconfig_path",None)
     assert len(stages)==6 and invoke("recover")["nextNode"] is None
     for patch in (dict(mirror_init_password="secret"),dict(iso_path="/srv/file"),dict(artifacts=dict(iso="../path"))):
         rejected(lambda:checked_state(encode(dict(state,**patch)),v))

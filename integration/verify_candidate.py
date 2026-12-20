@@ -28,9 +28,9 @@ def verify(root,policy):
         require(re.fullmatch("[0-9a-f]{40}",ref) and git("cat-file","-t",ref)==b"commit\n"
                 and git("rev-parse",ref+"^{tree}").decode().strip()==pin["tree"])
         if repo=="alibaba-openshift":
-            require(set(pin)=={"commit","tree"} and hashlib.sha256(git("show",ref+":ansible/vars/images.yml")).hexdigest()==lock["lock"])
+            require(ref==lock["source"] and set(pin)=={"commit","tree"} and hashlib.sha256(git("show",ref+":ansible/vars/images.yml")).hexdigest()==lock["lock"])
             # Both installation guards must survive an update of the candidate tree.
-            for path in ("playbooks/platform-managed.yml","tasks/managed_handoff.yml","tasks/worker_peak.yml"):
+            for path in ("playbooks/platform-managed.yml","tasks/managed_handoff.yml","tasks/worker_peak.yml","playbooks/platform-pilot.yml","tasks/pilot_network.yml","tasks/pilot_identity.yml"):
                 require(git("show",ref+":ansible/"+path))
             continue
         old,=[lock[k] for k in ("capa","csi") if lock[k]["repo"]==repo]

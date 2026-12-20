@@ -21,7 +21,7 @@ SOURCE = json.loads((ROOT / "src/catalog.json").read_bytes())["version"]
 OPTIONS = json.loads((ROOT / "src/plan-options.json").read_bytes())
 TARGETS = native.installation_targets()
 POOLS = {cloud["id"] + "/" + region for cloud in POLICY["clouds"] for region in cloud["regions"]}
-MODEL = digest([POLICY, SOURCE, OPTIONS, "capacity-cost/v2"])
+MODEL = digest([POLICY, SOURCE, OPTIONS, "capacity-cost/v3"])
 ENGINEER = ["plan-deployment", "import-inventory", "sample-inventory", "collect-inventory", "assess-plan"]
 REVIEWER = ["issue-reference", "revoke-reference"]
 UNITS = ["ECS", "vCPU", "内存", "磁盘", "负载均衡", "快照"]
@@ -119,6 +119,13 @@ def calculate(plan, inventory, store: SecretStore):
         demand = [hosts, 16 + jump*2 + (peak+live)*cpu, 64 + jump*4 + (peak+live)*ram,
                   hosts*v["system_disk_size"] + v["mirror_data_disk_size"] + 3*v["install_disk_size"]
                   + (live*2+disk)*20, 2+lb, 1-r["snapshot"]+live+disk]
+        if deploying:
+            from pilot_capacity import footprint
+            sizing=footprint(zones,rep,v["system_disk_size"],v["install_disk_size"],v["mirror_data_disk_size"],
+                             jump,disk,v["csi_nas_enabled"])
+            peak=sum(sizing["workers"])
+            demand=[sizing["ecs"],16+jump*2+peak*cpu,64+jump*4+peak*ram,
+                    sizing["diskGiB"],sizing["lb"],sizing["snapshot"]]
         errors, warnings = [], []
         network = IPv4Network(f"10.{net}.0.0/16")
         if any(network.overlaps(IPv4Network(x)) for x in policy["reserved"] + pool["reserved"]):
@@ -130,7 +137,7 @@ def calculate(plan, inventory, store: SecretStore):
                 (warnings if plan["hubMode"] == "isolated" else errors).append("跨云 VPC 重叠")
         networks.setdefault(net, set()).add(cloud)
         if zones > min(policy["zones"], len(pool["workersByZone"])) or any(
-                peak // zones > n for n in pool["workersByZone"][:zones]):
+                (sizing["workers"][i] if deploying else peak // zones) > n for i,n in enumerate(pool["workersByZone"][:zones])):
             errors.append("可用区或 Worker 容量不足")
         if scale and (not zones*r["min"] <= target <= peak or
                       (cpu, ram) != [(4, 16), (8, 16), (8, 32)][r["capacity"]]):
@@ -150,6 +157,8 @@ def calculate(plan, inventory, store: SecretStore):
             tasks = [task for task in tasks if task["kind"] != "acm"]
         rows.append(dict(name=name, pool=pool_id, tasks=tasks, target=target, peak=peak,
                          demand=demand, binding=binding, errors=errors, warnings=warnings, hourlyFen=hourly))
+        if deploying:
+            rows[-1]["footprint"]=sizing
     monthly = sum(row["hourlyFen"] for row in rows)*720
     total, _ = capacity.totals([capacity.reservation(plan, dict(targets=rows, monthlyFen=monthly))])
     for error in capacity.issues(total, inventory, monthly):

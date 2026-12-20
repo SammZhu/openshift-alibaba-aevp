@@ -57,6 +57,8 @@ def ingest(db,space,packet,actor):
         price=validate(packet,grant,trust[1])["pricing"]
         require(price["smokeGiB"]==60*int(target["diskTest"]) and
                 price["demand"]["nasGiB"]==20*int(target["diskTest"] and target["variables"]["csi_nas_enabled"]))
+        require(price["monthlyFen"]<=target["budgetFen"] and all(
+            price["demand"][k]==target["footprint"][k] for k in ("ecs","diskGiB","lb","snapshot","nasGiB")))
         require(price["tasks"]==digest(compile_nodes(target)) and price["estimateFen"]==target["estimateFen"])
         require(db.execute("""INSERT INTO site_agent_reports(anchor,packet,imported_by) VALUES (%s,%s,%s)
                                ON CONFLICT DO NOTHING""",(anchor,Jsonb(packet),actor)).rowcount==1)

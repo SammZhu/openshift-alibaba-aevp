@@ -60,7 +60,7 @@ def exercise_agent(parent,inputs,invoke):
     stock=dict(domain=scope["domain"],region=values["region"],owner=values["aevp_profile"]["owner"],version=1,
                workers={"zone-a":8,"zone-b":6,"zone-c":4},currency="CNY",reserved=["192.168.0.0/16"],
                available=dict(ecs=20,cpu=120,GiB=500,diskGiB=5000,lb=5,snapshot=5),budgetFen=9000000,
-               catalog={sku:dict(cpu=8,GiB=16,hourlyFen=50) for sku in [values["worker_instance_type"],values["control_plane_type"]]},
+               catalog={sku:dict(cpu=8,GiB=16,hourlyFen=50) for sku in [values["worker_instance_type"],values["control_plane_type"],values["jump_host_type"],"ecs.g7.xlarge"]},
                rates=dict(diskGiB=1,lb=30,snapshot=20,other=50),diskCategory=values["system_disk_category"])
     quote=dict(format="aevp-capacity/v1",subject=digest(scope),grant=digest(grant),config=event["config"],
                captured=now,expires=now+850,stock=stock)

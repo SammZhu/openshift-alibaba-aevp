@@ -106,7 +106,8 @@
               第 6 阶段登记 Completed 并双签清零后，再依次运行 field_action=attest 与 countersign。
               按 AEVP docs/CLOSURE.md 完成 reconcile。按 docs/CONTINUITY.md 执行 price、approve-capacity、reserve，再执行 agent。
               AAP 先 flow、plan-flow、approve-flow。create-flow 会写控制器，须另获授权。用 recover 核对检查点，续签保持原冻结。
-              逐作业 approve-job、restore-job，Local 再 local-record，最后 checkpoint。失联用 audit-job，禁止自动重发。
+              逐作业 approve-job、restore-job，Local 再 local-record，最后 checkpoint。Local 仅执行版本和接入检查，失联用 audit-job，禁止自动重发。
+              10 后先审批 create，经 12 登记再 inspect。制品仅经 handoff 固定名交接。终态未决租约隔离后按 reconcile-job、approve-close、close-job 双签关闭。
               双签后导入 Portal，使用下载的释放回执与前序原件执行 release-hold。禁止恢复已撤销的执行授权。
               双签后用 site-field.yml 的 pack 和 verify-pack 归档并复核。只保留索引，原件另存。
               冻结清单不得当作实机启动许可。费用采集使用独立只读身份，未出账时停止对账。

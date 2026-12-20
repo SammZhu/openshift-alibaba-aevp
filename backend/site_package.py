@@ -27,6 +27,8 @@ def verify_directory(folder,subject,target,config):
     require(subject==digest(request["scope"]) and config==digest([request["scope"],handoff.INVENTORY,values]))
     names=["base_domain","region","oss_bucket","aliyun_profile","control_plane_type"]
     if target["domain"]=="apsara":
+        names.extend(["existing_vpc_id","existing_vswitch_id"] if target["network"]=="helper"
+                     else ["apsara_peer_operator_vpc_id"])
         names.extend(["apsara_oss_endpoint","apsara_image_id","mirror_instance_type"])
     placement={k:values[k] for k in names}
     placement["profile"]=values["aevp_profile"]

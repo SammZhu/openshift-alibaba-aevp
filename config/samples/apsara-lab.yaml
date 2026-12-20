@@ -20,7 +20,7 @@ metadata:
 spec:
   mode: Simulation
   assessmentRef: apsara-lab
-  catalogRevision: a88301c806e1f3fc21fd3d132b3f039624a9ec9a
+  catalogRevision: 7fca1a325b1344652277ef7c9417c79b54c949c9
   installationMethod: Agent-based
   workers: 2
 ---

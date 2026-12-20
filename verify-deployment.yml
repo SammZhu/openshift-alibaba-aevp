@@ -15,6 +15,11 @@
           - deployment_lock.csi.apiVersion == 'csi.alibabacloud.com/v1alpha1'
           - deployment_lock.capa.image is match('^sha256:[a-f0-9]{64}$')
           - deployment_lock.csi.image is match('^sha256:[a-f0-9]{64}$')
+    - name: Reject modified artifacts, foreign receipts and out-of-order Worker operations
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/pilot_m.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Compare the installation lock, resource templates and exact CAPI and CSI Git objects
       when: projects_root is defined
       block:
@@ -70,9 +75,9 @@
               - localhost,
               - delivery.yml
               - -e
-              - "{{ dict(delivery_action=item, projects_root=projects_root, delivery_tar=scratch.path ~ '/source.tar', delivery_sig=scratch.path ~ '/source.sig', delivery_key=scratch.path ~ '/test.key', delivery_trust=scratch.path ~ '/test.pem') | to_json }}"
+              - "{{ dict(delivery_action=item, delivery_root=scratch.path ~ '/projects', projects_root=projects_root, delivery_tar=scratch.path ~ '/source.tar', delivery_sig=scratch.path ~ '/source.sig', delivery_key=scratch.path ~ '/test.key', delivery_trust=scratch.path ~ '/test.pem') | to_json }}"
             chdir: "{{ playbook_dir }}"
-          loop: [build, sign, verify]
+          loop: [build, sign, verify, restore]
           register: delivery_result
         - ansible.builtin.assert:
             that: "'NOT_TESTED' in delivery_result.results[2].stdout"

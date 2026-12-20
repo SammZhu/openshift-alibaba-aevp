@@ -22,6 +22,11 @@ def build(root):
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w", format=tarfile.PAX_FORMAT) as dest:
         for repo, commit in commits.items():
+            commit_body=subprocess.check_output(["git","-C",str(Path(root)/repo),"--no-replace-objects",
+                                                 "cat-file","commit",commit],timeout=30)
+            header=tarfile.TarInfo("revisions/"+repo)
+            header.size=len(commit_body)
+            dest.addfile(header,io.BytesIO(commit_body))
             raw = subprocess.check_output(["git", "-C", str(Path(root)/repo), "--no-replace-objects",
                                            "archive", "--format=tar", commit], timeout=60)
             with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as src:

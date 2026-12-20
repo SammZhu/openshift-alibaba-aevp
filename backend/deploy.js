@@ -112,20 +112,23 @@ function configureTarget(p){
     '<h2>'+cloudLabel(x)+' · OpenShift 4.20.50</h2><p>授权引用 '+esc(x.slot)+'/lab　·　3 个控制节点　·　内网镜像</p>'+
     '<div class="depGrid"><label>集群名称<input id="dep-name" maxlength="24" value="'+esc(x.name)+'"></label>'+
     field('executor','执行方式',['Local','AAP'],{Local:'Local · 独立 Ansible',AAP:'AAP · 工作流模拟'})+
+    field('network','镜像仓库接入',priv?['helper','peering']:['jump'],{jump:'新建 VPC 与跳板机',helper:'已有 VPC 与 Helper',peering:'新建 VPC 与对等连接'})+
     field('region','地域',priv?['apsara-lab']:['cn-wulanchabu','cn-hangzhou'])+
     field('method','安装方式',priv?['Agent-based']:['Assisted','Agent-based'])+
     field('domain','基础域名',['example.test','lab.example.test'])+
     field('net','VPC 网段',Array.from({length:16},(_,i)=>i),Object.fromEntries(Array.from({length:16},(_,i)=>[i,'10.'+i+'.0.0/16'])))+
     field('zone','可用区数',priv?[1,2]:[1,2,3])+field('rep','每区 Worker',[1,2,3])+
     field('model','Worker 规格',priv?[1]:[1,2],{1:priv?'8 核 / 16 GiB':'4 核 / 16 GiB',2:'8 核 / 32 GiB'})+
-    field('size','系统盘 GiB',[120,160,200])+toggle('ccm','云控制器')+toggle('disk','CSI 云盘')+toggle('nas','CSI NAS')+
+    field('size','控制面系统盘 GiB',[120,160,200])+toggle('ccm','云控制器')+toggle('disk','CSI 云盘')+toggle('nas','CSI NAS')+
     field('verify','验证范围',x.disk?[0,1]:[0],{0:'平台检查',1:'平台检查和云盘测试模拟'})+
     '</div><div class="feedback">'+x.zone+' 区 × '+x.rep+' 台 = '+x.zone*x.rep+' 台 Worker　·　'+
+    '首区临时 +1 · Worker 系统盘 40 GiB · 10 后审批创建身份 → 12 登记 → 巡检<br>'+
     (x.executor==='AAP'?'工作流模板 '+(priv?42:41)+' · 本机模拟控制器':'无需 AAP、ACM 或 GitOps')+'</div>'
 }
 function projectionView(plan){
   return plan.items.map(i=>'<div class="history"><b>'+esc(i.name)+'　·　'+esc(i.route.executor)+'　·　'+esc(i.region)+'</b>'+
     '<p>'+esc(i.method)+' · '+esc(i.vpc)+' · '+i.workers+' 台 Worker · 云盘 '+(i.driver.spec.disk.enabled?'开':'关')+' / NAS '+(i.driver.spec.nas.enabled?'开':'关')+'</p>'+
+    '<p>接入 '+esc(i.network)+' · 分区峰值 '+i.peak.workers.join(' / ')+' · 峰值磁盘 '+i.peak.diskGiB+' GiB · NAS '+i.peak.nasGiB+' GiB · 现场按签名价格复核</p>'+
     (i.route.constraints?'<p>模板 '+i.route.template+' · '+esc(i.route.inventory)+' · 实例组 '+esc(i.route.constraints.instanceGroup)+' · 禁止并发与定时触发</p>':'')+
     '<details><summary>查看阶段与组件配置</summary><ol>'+i.stages.map((s,n)=>'<li>'+model.planning.wizard.stages[n]+' · '+s.length+' 项任务</li>').join('')+'</ol><pre>'+esc(JSON.stringify(i,null,2))+'</pre></details></div>').join('')
 }
@@ -285,7 +288,7 @@ function intakeGuide(t){
       depButton('ticket','下载代理任务单',id,true,Date.now()>=t.expires*1000):'<p>仅在授权或续签有效、进度为零时提供任务单。</p>'),
     '<p>在操作机执行 discover。独立审核员核对资源归属后签署完整库存，再执行 reconcile。漏列、多出或类型冲突均须停止。按现场区名和规格执行 price，复核差额后 approve-capacity，再 reserve。</p>',
     aap?'<p>执行 flow、plan-flow 和独立签名 approve-flow。仅获准的隔离环境可用 create-flow 创建模板。逐作业演练 approve-job、restore-job 和 checkpoint。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
-      '<p>先运行 agent 并保留回执，再逐节点执行 approve-job、restore-job、local-record 和 checkpoint。仅记录已冻结命令，不连接云端。失联后使用 audit-job 对账，禁止重发。</p>',
+      '<p>先运行 agent 并保留回执，再逐节点执行 approve-job、restore-job、local-record 和 checkpoint。只运行锁定的离线检查并签名记录，不连接云端。失联后使用 audit-job 对账，禁止重发。</p>',
     '<p>在受控操作机执行 agent。回执仅证明离线检查，不能启动安装。完成双签验收后使用 pack 和 verify-pack 归档。</p>'+
     (t.ticket&&!t.agent&&!t.agentStale&&model.permissions.includes('site-agent')?
       '<div class="row"><input type="file" id="agentFile" aria-label="代理回执" accept=".json">'+depButton('agentImport','导入代理回执',id,true)+'</div>':'')
@@ -352,7 +355,7 @@ function dispatchPanel(t){
       r.logs.map(l=>'<p>'+esc(new Date(l.at*1000).toLocaleTimeString())+'　阶段 '+l.stage+' · '+esc(l.operation)+' · '+
         esc(event[l.status])+(l.remote?' #'+esc(l.remote):'')+'</p>').join('')+'</details>':'')+
     (u?.ack?depButton('releaseAck','下载 Portal 释放回执',t.subject,true):'')+
-    (['Unknown','Revoked','Failed'].includes(t.state)?'<p class="issue">执行暂停。使用 audit-job 核对未决租约和检查点，账单不明时保留预留。</p>':'')+
+    (['Unknown','Revoked','Failed'].includes(t.state)?'<p class="issue">执行暂停。使用 audit-job 核对未决租约和检查点，账单不明时保留预留。终态须先隔离旧作业，再按 reconcile-job → approve-close → close-job 双签关闭租约。</p>':'')+
     (v?.meter?'<p>'+esc(v.meter.source||'现场网关')+' · '+esc(v.meter.domain)+' · '+esc(v.meter.cycle)+' UTC · '+v.meter.resources+' 个资源 · '+v.meter.pages+ (v.meter.source?' 份来源记录 · ':' 页 · ')+esc(new Date(v.captured*1000).toLocaleString())+'</p>':'')+
     (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'Portal 已双签释放 · 现场预留需独立核对':cost(v.monthlyFen)+(v.meter?' 本期已计费用 · ':' / 月 · ')+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
 }

@@ -8,7 +8,9 @@
 
 [架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json) · [试点候选源码](fixtures/pilot-sources.json)
 
-[候选核验](docs/CONTINUITY.md#三仓候选)独立比较三仓合并后的 main 提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 记录器不执行云端安装，验收状态保持 NOT_TESTED。
+[候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
+
+**P0-M · [试点交付包](docs/OPERATIONS.md#准备与核对源码交付包)**　从源码包恢复三仓 Git 工作树，复核正式镜像锁。公有云使用跳板机，Apsara 选择已有 VPC 与 Helper 或新建 VPC 对等连接。Worker 经审批首次签发，12 注册后检查。按[作业交接](docs/CONTINUITY.md#隔离作业交接)传递加密制品，按项目与现场库存双重预算预留。异常终态先确认原作业隔离，再双签关闭租约，单独释放预留。当前无实机派单权限。
 
 **P0-L · [授权环境接入向导](docs/CLOSURE.md)**　在源码版「集群部署 → 实机安装」按目标下载任务单。Local 与 AAP 从同一冻结任务编译。按[现场复算与恢复](docs/CONTINUITY.md)执行容量核价、独立签批和共享预留，核对 Portal 的临时 Worker、CSI 容量、稳态月估和预留上限。审批后在隔离目录记录 Local 调用，失联后只读取证。支持隔离作业交接、续签及故障对账演练。创建模板会写入获授权的控制器，默认演练只访问回环服务。无现场环境时仅运行[离线回归](docs/CLOSURE.md#离线回归)。安装与云端写入仍锁定。
 
@@ -210,7 +212,7 @@ ansible-playbook -i localhost, verify-metadata.yml
 | [openshift-capi-alicloud](https://github.com/SammZhu/openshift-capi-alicloud) | Worker 生命周期与 ECS 归属保护 |
 | [alibaba-cloud-csi-operator](https://github.com/SammZhu/alibaba-cloud-csi-operator) | CSI 驱动生命周期与存储保护 |
 
-目录取自 [alibaba-openshift 的固定开发提交](https://github.com/SammZhu/alibaba-openshift/tree/a88301c806e1f3fc21fd3d132b3f039624a9ec9a)，含 55 个 Playbook 文件、79 个文档执行键、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。展示组合为 OCP 4.20.50、CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
+目录取自 [alibaba-openshift 的固定开发提交](https://github.com/SammZhu/alibaba-openshift/tree/7fca1a325b1344652277ef7c9417c79b54c949c9)，含 57 个 Playbook 文件、79 个文档执行键、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。展示组合为 OCP 4.20.50、CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
 
 ## 开发与验证
 

@@ -1,0 +1,38 @@
+{
+  "source": "a88301c806e1f3fc21fd3d132b3f039624a9ec9a",
+  "lock": "1113eb241bba1bbeab37d66d3b3319edaa7f475ef1e71934f87581d99a323b73",
+  "core": "v1.12.7",
+  "plugin": "v1.35.3",
+  "ccm": "v2.14.0",
+  "capa": {
+    "repo": "openshift-capi-alicloud",
+    "commit": "d7c3e779f02b1e78f9741e9726fb0f810fbdca95",
+    "tag": "v0.1.26",
+    "image": "sha256:63e637b83b3261de9ac0b88503f4f814fa56b11c93029cd9eae72de63b98994f",
+    "crd": "config/crd/bases/infrastructure.cluster.x-k8s.io_alibabacloudmachinetemplates.yaml",
+    "sha256": "685b75c5c1d5765f5d026c256c3717a122c1a36b46f2ee7236642915bfe8c49b",
+    "apiVersion": "infrastructure.cluster.x-k8s.io/v1beta1",
+    "kind": "AlibabaCloudMachineTemplate",
+    "fields": {
+      "template.spec.instanceType": "string",
+      "template.spec.regionID": "string"
+    },
+    "template": "709decbb5113606c369d6718e2988c504d377b14f0f1e9933c0aa29b65985428"
+  },
+  "csi": {
+    "repo": "alibaba-cloud-csi-operator",
+    "commit": "40e316a66c682b6e60788f6547e575220d5b0535",
+    "tag": "v0.1.16",
+    "image": "sha256:6d67111b96132f9af55317cfa5942b158ff901727dbc205bd6aa5d8b90776c47",
+    "crd": "config/crd/bases/csi.alibabacloud.com_alibabacloudcsidrivers.yaml",
+    "sha256": "284e21066d72b09cc2dc6db0c391b02c8c1faa54855a5751e18a08efd04c167b",
+    "apiVersion": "csi.alibabacloud.com/v1alpha1",
+    "kind": "AlibabaCloudCSIDriver",
+    "fields": {
+      "disk.enabled": "boolean",
+      "nas.enabled": "boolean",
+      "disk.defaultStorageClass": "boolean"
+    },
+    "template": "2af7f847f21cd1e631a6650019456c106e03271c147b8b37a2db3b417aa558c5"
+  }
+}

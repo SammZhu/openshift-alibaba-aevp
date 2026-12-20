@@ -42,7 +42,7 @@ def matrix(source):
             local,aap=targets
             if local["domain"]=="apsara" and case["zone"]==1:
                 sample=dict(region="region-1",base_domain="example.net",oss_bucket="iso",aliyun_profile="site",
-                            apsara_image_id="m-1",apsara_oss_endpoint="oss.example.net",mirror_instance_type="ecs.g7.xlarge",
+                            existing_vpc_id="vpc-helper",existing_vswitch_id="vsw-mirror",apsara_image_id="m-1",apsara_oss_endpoint="oss.example.net",mirror_instance_type="ecs.g7.xlarge",
                             control_plane_type="ecs.g7.xlarge",zones=["zone-a"])
                 mapped=handoff.render(local,sample)
                 assert mapped["zone"]==mapped["zone2"]==mapped["zone3"]=="zone-a"
@@ -112,9 +112,9 @@ def pools():
     row=calculate(target,v,stock)
     assert row["demand"]["cpu"]==40 and row["monthlyFen"]-calculate(target,dict(v,control_plane_type="small"),stock)["monthlyFen"]==93*720
     assert row["workers"]=={"a":3} and row["demand"]["ecs"]==7
-    assert row["monthlyFen"]==row["steadyFen"]+720*135
+    assert row["monthlyFen"]==row["steadyFen"]+720*55
     smoke=calculate(dict(target,diskTest=True),v,stock)
-    assert smoke["smokeGiB"]==60 and smoke["demand"]["diskGiB"]==row["demand"]["diskGiB"]
+    assert smoke["smokeGiB"]==60 and smoke["demand"]["diskGiB"]==row["demand"]["diskGiB"]+20
     rejected(lambda:calculate(dict(target,diskTest=True),dict(v,csi_nas_enabled=True),stock))
     nas=calculate(dict(target,diskTest=True),dict(v,csi_nas_enabled=True),
                   dict(stock,available=dict(stock["available"],nasGiB=20),rates=dict(stock["rates"],nasGiB=10)))

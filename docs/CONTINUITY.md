@@ -4,7 +4,7 @@
 
 ## 三仓候选
 
-[部署锁](../fixtures/deployment-lock.json)继续使用原安装源码 a88301c 和正式镜像。[试点候选](../fixtures/pilot-sources.json)固定三仓合并后的 main 提交及 Git 树。安装工程同时包含 [#134](https://github.com/SammZhu/alibaba-openshift/pull/134) 的 ACM Worker 加密状态和调度交接、[#135](https://github.com/SammZhu/alibaba-openshift/pull/135) 的选区与峰值预留保护。组件源码对应 [CAPI #39](https://github.com/SammZhu/openshift-capi-alicloud/pull/39) 与 [CSI #44](https://github.com/SammZhu/alibaba-cloud-csi-operator/pull/44)。候选 CSI CRD 摘要有变化，当前只验证已有模板使用的字段。不能用该结果替代镜像签名、升级或兼容性验收。
+[部署锁](../fixtures/deployment-lock.json)使用 [#136](https://github.com/SammZhu/alibaba-openshift/pull/136) 的 7fca1a32 及原正式镜像。原 a88301c 以[历史锁](../fixtures/release-lock.json)留存。[试点候选](../fixtures/pilot-sources.json)固定试点安装提交与组件开发提交及 Git 树。安装工程同时包含 [#134](https://github.com/SammZhu/alibaba-openshift/pull/134) 的 ACM Worker 加密状态和调度交接、[#135](https://github.com/SammZhu/alibaba-openshift/pull/135) 的选区与峰值预留保护。组件源码对应 [CAPI #39](https://github.com/SammZhu/openshift-capi-alicloud/pull/39) 与 [CSI #44](https://github.com/SammZhu/alibaba-cloud-csi-operator/pull/44)。候选 CSI CRD 摘要有变化，当前只验证已有模板使用的字段。不能用该结果替代镜像签名、升级或兼容性验收。
 
 按[离线准备](CLOSURE.md#离线回归)配置 PROJECTS_ROOT。CANDIDATE_ROOT 是另一个绝对目录，含同名三个仓库，须已取回候选锁列出的提交。若同一本地克隆同时含两套 Git 对象，可设置 `export CANDIDATE_ROOT="$PROJECTS_ROOT"`。在 AEVP 根目录运行
 
@@ -12,7 +12,7 @@
 ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT" -e "candidate_root=$CANDIDATE_ROOT" -e test_sdk=true
 ```
 
-版本更新时同步调整 CI 的候选 checkout，复核来源、Git 树、安装仓镜像清单和组件 CRD 变化。候选检查在给出 candidate_root 时运行。源码交付打包始终使用原部署锁。旧现场参数须重新生成并签批，旧检查点和预留须先在原版本独立对账，禁止复用或直接清空账本。
+版本更新时同步调整 CI 的候选 checkout，复核来源、Git 树、安装仓镜像清单和组件 CRD 变化。候选检查在给出 candidate_root 时运行。按[交付指南](OPERATIONS.md#准备与核对源码交付包)打包及恢复。安装源码与试点锁相同，CAPI、CSI 源码与正式镜像版本匹配。旧现场参数须重新生成并签批，旧检查点和预留须先在原版本独立对账，禁止复用或直接清空账本。
 
 ## 复算与预留
 
@@ -36,14 +36,14 @@ capacity_approval: /srv/audit/approved-price.json
     "version":1,"domain":"public","owner":"123456","region":"cn-wulanchabu","currency":"CNY",
     "diskCategory":"cloud_essd","reserved":["192.168.0.0/16"],"workers":{"zone-a":6,"zone-b":4,"zone-c":2},
     "available":{"ecs":20,"cpu":120,"GiB":500,"diskGiB":5000,"nasGiB":100,"lb":5,"snapshot":5},
-    "catalog":{"ecs.g7.xlarge":{"cpu":4,"GiB":16,"hourlyFen":50}},
+    "catalog":{"ecs.g7.xlarge":{"cpu":4,"GiB":16,"hourlyFen":50},"ecs.t6-c1m1.large":{"cpu":2,"GiB":2,"hourlyFen":20}},
     "rates":{"diskGiB":1,"nasGiB":2,"lb":30,"snapshot":20,"other":50},"budgetFen":9000000
   }
 }
 ```
 
 - workers 包含全部现场区名，按冻结顺序检查前 N 区的 Worker 副本，首区多留一台扩缩容测试机。Apsara 单区只输入一个物理区，渲染时复填三个 ROS 槽位，容量只计算一次。公有云需要至少两个 ROS 槽位。实际选区或池顺序变化须重新签批。available 为已扣外部占用、尚未扣本账本预留的额度，reserved 含已用及保留网段。budgetFen 为同口径的月度剩余额度，单位分。禁止将不同账号、区域、账期或重复扣减的库存混用。
-- catalog 列出所有实际机型的核数、GiB 和每台每小时分价。按控制面、Worker、启用的镜像机与跳板机计算。公有云空镜像规格采用全新部署规格。只覆盖新装，快照恢复或动态换型须停下重评。磁盘按每主机系统盘、镜像数据盘、三份安装盘核算基线。扩容阶段额外核算一台 Worker 和系统盘，缩回后才做 CSI 验证，云盘按文件系统、块盘、恢复盘各 20 GiB，开启 NAS 冒烟还需 20 GiB nasGiB 及对应单价。按各类资源最大需求预留。为两台负载均衡、一份基准快照及可选测试快照计费。rates 除 other 外均为每单位小时分价，other 汇总其余网络、OSS 等附加小时成本。缺项、未知价格、特殊折扣或无法确定上限时先停下核对。steadyFen 为基线 720 小时估算，peakHourlyFen 取两阶段较高小时增量，monthlyFen 保守预留基线加 720 倍高峰增量，实际收费以独立账单为准。
+- catalog 列出所有实际机型的核数、GiB 和每台每小时分价。按控制面、Worker、启用的镜像机与跳板机计算。公有云空镜像规格采用全新部署规格。只覆盖新装，快照恢复或动态换型须停下重评。控制面按三份系统盘和安装盘、Worker 和镜像机各按 40 GiB 系统盘、公有云跳板按 20 GiB 计入，另加镜像数据盘。现场池和冻结的项目预算须同时满足，跨池可达网络也不能重叠。扩容阶段额外核算一台 Worker 和系统盘，缩回后才做 CSI 验证，云盘按文件系统、块盘、恢复盘各 20 GiB，开启 NAS 冒烟还需 20 GiB nasGiB 及对应单价。按各类资源最大需求预留。为两台负载均衡、一份基准快照及可选测试快照计费。rates 除 other 外均为每单位小时分价，other 汇总其余网络、OSS 等附加小时成本。缺项、未知价格、特殊折扣或无法确定上限时先停下核对。steadyFen 为基线 720 小时估算，peakHourlyFen 取两阶段较高小时增量，monthlyFen 保守预留基线加 720 倍高峰增量，实际收费以独立账单为准。
 - 运行 price，逐项核对需求、原估算、月费、差额及版本。复核人把 capacity 摘要写入 approved_capacity（带引号），仅在审批机上将 site_key 设为审批私钥，运行 approve-capacity。执行机只接收签名文件，运行 reserve。共享额度和网段在预留事务中最终判定。
 
 ```sh
@@ -68,7 +68,11 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=local-record
 ```
 
-restore-job 重建 ansible/inventory.yml、group_vars/all.yml 与 state.yml，保留专有云阶段变量。核对集群与节点，在隔离演练中只写合成状态。[v2 契约](../integration/job_contract.py)传递集群、镜像、网络标识和 ownership.stack、ownership.cluster_id、ownership.capa 的 UID、命名空间、池及实例映射。artifacts 仅传 iso、kubeconfig、mirror_ca、manifest、worker_image 的 SHA-256 摘要。文件原件及凭据须独立保管。Local 在写模拟输出前先执行 local-record，验证交付包并在工作目录生成签名 record.json，不运行其中的 argv。AAP 跳过 local-record。禁止传递凭据、路径、模板或任意变量。未覆盖的上游状态会阻断交接。用 runner 私钥作为 site_key，保持同一工作目录和节点，确认该作业成功后才执行下条命令。
+restore-job 重建 ansible/inventory.yml、group_vars/all.yml 与 state.yml，保留专有云阶段变量。[v3 契约](../integration/job_contract.py)传递集群、镜像、网络标识和 ownership.stack、ownership.cluster_id、ownership.capa 的 UID、命名空间、池及实例映射。Local 先运行 local-record，在临时工作树用干净配置执行 platform-pilot.yml，版本节点另行执行 platform-versions.yml。只向固定检查传递选定变量。成功后写入签名 record.json，禁止直接运行其中的 argv。AAP 跳过 local-record。
+
+按上游字段准备 state.yml 的交接副本。把文件复制到 job_workspace/handoff，下列字段只接受对应文件的规范绝对路径。iso_path 对应 iso，kubeconfig_path 对应 kubeconfig，kubeadmin_password_path 对应 kubeadmin，mirror_ca_cert_path 对应 mirror_ca，dynamic_manifest_file 对应 manifest。另可交接 worker_image 和 worker_token。只用当前账号的 0600 普通文件，保留前序文件及 objects、artifacts 索引，禁止使用链接、随意路径或自行填写新摘要。检查点会将镜像口令替换为已冻结的租约引用，核对导入、快照和网络回执，在 capacity_root/artifacts 中加密存储文件，恢复时校验绑定与摘要。明文作业目录仍需按现场保密策略保护和清理，勿将其上传到 Portal。
+
+两域在 10 后须审批 create，已有 CAPA 登记时停止。签发后交接 worker_token，12 登记归属后才允许 inspect。离线演练只用合成材料，未自动向集群申请令牌。未覆盖的上游状态会阻断交接。用 runner 私钥作为 site_key，保持同一工作目录和节点，确认该作业成功后才执行下条命令。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=checkpoint
@@ -86,7 +90,15 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=audit-job
 ```
 
-4. 仅在 Completed、Abandoned 或 Revoked，核对现场清理和[用量双签](DISPATCH.md)后，才将 release_file 指向本终态的双签零占用原件。将 previous_usage 指向前序签名用量原件。在 Portal 先导入用量和双签释放证明，从该目标下载 Portal 释放回执，设置 portal_ack 为绝对文件路径。同步终态 audit_anchor，保持执行权限关闭，900 秒内运行以下操作。没有回执、仍有未决作业或账单不明均保留现场预留。相同回执在有效期内可幂等重试，不能据此删除任何云资源。
+4. 仅在 Completed、Abandoned 或 Revoked 且仍有未决租约时，必须先独立确认旧进程已隔离、远端停止并保留资源对账记录。失联或单纯过期不可关闭。将 audit_anchor 指向 0600 的最新终态摘要原件。close_evidence 为外部隔离记录的 SHA-256 小写十六进制摘要，双方需独立检查原件。close_draft 和 close_approval 是新的绝对输出路径。以下三次命令分别使用执行方、复核方和账本所在机的 FIELD_VARS。只有前两次使用各自的 site_key。交换签名文件，在 900 秒内完成，账本会重新核对租约、审批绑定、预留和检查点，保留双签原件。相同证明可幂等重放。关闭租约不会释放容量或删除资源。
+
+```sh
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=reconcile-job
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=approve-close
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=close-job
+```
+
+5. 仅在上述终态，核对现场清理和[用量双签](DISPATCH.md)后，才将 release_file 指向本终态的双签零占用原件。将 previous_usage 指向前序签名用量原件。在 Portal 先导入用量和双签释放证明，从该目标下载 Portal 释放回执，设置 portal_ack 为绝对文件路径。同步终态 audit_anchor，保持执行权限关闭，900 秒内运行以下操作。没有回执、仍有未决作业或账单不明均保留现场预留。相同回执在有效期内可幂等重试，不能据此删除任何云资源。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=release-hold
