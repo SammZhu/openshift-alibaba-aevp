@@ -63,10 +63,10 @@ def exercise_site(space,page,login,request,body):
         data.update(changes)
         return signed(approval if state in ("Authorized","Revoked") else runner,data)
 
-    def add(state,n):
+    def add(state,n,**kwargs):
         nonlocal previous
         approve = state in ("Authorized","Revoked")
-        event=packet(state,n)
+        event=packet(state,n,**kwargs)
         result=request("site-authorization" if approve else "site-progress","reviewer" if approve else "engineer",event)
         previous=event
         assert result["planning"]["site"]["targets"][0]["state"]==state
@@ -140,8 +140,34 @@ def exercise_site(space,page,login,request,body):
         page.locator("#logout").click()
         for n in range(3,6):
             add("Running",n)
-        add("Completed",6)
+        from field_review import CHECKS
+        checks={k:digest(k) for k in CHECKS if k!="dual-sign-release"}
+        add("Completed",6,evidence=digest(checks))
         request("site-progress","engineer",packet("Running",6),409)
+        usage=dict(format="aevp-usage/v1",scope=wanted,event=digest(previous),captured=now,
+                   monthlyFen=100,demand=[1,2,4,50,0,0],workers=[0]*body["handoff"][0]["variables"]["worker_zone_count"],
+                   sequence=1,previous=None,evidence="a"*64,released=False)
+        observed=signed(runner,usage)
+        request("site-usage","engineer",observed)
+        release=dict(usage,previous=digest(observed),sequence=2,monthlyFen=0,demand=[0]*6,released=True)
+        cleared=dict(signed(runner,release),approval=signed(approval,release)["signature"])
+        request("site-release","reviewer",cleared)
+        checks["dual-sign-release"]=digest(cleared)
+        evidence=dict(format="aevp-review/v1",subject=digest(wanted),event=digest(previous),usage=digest(cleared),
+                      config=config,checks=checks,issued=now,mode="EvidenceOnly")
+        report=dict(signed(runner,evidence),approval=signed(approval,evidence)["signature"])
+        request("site-review","engineer",report,403)
+        request("site-review","reviewer",dict(report,approval=report["signature"]),409)
+        request("site-review","reviewer",report,409,account="south")
+        login("reviewer")
+        page.locator('[data-deploy=site]').click()
+        page.locator("#siteFile").set_input_files(dict(name="review.json",mimeType="application/json",buffer=json.dumps(report).encode()))
+        with page.expect_response("**/site-review") as response:
+            page.locator('[data-deploy=siteReview]').click()
+        assert response.value.ok
+        page.get_by_text("已复核 9 项双签证据",exact=False).first.wait_for()
+        page.locator("#logout").click()
+        request("site-review","reviewer",report,409)
         wanted=scope(body,body["handoff"][1])
         previous=None
         config=setup(1,root)

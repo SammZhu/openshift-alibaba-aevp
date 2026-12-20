@@ -68,6 +68,21 @@ class Worker(Shared):
             yield execute
         self.epoch = epoch
 
+    @contextmanager
+    def takeover(self, expected, intent):
+        """Require an existing unresolved intent and exactly one generation change."""
+        if self.epoch is not None or type(expected) is not int or expected<1:
+            raise ValueError("expected the last durable generation")
+        with super().transaction(self.key) as execute:
+            row=execute("SELECT intent,result FROM dispatch WHERE job=? FOR UPDATE",(self.key,)).fetchone()
+            if row!=(intent,None):
+                raise ValueError("missing or closed job")
+            epoch,=execute("SELECT dispatch_lease(?,?,NULL,?)",(self.key,self.actor,self.ttl)).fetchone()
+            if epoch!=expected+1:
+                raise ValueError("stale takeover request")
+            yield execute
+        self.epoch=epoch
+
     def heartbeat(self):
         with self.transaction(self.key):
             pass

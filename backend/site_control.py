@@ -109,6 +109,15 @@ def describe(db,space,rows,actor):
         if usage:
             row["usage"]=dict(observation=usage[0]["body"],latest=digest(usage[0]),
                               heldFen=0 if usage[2] else usage[1]["monthlyFen"])
+        if row["state"]=="Completed" and usage:
+            import field_review
+            report=db.execute("SELECT packet FROM field_reviews WHERE subject=%s",(row["subject"],)).fetchone()
+            if report:
+                try:
+                    receipt,target,terminal,trust=identity(db,space,*ref)
+                    row["review"]=field_review.validate(report[0],trust,scope,terminal,usage[0])
+                except (Conflict,KeyError,TypeError,ValueError,OSError):
+                    row["reviewStale"]=True
         if row["state"]!="Authorized" or (run and run[6]==row.get("latestDigest")):
             continue
         try:

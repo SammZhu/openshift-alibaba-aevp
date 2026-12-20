@@ -31,7 +31,7 @@ def project(doc):
                  compute_count=0,teardown_confirmed=False,keep_image=True,oadp_enabled=False)
         entry = "site-apsara" if private else "site-agent" if v["installation_method"]=="Agent-based" else "site"
         outputs.append(dict(account=doc["account"],name=item["name"],domain=cloud,executor=item["route"]["executor"],
-                            source=plan["pins"]["source"],inventory=INVENTORY,variables=v,
+                            source=plan["pins"]["source"],inventory=INVENTORY,variables=v,stages=item["stages"],
                             playbooks=[entry+".yml"]+([] if private else ["site-post.yml"])))
     return outputs
 

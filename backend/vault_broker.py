@@ -17,12 +17,14 @@ class VaultBroker(EnterpriseBroker):
         self.read_token=read_token
         self.pending={}
 
-    def call(self, path, body):
+    def call(self, path, body=None):
         token=self.read_token()
         require(re.fullmatch("[A-Za-z0-9._~-]{16,4096}",token))
         client=http.client.HTTPSConnection(self.host,self.port,context=self.context,timeout=5)
         try:
-            client.request("POST","/v1/"+path,json.dumps(body),
+            if body is None:
+                require(re.fullmatch("alicloud/creds/[a-zA-Z0-9_-]{1,64}",path))
+            client.request("GET" if body is None else "POST","/v1/"+path,None if body is None else json.dumps(body),
                            {"X-Vault-Token":token,"Content-Type":"application/json"})
             response=client.getresponse()
             raw=response.read(16385)

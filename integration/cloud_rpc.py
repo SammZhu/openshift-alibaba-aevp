@@ -21,18 +21,24 @@ KINDS={
 }
 
 
-def rpc(credentials, region, profile, action, query):
+def rpc(credentials, region, profile, action, query, service=None):
     from alibabacloud_tea_openapi.client import Client
     from alibabacloud_tea_openapi.models import Config, Params, OpenApiRequest
     from darabonba.runtime import RuntimeOptions
-    require(action in [v[0] for v in KINDS.values()]+["DescribeInstanceBill"])
+    require(action in [v[0] for v in KINDS.values()]+["DescribeInstanceBill","GetCallerIdentity","ListTagResources"])
     product,version=("SLB","2014-05-15") if action=="DescribeLoadBalancers" else ("ECS","2014-05-26")
+    if action=="ListTagResources":
+        require(service in ("SLB","ECS"))
+        if service=="SLB":
+            product,version="SLB","2014-05-15"
     headers={}
     if "organization" in profile:
-        require(action!="DescribeInstanceBill")
+        require(action not in ("DescribeInstanceBill","GetCallerIdentity"))
         endpoint=profile["endpoints"][product]
         headers={"x-acs-organizationid":profile["organization"],"x-acs-resourcegroupid":profile["group"],
                  "x-acs-regionid":region,"x-acs-caller-sdk-source":"apsara-rpc"}
+    elif action=="GetCallerIdentity":
+        endpoint,region,version="sts.cn-hangzhou.aliyuncs.com","cn-hangzhou","2015-04-01"
     elif action=="DescribeInstanceBill":
         endpoint,region,version="business.aliyuncs.com","cn-hangzhou","2017-12-14"
     else:
