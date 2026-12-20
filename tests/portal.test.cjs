@@ -12,10 +12,10 @@ fs.writeFileSync('artifacts/evidence-test/inputs.json',JSON.stringify(cases))
 function test(){
  assert.equal(JSON.stringify(spec.config),JSON.stringify(Object.fromEntries(Object.keys(initial(0)).filter(k=>k!=='cluster_name').map(k=>[k,options[k].map(([v])=>v)]))))
  assert.equal(JSON.stringify(spec.run),JSON.stringify(Object.fromEntries(Object.entries(runOptions).map(([k,v])=>[k,v.length]))))
- assert.equal(Object.keys(catalog.books).length,55)
+ assert.equal(Object.keys(catalog.books).length,57)
  assert.equal(Object.keys(catalog.flags).length,79)
  assert.equal(new Set(catalog.keys.flat()).size,94)
- assert.equal(Object.keys(schema).length,55)
+ assert.equal(Object.keys(schema).length,57)
  for(const key of Object.keys(catalog.flags)){
   assert(Object.values(schema).some(d=>d[key]),key)
   flagKey=Object.keys(catalog.flags).indexOf(key)
@@ -149,7 +149,7 @@ function test(){
   c.run=newRun()
  }
  assert.equal(n,360)
- console.log(n+' execution plans; 55 files, 79 documented -e keys, 94 unique template keys.')
+ console.log(n+' execution plans; 57 files, 79 documented -e keys, 94 unique template keys.')
  env=0;scope=0;selected=[0,2];focus=0
  for(section=0;section<6;section++)assert(install().includes(sections[section]))
  fleet[2].run.source=2;fleet[2].run.smoke=3;fleet[2].run.checks=2;fleet[2].config.oadp_enabled=true

@@ -42,7 +42,7 @@ def matrix(source):
             local,aap=targets
             if local["domain"]=="apsara" and case["zone"]==1:
                 sample=dict(region="region-1",base_domain="example.net",oss_bucket="iso",aliyun_profile="site",
-                            apsara_image_id="m-1",apsara_oss_endpoint="oss.example.net",mirror_instance_type="ecs.g7.xlarge",
+                            existing_vpc_id="vpc-helper",existing_vswitch_id="vsw-mirror",apsara_image_id="m-1",apsara_oss_endpoint="oss.example.net",mirror_instance_type="ecs.g7.xlarge",
                             control_plane_type="ecs.g7.xlarge",zones=["zone-a"])
                 mapped=handoff.render(local,sample)
                 assert mapped["zone"]==mapped["zone2"]==mapped["zone3"]=="zone-a"
@@ -112,9 +112,9 @@ def pools():
     row=calculate(target,v,stock)
     assert row["demand"]["cpu"]==40 and row["monthlyFen"]-calculate(target,dict(v,control_plane_type="small"),stock)["monthlyFen"]==93*720
     assert row["workers"]=={"a":3} and row["demand"]["ecs"]==7
-    assert row["monthlyFen"]==row["steadyFen"]+720*135
+    assert row["monthlyFen"]==row["steadyFen"]+720*55
     smoke=calculate(dict(target,diskTest=True),v,stock)
-    assert smoke["smokeGiB"]==60 and smoke["demand"]["diskGiB"]==row["demand"]["diskGiB"]
+    assert smoke["smokeGiB"]==60 and smoke["demand"]["diskGiB"]==row["demand"]["diskGiB"]+20
     rejected(lambda:calculate(dict(target,diskTest=True),dict(v,csi_nas_enabled=True),stock))
     nas=calculate(dict(target,diskTest=True),dict(v,csi_nas_enabled=True),
                   dict(stock,available=dict(stock["available"],nasGiB=20),rates=dict(stock["rates"],nasGiB=10)))
@@ -128,6 +128,17 @@ def pools():
         rejected(lambda:check_limits(calculate(target,dict(v,**bad),stock),stock,[]))
     rejected(lambda:calculate(target,v,dict(stock,reserved=["10.0.0.0/24"])))
     rejected(lambda:check_limits(row,dict(stock,available=dict(stock["available"],cpu=35)),[]))
+    with tempfile.TemporaryDirectory() as folder:
+        root=Path(folder).resolve()
+        original=dict(row,subject="alpha",account="project",authority="auditor",expires=int(time.time())+60,
+                      budgetFen=row["monthlyFen"],seal="a"*64,sequence=1,captured=1,version=1)
+        reserve(root,original,stock,True)
+        sibling=dict(original,subject="beta",pool="second",network="10.3.0.0/16")
+        rejected(lambda:reserve(root,sibling,stock,True))
+        rejected(lambda:reserve(root,dict(original,authority="other",sequence=2),stock,True))
+        independent=dict(sibling,account="elsewhere")
+        rejected(lambda:reserve(root,dict(independent,network=original["network"]),stock,True))
+        reserve(root,independent,stock,True)
     with tempfile.TemporaryDirectory() as folder:
         root=Path(folder).resolve()
         def claim(i):

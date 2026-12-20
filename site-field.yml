@@ -22,7 +22,7 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - field_action in ['approve-job','local-record','audit-job','price','approve-capacity','reserve','release-hold','approve-flow','checkpoint','restore-job','recover','verify','collect','freeze','inspect','discover','flow','check-flow','observe-flow','lease-check','evidence','attest','countersign','pack','verify-pack','plan-flow','create-flow','reconcile','agent']
+          - field_action in ['reconcile-job','approve-close','close-job','prove-jobs','approve-job','local-record','audit-job','price','approve-capacity','reserve','release-hold','approve-flow','checkpoint','restore-job','recover','verify','collect','freeze','inspect','discover','flow','check-flow','observe-flow','lease-check','cluster-health','sign-measurements','index-evidence','evidence','attest','countersign','pack','verify-pack','plan-flow','create-flow','reconcile','agent']
           - event_chain is sequence and event_chain is not string and event_chain | length > 0
           - latest_digest is match('^[a-f0-9]{64}$')
           - expected_config is match('^[a-f0-9]{64}$')
@@ -39,23 +39,6 @@
           register: checked
         - ansible.builtin.debug:
             msg: "{{ checked.stdout | from_json }}"
-    - name: Recompute acceptance evidence before completion and on both signing hosts
-      when: field_action in ['evidence','attest','countersign']
-      block:
-        - ansible.builtin.assert:
-            that:
-              - evidence_dir is match('^/')
-              - field_action == 'evidence' or (site_key is match('^/') and release_file is match('^/') and acceptance_output is match('^/'))
-              - field_action != 'countersign' or acceptance_draft is match('^/')
-        - ansible.builtin.command:
-            argv: >-
-              {{ [ansible_playbook_python,'integration/acceptance.py'] + field_args + [field_action,evidence_dir,
-              release_file | default(''),site_key | default(''),acceptance_draft | default(''),acceptance_output | default('')] }}
-            chdir: "{{ playbook_dir }}"
-          changed_when: field_action != 'evidence'
-          register: evidence_check
-        - ansible.builtin.debug:
-            msg: "{{ evidence_check.stdout | from_json }}"
     - name: Exercise one Vault lease and revoke it immediately without dispatch
       when: field_action == 'lease-check'
       block:
@@ -71,7 +54,7 @@
         - ansible.builtin.debug:
             msg: "{{ lease_probe.stdout | from_json }}"
     - name: Freeze or independently recheck the delivery, payload and first install baseline
-      when: field_action in ['approve-job','local-record','price','approve-capacity','reserve','approve-flow','checkpoint','restore-job','recover','freeze','inspect','discover','flow','check-flow','observe-flow','plan-flow','create-flow','reconcile','agent']
+      when: field_action in ['cluster-health','index-evidence','evidence','prove-jobs','approve-job','local-record','price','approve-capacity','reserve','approve-flow','checkpoint','restore-job','recover','freeze','inspect','discover','flow','check-flow','observe-flow','plan-flow','create-flow','reconcile','agent']
       block:
         - ansible.builtin.assert:
             that:
@@ -88,11 +71,54 @@
           changed_when: field_action == 'freeze'
         - ansible.builtin.debug:
             msg: "{{ sealed.stdout | from_json }}"
+    - name: Reconcile, countersign or close only a fenced terminal lease
+      when: field_action in ['reconcile-job','approve-close','close-job']
+      block:
+        - ansible.builtin.assert:
+            that:
+              - close_evidence is match('^[a-f0-9]{64}$')
+              - close_draft is match('^/')
+              - field_action == 'reconcile-job' or close_approval is match('^/')
+              - field_action == 'approve-close' or capacity_root is match('^/')
+        - ansible.builtin.command:
+            argv: >-
+              {{ [ansible_playbook_python,'integration/close_job.py'] + field_args +
+              [field_action,capacity_root | default(''),audit_anchor,close_evidence,
+              site_key if field_action != 'close-job' else '',close_draft,close_approval | default('')] }}
+            chdir: "{{ playbook_dir }}"
+          register: closed_job
+          changed_when: not ((closed_job.stdout | from_json).replayed | default(false))
+        - ansible.builtin.debug:
+            msg: "{{ closed_job.stdout | from_json }}"
     - name: Verify the signed site quote and sibling reservations
-      when: field_action in ['approve-job','local-record','price','approve-capacity','reserve','release-hold','plan-flow','create-flow','agent','checkpoint','restore-job','approve-flow']
+      when: field_action in ['cluster-health','index-evidence','evidence','prove-jobs','approve-job','local-record','price','approve-capacity','reserve','release-hold','plan-flow','create-flow','agent','checkpoint','restore-job','approve-flow']
       ansible.builtin.include_tasks: ansible/field-capacity.yml
+    - name: Recompute acceptance evidence before completion and on both signing hosts
+      when: field_action in ['cluster-health','sign-measurements','index-evidence','evidence','attest','countersign']
+      block:
+        - ansible.builtin.assert:
+            that:
+              - job_proof is match('^/')
+              - observation_dir is match('^/')
+              - field_action != 'cluster-health' or (cluster_profile is match('^/') and current_grant is match('^/'))
+              - field_action == 'cluster-health' or asset_trust is match('^/')
+              - field_action in ['cluster-health','sign-measurements'] or evidence_dir is match('^/')
+              - field_action != 'sign-measurements' or (measurements_input is match('^/') and site_key is match('^/'))
+              - field_action not in ['attest','countersign'] or (site_key is match('^/') and release_file is match('^/') and acceptance_output is match('^/'))
+              - field_action != 'countersign' or acceptance_draft is match('^/')
+        - ansible.builtin.command:
+            argv: >-
+              {{ [ansible_playbook_python,'integration/acceptance.py'] + field_args + [field_action,evidence_dir | default(''),
+              release_file | default(''),site_key | default(''),acceptance_draft | default(''),acceptance_output | default(''),
+              job_proof,observation_dir,asset_trust | default(''),cluster_profile | default(''),current_grant | default(''),
+              previous_usage | default(''),portal_ack | default(''),measurements_input | default('')] }}
+            chdir: "{{ playbook_dir }}"
+          changed_when: field_action != 'evidence'
+          register: evidence_check
+        - ansible.builtin.debug:
+            msg: "{{ evidence_check.stdout | from_json }}"
     - name: Carry reviewed inventory and sealed state across isolated job directories
-      when: field_action in ['approve-job','local-record','audit-job','checkpoint','restore-job','recover']
+      when: field_action in ['prove-jobs','approve-job','local-record','audit-job','checkpoint','restore-job','recover']
       ansible.builtin.include_tasks: ansible/field-state.yml
     - name: Prepare the approved AAP template set without launching
       when: field_action in ['plan-flow','approve-flow','create-flow']
@@ -156,7 +182,7 @@
         - ansible.builtin.command:
             argv: >-
               {{ [ansible_playbook_python,'integration/pack.py'] + field_args +
-              [field_action,evidence_dir,release_file,acceptance_file,acceptance_pack] }}
+              [field_action,evidence_dir,release_file,acceptance_file,acceptance_pack,job_proof,observation_dir,asset_trust,previous_usage,portal_ack] }}
             chdir: "{{ playbook_dir }}"
           register: packed
           changed_when: field_action == 'pack'

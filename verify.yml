@@ -12,7 +12,7 @@
     - name: Check catalog size and template coverage
       ansible.builtin.assert:
         that:
-          - catalog_snapshot.books | length == 55
+          - catalog_snapshot.books | length == 57
           - catalog_snapshot.flags | length == 79
           - catalog_snapshot['keys'] | flatten | unique | length == 94
     - name: Compare checked-out public templates and guides when supplied

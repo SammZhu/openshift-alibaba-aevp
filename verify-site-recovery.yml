@@ -4,6 +4,11 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Exercise pinned OpenShift reads against a mutual TLS loopback server
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/health_checks.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Verify both discovery domains, Vault refresh and upstream workflow drift protection
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/pilot_checks.py]

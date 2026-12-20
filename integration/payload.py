@@ -107,5 +107,6 @@ def verify(media, arch, domains, pins, trust, report_key, builder):
             images.scan(folder/"payload"/name,arch,ref.split("@")[1])
         signer = provenance(folder,arch,entries,pins,trust,report_key,builder) if private else None
         summary[domain] = dict(lock=fingerprint(entries),images=len(refs),references=fingerprint(refs),
-                               release=entries["ocp"]["digest"],provenance=signer)
+                               release=entries["ocp"]["digest"],provenance=signer,
+                               components={k:entries[k]["digest"] for k in ("capa","csi","ccm")})
     return summary

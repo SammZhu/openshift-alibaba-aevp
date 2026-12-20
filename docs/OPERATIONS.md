@@ -59,7 +59,9 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 **[首次实机验收准备](PILOT.md)**　在「实机安装」逐目标查看验收范围。准备签名源码包和完整镜像报告后再生成计划。独立复核员使用 site-field.yml 冻结或检查交付材料。site-workflow.yml 仅初始化[隔离验证项目](PILOT.md#aap-专用工作流)。上游安装模板使用[独立配置入口](CLOSURE.md#专用工作流)。
 
-**P0-L 试点准备**　先按[三仓候选](CONTINUITY.md#三仓候选)核对两个版本集合。现场向导显示峰值与基线价格。每个节点使用独立审批和工作目录，Local 使用 [local-record](CONTINUITY.md#隔离作业交接)。结果不明时清空执行授权，使用 audit-job 核对租约。用量双签后下载 Portal 释放回执，再按[释放步骤](CONTINUITY.md#续签和异常恢复)操作。旧现场目录和 v1 检查点不能直接复用。
+**P0-N 验收复核**　无现场时按[离线回归](CLOSURE.md#离线回归)验证两域。隔离试点按[双签验收](ACCESS.md#双签验收)准备现场证明。界面区分作业进度、清零和验收。核对作业数与末检查点，禁止用离线结果作实机结论。
+
+**P0-M 试点准备**　先按[三仓候选](CONTINUITY.md#三仓候选)核对两个版本集合。现场向导显示峰值与基线价格。每个节点使用独立审批和工作目录，Local 使用 [local-record](CONTINUITY.md#隔离作业交接)。结果不明时清空执行授权，使用 audit-job 核对租约。用量双签后下载 Portal 释放回执，再按[释放步骤](CONTINUITY.md#续签和异常恢复)操作。旧现场目录和 v1 检查点不能直接复用。
 
 **离线演练**　先查看[安装交付包与执行门禁](#安装交付包与执行门禁)。　按[项目控制台](#项目控制台)前 3 步启用 Lite，保持服务运行。使用同一租户的 engineer 和 reviewer 分别登录。无需已注册集群、AAP、ACM 或 GitOps。使用内置样例授权，外部授权元数据模式仅可估算。以下流程与单文件原型的 JSON 导入相互独立。
 
@@ -111,7 +113,7 @@ ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS
 
 ### 准备与核对源码交付包
 
-以普通用户按[源码准备步骤](#项目控制台)安装依赖，从仓库根目录执行。先将 PROJECTS_ROOT 设为三个已具备指定 Git 对象的本地仓库的共同父目录，目录名见[向导回归](#从界面部署-openshift-集群)。只需验证流程时直接执行下列命令，需要 OpenSSL 支持 Ed25519。它会在私有临时目录生成一次性测试密钥，按下面相同入口打包、签名、验签后清理临时材料。
+以普通用户按[源码准备步骤](#项目控制台)安装依赖，从仓库根目录执行。先将 PROJECTS_ROOT 设为三个已具备指定 Git 对象的本地仓库的共同父目录，目录名见[向导回归](#从界面部署-openshift-集群)。只需验证流程时直接执行下列命令，需要 OpenSSL 支持 Ed25519。它会在私有临时目录生成一次性测试密钥，按下面相同入口打包、签名、验签、恢复并运行两域版本检查后清理临时材料。
 
 ```sh
 ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT"
@@ -144,7 +146,13 @@ ansible-playbook -i localhost, delivery.yml -e delivery_action=sign -e "delivery
 ansible-playbook -i localhost, delivery.yml -e "delivery_tar=$DELIVERY" -e "delivery_sig=$SIG" -e "delivery_trust=$TRUST"
 ```
 
-4. 按[项目控制台](#项目控制台)说明停掉已有源码服务。在接收方启动终端设置以下三个路径后启动，进入「集群部署」确认显示「已验签」与「实机执行已锁定」。不要把变量写入浏览器或上传材料。更换材料或变更执行环境后，原审批无法继续使用。停服并执行 `unset AEVP_DELIVERY_TAR AEVP_DELIVERY_SIG AEVP_DELIVERY_TRUST` 后可另行启动样例演练。
+4. 在接收机选择不存在的绝对目录 RESTORED。父目录须属于当前操作账号，权限 0700，路径不可含符号链接。使用同版 AEVP、Git、Ansible 和独立信任，恢复三仓浅层工作树并分别执行公有云和 Apsara 的 platform-versions.yml。失败时保留目录供排查，重新验证须使用新目录。仅恢复源码，介质与运行依赖按[冻结准备](PILOT.md)另行核验。
+
+```sh
+ansible-playbook -i localhost, delivery.yml -e delivery_action=restore -e "delivery_root=$RESTORED" -e "delivery_tar=$DELIVERY" -e "delivery_sig=$SIG" -e "delivery_trust=$TRUST"
+```
+
+5. 按[项目控制台](#项目控制台)说明停掉已有源码服务。在接收方启动终端设置以下三个路径后启动，进入「集群部署」确认显示「已验签」与「实机执行已锁定」。不要把变量写入浏览器或上传材料。更换材料或变更执行环境后，原审批无法继续使用。停服并执行 `unset AEVP_DELIVERY_TAR AEVP_DELIVERY_SIG AEVP_DELIVERY_TRUST` 后可另行启动样例演练。
 
 ```sh
 export AEVP_DELIVERY_TAR="$DELIVERY" AEVP_DELIVERY_SIG="$SIG" AEVP_DELIVERY_TRUST="$TRUST"
@@ -402,9 +410,9 @@ ansible-playbook -i localhost, evidence-vault.yml -e vault_action=restore -e "va
 
 ## 参数范围
 
-来源为 alibaba-openshift 的 feat/acm-p0-isolation 分支快照 a88301c8，完整提交号见 src/catalog.json。平台组合固定为 OCP 4.20.50、CAPA v0.1.26、CSI Operator v0.1.16。未变更上游仓库、正式镜像或锁文件。
+来源为 alibaba-openshift 的试点快照 5170e3de，完整提交号见 src/catalog.json。平台组合固定为 OCP 4.20.50、CAPA v0.1.26、CSI Operator v0.1.16。安装源码已升级，正式镜像及其摘要保持原版本。
 
-- 「任务与参数」涵盖 ansible/playbooks 中的 55 个 YAML 文件。对公有云与 Apsara 的公开配置模板，索引分别包含 91 和 83 个顶层字段，去重 94 个。此处只展示键名和静态引用，动态包含和运行中派生值须以实际执行器为准。
+- 「任务与参数」涵盖 ansible/playbooks 中的 57 个 YAML 文件。对公有云与 Apsara 的公开配置模板，索引分别包含 91 和 83 个顶层字段，去重 94 个。此处只展示键名和静态引用，动态包含和运行中派生值须以实际执行器为准。
 - 执行索引覆盖本次从根目录 README、QUICKSTART、docs 下的 Markdown、ansible/README 和 Playbook 文本中提取的 79 个显式 -e 或 --extra-vars 键名，含可识别的单行 JSON 对象。每项可以查询来源和关联任务。该统计包含历史用法，不涵盖任意可重写的内部变量、动态构造的参数、外部清单的所有嵌套属性或通用 CLI 开关。
 - 安装向导的常用选项影响演练。维护、恢复、版本提案、回收等参数在独立沙盘查看，选项不写入安装计划。集群 ID、Secret UID、路径、摘要、审批等按现场引用或只读占位处理。旧单栈和已停用的 11 禁止运行。用于查看的模板参数不等于已被真实环境接受。
 - 共享与隔离拓扑使用随包合成的 ACM 快照，应用交付另核对决策及策略。无 ACM、AAP、GitOps、云端 API 或凭据接入。选中集群表示模拟安装或演练的目标，未核实其真实部署状态。在线产品还需独立验证租户、权限、目标 UID 与 PlacementDecision。阶段、任务、错误、事件及审批均为本地模拟，不执行 Ansible 作业或更改资源。
@@ -570,7 +578,7 @@ git diff --exit-code -- index.html
 
 ### 可选的上游漂移检查
 
-仅在持有可信的 alibaba-openshift 检出目录时执行。将路径改为它的根目录，以下示例假设两个仓库相邻。预期提交为 [a88301c8](https://github.com/SammZhu/alibaba-openshift/tree/a88301c806e1f3fc21fd3d132b3f039624a9ec9a)。版本号或目录内容不同会导致检查失败。该检查不会切换分支或写入上游。
+仅在持有可信的 alibaba-openshift 检出目录时执行。将路径改为它的根目录，以下示例假设两个仓库相邻。预期提交为 [5170e3de](https://github.com/SammZhu/alibaba-openshift/tree/5170e3de64aa6037005f40825109091bf72d6267)。版本号或目录内容不同会导致检查失败。该检查不会切换分支或写入上游。
 
 ```sh
 ansible-playbook -i localhost, verify.yml -e "repository=$PWD/../alibaba-openshift"

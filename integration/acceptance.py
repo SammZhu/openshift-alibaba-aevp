@@ -1,5 +1,4 @@
 """Hash field evidence locally. Only scoped digests are exchanged with the Portal."""
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -8,9 +7,10 @@ import time
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key,load_pem_public_key
 
-from field import verify
+from field import verify_deployment
+from field_material import materials,health
 from delivery import regular,require
-from field_review import CHECKS,validate
+from field_review import validate
 from probe import private
 from receipts import check_signature,digest,encode,signed
 from src.evidence import unique
@@ -20,41 +20,40 @@ def read(path):
     return json.loads(regular(path,16384),object_pairs_hook=unique)
 
 
-def checks(folder,scope,config,start):
-    results={}
-    materials=set()
-    for check in CHECKS:
-        if check=="dual-sign-release":
-            continue
-        base=Path(folder)/check
-        record=read(base.with_suffix(".json"))
-        require(set(record)=={"subject","config","check","observed","result","sha256"}
-                and record["subject"]==digest(scope) and record["config"]==config and record["check"]==check
-                and record["result"]=="Passed" and type(record["observed"]) is int
-                and start<=record["observed"]<=time.time())
-        hashed=sha256(regular(base.with_suffix(".evidence"),8*1024*1024)).hexdigest()
-        require(hashed==record["sha256"] and hashed not in materials)
-        materials.add(hashed)
-        results[check]=digest(record)
-    return results
+def release_context(args,scope,release,prior,ack):
+    from field_capacity import check_release
+    receipt=verify_deployment(*args[:5],return_receipt=True)
+    target,=[x for x in receipt["handoff"] if x["name"]==scope["name"]]
+    check_release(args,scope,read(json.loads(args[-2])[-1])["body"],release,prior,ack,False)
+    require(len(release["body"]["workers"])==target["variables"]["worker_zone_count"])
+    return target
 
 
-def run(args,action,folder,usage_path,key_path,draft_path,output):
-    scope,_,event=verify(*args)
+def run(args,action,folder,usage_path,key_path,draft_path,output,proof_path,sources,authority,profile,current,prior,ack,measurements=""):
+    if action in ("cluster-health","index-evidence","evidence","sign-measurements"):
+        require(private(current).decode().strip()==args[-1])
+    if action=="sign-measurements":
+        from field_material import measure
+        return measure(args,proof_path,sources,authority,current,key_path,measurements)
+    if action=="cluster-health":
+        return health(args,proof_path,profile,current,sources)
+    scope,event,proof,results=materials(args,folder,proof_path,sources,authority,action=="index-evidence")
+    anchor=digest([proof,results])
+    if action in ("index-evidence","evidence"):
+        require(event["state"] in ("Running","Renewed") and event["completed"]==5 and event["expires"]>time.time()
+                and private(current).decode().strip()==args[-1])
+        return dict(evidence=anchor,subject=digest(scope),live=False,verdict="NOT_TESTED")
     chain=json.loads(args[-2])
-    latest_grant=next(read(path)["body"] for path in reversed(chain) if read(path)["body"]["state"]=="Authorized")
-    results=checks(folder,scope,event["config"],latest_grant["issued"])
-    if action=="evidence":
-        require(event["state"] in ("Running","Renewed") and event["completed"]==5 and event["expires"]>time.time())
-        return dict(evidence=digest(results),subject=digest(scope),live=False)
-    require(event["state"]=="Completed" and event["evidence"]==digest(results))
+    require(event["state"]=="Completed" and event["evidence"]==anchor)
     terminal=read(chain[-1])
     require(digest(terminal)==args[-1])
     release=read(usage_path)
+    release_context(args,scope,release,prior,ack)
+    require(read(prior)["body"]["monthlyFen"]==read(Path(sources)/"measurements.json")["body"]["monthlyFen"])
     trust=[load_pem_public_key(regular(p,4096)) for p in args[8:10]]
     key=load_pem_private_key(private(key_path),password=None)
     results["dual-sign-release"]=digest(release)
-    body=dict(format="aevp-review/v1",subject=digest(scope),config=args[7],event=args[-1],
+    body=dict(format="aevp-review/v2",proof=proof,subject=digest(scope),config=args[7],event=args[-1],
               usage=digest(release),checks=results,issued=int(time.time()),mode="EvidenceOnly")
     if action=="attest":
         for index,role in enumerate(("approval","signature")):

@@ -103,65 +103,112 @@ def gateway(root):
             server.shutdown()
 
 
-def exercise_acceptance(parent,field,invoke):
-    import hashlib
+def exercise_acceptance(parent,field,invoke,portal,runner,asset,v,state):
     from field_review import CHECKS
-    from receipts import signed
+    from receipts import signed,encode
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
-    runner,approval=[load_pem_private_key((parent/path).read_bytes(),None) for path in ("runner","approval")]
+    from delivery import LOCK
+    from pilot_checks import rejected
+    from field_material import projections
+    from pilot_output import image_lock
+    import re
+    approval_file=Path(field["approval_trust"]).with_suffix("")
+    approval=load_pem_private_key(approval_file.read_bytes(),None)
     chain=list(field["event_chain"])
-    latest=json.loads(Path(chain[0]).read_bytes())
+    latest=json.loads(Path(chain[-1]).read_bytes())
     scope=latest["body"]["scope"]
-    index={}
-    for name in CHECKS[:-1]:
-        raw=("fixture "+name).encode()
-        (parent/(name+".evidence")).write_bytes(raw)
-        record=dict(subject=digest(scope),config=field["expected_config"],check=name,result="Passed",
-                    observed=int(time.time()),sha256=hashlib.sha256(raw).hexdigest())
-        index[name]=digest(record)
-        (parent/(name+".json")).write_text(json.dumps(record))
-    for stage in range(1,7):
-        if stage==6:
-            verify=dict(field,field_action="evidence",evidence_dir=str(parent),event_chain=chain,latest_digest=digest(latest))
-            assert digest(index) in invoke(verify,True)
-        latest=signed(runner,dict(latest["body"],issued=int(time.time()),evidence=digest(index),
-                      sequence=stage+1,completed=stage,state="Completed" if stage==6 else "Running",previous=digest(latest)))
-        path=parent/("step-"+str(stage))
-        path.write_text(json.dumps(latest))
-        chain.append(str(path))
-    release=dict(format="aevp-usage/v1",scope=scope,event=digest(latest),released=True,sequence=2,previous="a"*64,
-                 demand=[0]*6,workers=[0],monthlyFen=0,captured=int(time.time()),evidence="b"*64)
-    cleared=parent/"cleared.json"
-    cleared.write_text(json.dumps(dict(signed(runner,release),approval=signed(approval,release)["signature"])))
+    proof=json.loads(Path(field["job_proof"]).read_bytes())["body"]
+    pins=json.loads(LOCK.read_bytes())
+    now=int(time.time())
+    def save(name,data):
+        path=parent/name
+        path.write_bytes(encode(data))
+        return str(path)
+    report=dict(run="ali-reg-abcdefghijkl",platform=scope["domain"],installer=pins["source"],mode="live",passed=True,failed_task="",
+                worker_pool_uid="pool-test",worker_machine_uid="test-machine",worker_ecs="i-test",cluster="ocp-id",
+                ocp=v["openshift_version"],fingerprint=proof["installation"],utc=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(now)),
+                images={k:dict(tag=pins[k]["tag"],sha=pins[k]["commit"],published=pins[k]["image"],digest=proof["components"][k])
+                        for k in ("capa","csi")},
+                checks=dict(worker=dict(scale="0-1-0",source_unchanged=True,node="node-test",ecs="i-test",infra_uid="test-machine",
+                                       reserved_tag_rejected=True,ecs_removed=True),
+                            storage=dict(volumes=["vol-1","vol-2"],snapshot_content="content",point_in_time=True,
+                                         disable_blocked=True,uninstall_guard_rejected=True,driver_uid="driver",recovered=True)))
+    # Compare the independent projection with the real pinned installer filter.
+    import importlib.util
+    source=Path(sys.argv[1])/"alibaba-openshift"
+    import subprocess
+    raw=subprocess.check_output(["git","-C",str(source),"show",pins["source"]+":ansible/playbooks/filter_plugins/acceptance.py"])
+    original=parent/"upstream_filter.py"
+    original.write_bytes(raw)
+    spec=importlib.util.spec_from_file_location("upstream_acceptance",original)
+    upstream=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(upstream)
+    import base64
+    check=upstream.summarize(base64.b64encode(encode(report)),report["run"],image_lock(field["delivery_tar"]),
+                             scope["domain"],state,{},pins["source"])
+    assert check["status"]=="passed",check
+    health=dict(proof=digest(proof),cluster=digest("ocp-id"),version=v["openshift_version"],account=digest("sa-1"),
+                captured=now,ready=True,operators=30,masters=3,workers=len(proof["workers"]))
+    facts=dict(format="aevp-measurements/v1",proof=digest(proof),health=digest(health),regression=digest(report),captured=now,
+               dns=True,ingress=True,identity=True,foreignBefore=digest("foreign"),foreignAfter=digest("foreign"),
+               sourceChecksum=digest("original"),restoredChecksum=digest("original"),changedChecksum=digest("changed"),
+               billing=digest("billing"),inventory=digest("inventory"),residuals=[],monthlyFen=100)
+    for patch in (dict(mode="inspect"),dict(cluster="other"),dict(ocp="4.0.0"),dict(fingerprint="b"*64),dict(passed=False)):
+        bad=dict(report,**patch)
+        rejected(lambda:projections(proof,v,bad,health,signed(asset,dict(facts,regression=digest(bad))),asset.public_key(),now))
+    for patch in (dict(ingress=False),dict(foreignAfter=digest("wrong")),dict(restoredChecksum=digest("changed")),dict(residuals=["i-x"])):
+        rejected(lambda:projections(proof,v,report,health,signed(asset,dict(facts,**patch)),asset.public_key(),now))
+    save("regression.json",report)
+    save("health.json",health)
+    data={k:v for k,v in facts.items() if k not in ("format","proof","health","regression")}
+    sign_facts=dict(field,field_action="sign-measurements",site_key=str(parent/"assetsigner"),observation_dir=str(parent),
+                    measurements_input=save("raw.json",data))
+    invoke(dict(sign_facts,site_key=str(parent/"runner")),False)
+    invoke(sign_facts,True)
+    assert json.loads((parent/"measurements.json").read_bytes())==signed(asset,facts)
+    verify=dict(field,field_action="index-evidence",evidence_dir=str(parent/"indexes"),observation_dir=str(parent))
+    invoke(verify,True)
+    verify.update(field_action="evidence")
+    index=re.search(r'"evidence": "([0-9a-f]{64})"',invoke(verify,True))[1]
+    latest=signed(runner,dict(latest["body"],issued=int(time.time()),evidence=index,
+                  sequence=len(chain)+1,completed=6,state="Completed",previous=digest(latest)))
+    chain.append(save("step-6",latest))
+    usage=dict(format="aevp-usage/v1",scope=scope,event=digest(latest),released=False,sequence=1,previous=None,
+               demand=[1,1,1,1,0,0],workers=[0]*v["worker_zone_count"],monthlyFen=100,captured=int(time.time()),evidence="b"*64)
+    prior=signed(runner,usage)
+    release=dict(usage,released=True,sequence=2,previous=digest(prior),monthlyFen=0,demand=[0]*6)
+    cleared=dict(signed(runner,release),approval=signed(approval,release)["signature"])
+    ack=signed(portal,dict(format="aevp-release-ack/v1",subject=digest(scope),event=digest(latest),release=digest(cleared),sequence=2))
     draft=parent/"draft.json"
-    sign=dict(verify,field_action="attest",event_chain=chain,latest_digest=digest(latest),release_file=str(cleared),
+    sign=dict(verify,field_action="attest",event_chain=chain,latest_digest=digest(latest),release_file=save("cleared.json",cleared),
+              previous_usage=save("prior.json",prior),portal_ack=save("ack-proof",ack),
               site_key=str(parent/"runner"),acceptance_output=str(draft))
+    invoke(dict(sign,portal_ack=sign["release_file"]),False)
     invoke(sign,True)
     review=dict(sign,field_action="countersign",acceptance_draft=str(draft),acceptance_output=str(parent/"accepted.json"))
     invoke(review,False)
-    review.update(site_key=str(parent/"approval"))
+    review.update(site_key=str(approval_file))
     invoke(review,True)
     archive=parent/"evidence.tar"
     pack=dict(review,field_action="pack",acceptance_pack=str(archive),acceptance_file=review["acceptance_output"])
     invoke(pack,True)
-    assert b"fixture worker" not in archive.read_bytes() and b"docs/CLOSURE.md" in archive.read_bytes()
+    assert b"i-test" not in archive.read_bytes() and b"docs/CLOSURE.md" in archive.read_bytes()
     verify_pack=dict(pack,field_action="verify-pack")
     invoke(verify_pack,True)
     archive.write_bytes(archive.read_bytes()+b"tamper")
     invoke(verify_pack,False)
-    (parent/(CHECKS[0]+".evidence")).write_text("changed")
+    (parent/"indexes"/(CHECKS[0]+".evidence")).write_text("changed")
     invoke(dict(pack,acceptance_pack=str(parent/"tampered.tar")),False)
     invoke(dict(review,acceptance_output=str(parent/"tampered.json")),False)
 
 
-def exercise(cmd,parent,field):
+def exercise(cmd,parent,field,portal):
     def invoke(inputs,ok):
         out=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(inputs)],capture_output=True,text=True)
         assert TOKEN not in out.stdout+out.stderr
         assert (not out.returncode)==ok,out.stdout[-1100:]
         return out.stdout
     invoke(field,True)
-    exercise_acceptance(parent,field,invoke)
     paths=dict(delivery_tar="source.tar",delivery_sig="source.sig",delivery_trust="release.pem",
                payload_report="payload",payload_trust="media.pem",freeze_file="frozen.json",freeze_trust="freeze.pem")
     review=dict(field,field_action="inspect",**{k:str(parent/v) for k,v in paths.items()})
@@ -199,7 +246,7 @@ def exercise(cmd,parent,field):
         inspect["current_grant"]=str(parent/"latest")
         invoke(inspect,True)
         from closure_checks import exercise_agent,provision_lab
-        limits=exercise_agent(parent,inspect,invoke)
+        limits=exercise_agent(parent,inspect,invoke,portal)
         provision_lab(parent,compiled,dict(compile_flow,**limits),invoke,adapter,Handler,TOKEN)
         # Renew against the same seal after progress and independently refresh the payload report.
         from cryptography.hazmat.primitives.serialization import load_pem_private_key

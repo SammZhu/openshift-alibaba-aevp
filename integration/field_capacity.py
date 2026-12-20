@@ -48,13 +48,19 @@ def calculate(target,v,stock):
         cpu+=count*amount(sku["cpu"],1)
         memory+=count*amount(sku["GiB"],1)
         cost+=count*amount(sku["hourlyFen"],1)
+    from pilot_capacity import footprint
+    sizing=footprint(len(workers),v["replicas_per_zone"],v["system_disk_size"],v["install_disk_size"],
+                     v["mirror_data_disk_size"],v["enable_jump_host"],target["diskTest"],v.get("csi_nas_enabled",False))
+    require(v["mirror_enabled"] and v.get("worker_system_disk_size",40)==40 and list(workers.values())==sizing["workers"])
+    if "footprint" in target:
+        require(target["footprint"]==sizing and hosts+1==sizing["ecs"])
     smoke=int(target["diskTest"])
     worker=stock["catalog"][v["worker_instance_type"]]
-    disk=hosts*v["system_disk_size"]+int(v["mirror_enabled"])*v["mirror_data_disk_size"]+3*v["install_disk_size"]
+    disk=sizing["base"]
     # Scale-down precedes CSI tests. Require headroom by resource, price by concurrent phase.
-    scale=v["system_disk_size"]
-    claims=60*smoke
-    nas=20*int(smoke and v.get("csi_nas_enabled",False))
+    scale=sizing["scale"]
+    claims=sizing["claims"]
+    nas=sizing["nasGiB"]
     demand=dict(ecs=hosts+1,cpu=cpu+worker["cpu"],GiB=memory+worker["GiB"],
                 diskGiB=disk+max(scale,claims),lb=2,snapshot=1+smoke)
     rates=stock["rates"]
@@ -66,7 +72,7 @@ def calculate(target,v,stock):
     smoke_cost=claims*rates["diskGiB"]+smoke*rates["snapshot"]+(nas*amount(rates["nasGiB"],1) if nas else 0)
     peak=max(scale_cost,smoke_cost)
     monthly=amount((cost+peak)*720,1)
-    return dict(pool=digest([target["domain"],stock["owner"],stock["region"]]),workers=workers,demand=demand,
+    return dict(domain=target["domain"],shared=target.get("hubMode")!="isolated",pool=digest([target["domain"],stock["owner"],stock["region"]]),workers=workers,demand=demand,
                 steadyFen=cost*720,peakHourlyFen=peak,smokeGiB=claims,network=v["vpc_cidr"],monthlyFen=monthly,estimateFen=amount(target["estimateFen"],1))
 
 
@@ -108,13 +114,23 @@ def reserve(folder,row,stock,write):
         saved=db.execute("SELECT rowdata,released FROM holds WHERE subject=?",(row["subject"],)).fetchone()
         if saved:
             prior=json.loads(saved[0])
-            require(not saved[1] and prior["pool"]==pool and prior["seal"]==row["seal"] and
+            require(not saved[1] and prior.get("authority")==row.get("authority") and prior["pool"]==pool and prior["seal"]==row["seal"] and
                     (prior==row or (write and row["sequence"]>=prior["sequence"] and row["captured"]>=prior["captured"]
                      and (row["sequence"]>prior["sequence"] or version>prior["version"]))))
         else:
             require(write)
         others=[json.loads(x) for x, in db.execute("SELECT rowdata FROM holds WHERE pool=? AND subject<>? AND released IS NULL",
                                                      (pool,row["subject"]))]
+        # Network scope spans cloud accounts and regions. The project cap spans its resource pools.
+        active=[json.loads(x) for x, in db.execute("SELECT rowdata FROM holds WHERE subject<>? AND released IS NULL",
+                                                   (row["subject"],))]
+        for sibling in active:
+            if row["shared"] or sibling.get("shared",True) or row["domain"]==sibling["domain"]:
+                require(not IPv4Network(row["network"]).overlaps(IPv4Network(sibling["network"])))
+        if "account" in row:
+            require(all("account" in r for r in active))
+            project=[r for r in active if r["account"]==row["account"]]+[row]
+            require(sum(r["monthlyFen"] for r in project)<=min(r["budgetFen"] for r in project))
         check_limits(row,stock,others)
         require(time.time()<row["expires"])
         if write:
@@ -122,24 +138,33 @@ def reserve(folder,row,stock,write):
             db.execute("INSERT OR REPLACE INTO holds VALUES(?,?,?,NULL)",(row["subject"],pool,encode(row).decode()))
 
 
-def release(args,scope,event,folder,path,previous,ack,current):
-    packet=read(path)
+def check_release(args,scope,event,packet,previous,ack,fresh):
     body=packet["body"]
     for i,role in ((8,"approval"),(9,"signature")):
         check_signature(load_pem_public_key(regular(args[i],4096)),dict(body=body,signature=packet[role]))
     require(set(packet)=={"body","approval","signature"} and event["state"] in ("Abandoned","Completed","Revoked") and body["format"]=="aevp-usage/v1"
             and body["event"]==args[-1] and digest(scope)==digest(body["scope"]) and body["released"] is True
             and re.fullmatch("[a-f0-9]{64}",body["previous"]) and re.fullmatch("[a-f0-9]{64}",body["evidence"])
-            and event["issued"]<=amount(body["captured"])<=time.time()<body["captured"]+900
+            and event["issued"]<=amount(body["captured"])<=time.time() and (not fresh or time.time()<body["captured"]+900)
             and len(body["demand"])==6 and 1<=len(body["workers"])<=3 and amount(body["sequence"])>1
             and all(amount(n)==0 for n in body["demand"]+body["workers"]+[body["monthlyFen"]]))
     prior=read(previous)
     old=check_signature(load_pem_public_key(regular(args[9],4096)),prior)
     require(old["format"]=="aevp-usage/v1" and old["released"] is False and digest(old["scope"])==digest(scope)
-            and digest(prior)==body["previous"] and old["sequence"]+1==body["sequence"] and old["captured"]<=body["captured"])
+            and old["event"]==args[-1] and digest(prior)==body["previous"] and old["sequence"]+1==body["sequence"] and old["captured"]<=body["captured"])
     subject=digest(scope)
     require(check_signature(load_pem_public_key(regular(args[1],4096)),read(ack))==
             dict(format="aevp-release-ack/v1",subject=subject,event=args[-1],release=digest(packet),sequence=body["sequence"]))
+    require(len(old["workers"])==len(body["workers"]) and len(old["demand"])==6 and
+            all(amount(n)>=0 for n in old["demand"]+old["workers"]+[old["monthlyFen"]])
+            and event["issued"]<=old["captured"])
+
+
+def release(args,scope,event,folder,path,previous,ack,current):
+    packet=read(path)
+    check_release(args,scope,event,packet,previous,ack,True)
+    subject=digest(scope)
+    body=packet["body"]
     with closing(ledger(folder)) as db,db:
         require(private(current).decode().strip()==args[-1] and not db.execute(
             "SELECT 1 FROM leases WHERE subject=? UNION ALL SELECT 1 FROM job_bindings WHERE subject=?",
@@ -167,7 +192,10 @@ def run(args,mode,seal,expiry,current,authority,snapshot,folder,approval,key,exp
             and quote["grant"]==args[-1] and quote["config"]==args[7] and event["state"] in ("Authorized","Renewed","Running")
             and event["issued"]<=amount(quote["captured"])<=time.time()<amount(quote["expires"])<=quote["captured"]+900)
     stock=quote["stock"]
+    require(target["hubMode"] in ("isolated","shared") and "footprint" in target)
     row=calculate(target,v,stock)
+    row.update(authority=digest(auditor.public_bytes_raw().hex()),account=scope["account"],budgetFen=amount(target["budgetFen"],1))
+    require(row["monthlyFen"]<=row["budgetFen"])
     check_limits(row,stock,[])
     row.update(subject=digest(scope),config=args[7],grant=args[-1],seal=seal,tasks=digest(compile_nodes(target)),
                version=amount(stock["version"],1),snapshot=digest(quote),sequence=event["sequence"],

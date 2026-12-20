@@ -25,7 +25,7 @@ ansible-playbook -i localhost, portal.yml
 ```
 
 1. 按[部署向导](OPERATIONS.md#从界面部署-openshift-集群)完成新版演练。切换到「集群部署 → 实机安装」，核对目标和执行器，下载签名交付回执。每个目标从 0/6 开始，未配置公钥时禁用导入。旧回执仍可独立验签，需重新演练才能生成交接材料。
-2. 在受控工作机上按[独立复核](OPERATIONS.md#从界面部署-openshift-集群)准备 BUNDLE、TRUST、FROZEN、EXECUTION、ATTEMPT。TRUST 为该项目的回执公钥。TARGET 为一个已签名的集群名。INVENTORY 指向锁定提交 a88301c806e1f3fc21fd3d132b3f039624a9ec9a 的 alibaba-openshift/ansible/inventory.yml。PARENT 必须是当前用户拥有的现存 0700 目录。
+2. 在受控工作机上按[独立复核](OPERATIONS.md#从界面部署-openshift-集群)准备 BUNDLE、TRUST、FROZEN、EXECUTION、ATTEMPT。TRUST 为该项目的回执公钥。TARGET 为一个已签名的集群名。INVENTORY 指向锁定提交 5170e3de64aa6037005f40825109091bf72d6267 的 alibaba-openshift/ansible/inventory.yml。PARENT 必须是当前用户拥有的现存 0700 目录。
 3. PLACEMENT 指向下列格式的现场 JSON，每个目标一份。使用客户审核过的可用区名、规格、OSS 桶和本机配置档名称。配置档只允许名称。公有云地域必须与冻结计划一致。专有云将演练槽位 apsara-lab 映射到实际地域。基础域名和现场映射须额外审核，原演练预算和库存未按现场值复算。
 
 新版草案必须填写 profile，owner 为现场云账号标识。Apsara 另填组织、资源集与服务主机名，不带协议和路径。必填 ROS、ECS、VPC、RAM、CLOUDDNS，仅在启用 CCM 时增加 SLB，仅在启用 NAS 时增加 NAS。旧草案仅保留历史对账用途。下例使用 CCM 开启、专有云 NAS 关闭的默认组合。
@@ -36,10 +36,10 @@ ansible-playbook -i localhost, portal.yml
 {"base_domain":"example.net","region":"cn-wulanchabu","zones":["cn-wulanchabu-a","cn-wulanchabu-b","cn-wulanchabu-c"],"oss_bucket":"example-iso","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","profile":{"owner":"tenant1"}}
 ```
 
-Apsara 示例
+公有云固定 jump，预留一台跳板机。Apsara 在向导中选择 helper 时使用下方示例。选择 peering 时删除 existing_vpc_id 和 existing_vswitch_id，改用 apsara_peer_operator_vpc_id 指定操作机 VPC。两种路径互斥，需在现场复核 CIDR、路由和可用区。
 
 ```json
-{"base_domain":"example.net","region":"private-site","zones":["zone-a","zone-b"],"oss_bucket":"example-private","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","mirror_instance_type":"ecs.g7.xlarge","apsara_image_id":"m-example","apsara_oss_endpoint":"oss.example.net","profile":{"owner":"tenant1","organization":"org1","group":"group1","endpoints":{"ROS":"ros.example.net","ECS":"ecs.example.net","VPC":"vpc.example.net","RAM":"ram.example.net","CLOUDDNS":"dns.example.net","SLB":"slb.example.net"}}}
+{"base_domain":"example.net","region":"private-site","zones":["zone-a","zone-b"],"oss_bucket":"example-private","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","mirror_instance_type":"ecs.g7.xlarge","existing_vpc_id":"vpc-helper","existing_vswitch_id":"vsw-mirror","apsara_image_id":"m-example","apsara_oss_endpoint":"oss.example.net","profile":{"owner":"tenant1","organization":"org1","group":"group1","endpoints":{"ROS":"ros.example.net","ECS":"ecs.example.net","VPC":"vpc.example.net","RAM":"ram.example.net","CLOUDDNS":"dns.example.net","SLB":"slb.example.net"}}}
 ```
 
 ## 生成受控草案
@@ -62,7 +62,7 @@ ansible-playbook -i localhost, site-handoff.yml -e "bundle_file=$BUNDLE" -e "tru
 ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "expected_config=$CONFIG" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$APPROVAL_KEY" -e site_event=Authorized -e completed=0 -e "evidence_digest=$EVIDENCE" -e "event_output=$OUTPUT"
 ```
 
-需导入[双签验收记录](ACCESS.md#双签验收)时，先在阶段 5/6 运行 evidence，使用返回的摘要签署 Completed。
+需导入[双签验收记录](ACCESS.md#双签验收)时，前五次 Running 必须使用相应阶段的末检查点摘要。第六阶段最后一次交接后停在 5/6，依次复核作业证明、独立现场回归、只读健康检查、资产签名和索引，使用 evidence 返回的摘要签署 Completed。
 
 由批准原计划的 reviewer 在「实机安装」导入这个 JSON。用[现场授权包复核](FIELD.md#独立复核授权包)独立核对回执、配置和事件链。每次签发起一小时有效。按[续签与恢复](CONTINUITY.md#续签和异常恢复)维护完整链和当前摘要。之后每次以 PREVIOUS 指向上一条已登记的事件原件，对照界面显示的序号和摘要。EVENT、COUNT、SITE_KEY 按表设置，每次更换 OUTPUT 与 EVIDENCE。在对应签名机运行，不能把两把私钥放到同一台操作机。
 

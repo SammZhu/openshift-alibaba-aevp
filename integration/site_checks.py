@@ -26,7 +26,7 @@ def exercise_site(space,page,login,request,body):
         site=dict(base_domain="example.net",region=target["variables"]["region"],zones=["zone-a","zone-b","zone-c"],
                   oss_bucket="example-iso",aliyun_profile="site",control_plane_type="ecs.g7.xlarge")
         if target["domain"]=="apsara":
-            site.update(region="private-site",apsara_image_id="m-example",mirror_instance_type="ecs.g7.xlarge",
+            site.update(region="private-site",existing_vpc_id="vpc-helper",existing_vswitch_id="vsw-mirror",apsara_image_id="m-example",mirror_instance_type="ecs.g7.xlarge",
                         apsara_oss_endpoint="oss.example.net")
         site["profile"]=dict(owner="tenant1")
         if target["domain"]=="apsara":
@@ -117,6 +117,7 @@ def exercise_site(space,page,login,request,body):
         price=dict(estimateFen=estimate,steadyFen=estimate,peakHourlyFen=1,smokeGiB=60*int(target['diskTest']),monthlyFen=estimate+720,deltaFen=720,expires=now+500,
                    tasks=digest(compile_nodes(target)),capacity="c"*64,version=2,verdict="NOT_TESTED",
                    demand=dict(ecs=7,cpu=28,GiB=112,diskGiB=1340,lb=2,snapshot=1,nasGiB=20*int(target["diskTest"] and target["variables"]["csi_nas_enabled"])))
+        price["demand"].update({k:target["footprint"][k] for k in ("ecs","diskGiB","lb","snapshot","nasGiB")})
         report=dict(ticket=ticket,pricing=price,issued=now,expires=now+500,seal="a"*64,inventory="f"*64,flow=None,
                     stages=list(range(6)),count=4,verdict="NOT_TESTED")
         observation=signed(runner,report)
@@ -144,7 +145,7 @@ def exercise_site(space,page,login,request,body):
         assert run["completed"]==6 and len(run["logs"])==19 and run["logs"][-1]["status"]=="Passed" and not run["heldFen"]
         page.locator('#console[aria-busy="false"]').wait_for()
         page.locator("#logout").click()
-        add("Running",1)
+        add("Running",1,evidence=digest(1))
         assert "agent" not in request()["planning"]["site"]["targets"][0]
         request("site-agent","engineer",observation,409)
         request("site-authorization","reviewer",packet("Renewed",2,expires=now+900),409)
@@ -161,7 +162,7 @@ def exercise_site(space,page,login,request,body):
         add("Authorized",1)
         login("engineer")
         page.locator('[data-deploy=site]').click()
-        event=packet("Running",2)
+        event=packet("Running",2,evidence=digest(2))
         page.locator("#siteFile").set_input_files(dict(name="progress.json",mimeType="application/json",buffer=json.dumps(event).encode()))
         with page.expect_response("**/site-progress") as response:
             page.locator('[data-deploy=siteImport]').click()
@@ -174,10 +175,16 @@ def exercise_site(space,page,login,request,body):
         assert page.locator(".siteTarget").first.locator(".done").count()==2
         page.locator("#logout").click()
         for n in range(3,6):
-            add("Running",n)
+            add("Running",n,evidence=digest(n))
         from field_review import CHECKS
         checks={k:digest(k) for k in CHECKS if k!="dual-sign-release"}
-        add("Completed",6,evidence=digest(checks))
+        proof=signed(runner,dict(format="aevp-checkpoints/v1",subject=digest(wanted),config=config,
+                     grant=digest(previous),tasks=digest(compile_nodes(target)),seal=report["seal"],boundaries=[digest(i) for i in range(1,7)],
+                     jobs=sum(n["kind"]=="job" for n in compile_nodes(target)),cluster=digest("cluster"),serviceAccount=digest("sa"),
+                     workers=[digest(i) for i in range(target["variables"]["worker_zone_count"]*target["variables"]["replicas_per_zone"])],
+                     components={k:"sha256:"+digest(k) for k in ("capa","csi","ccm")},authority=digest("auditor"),
+                     installation=digest("installation"),issued=now,verdict="NOT_TESTED"))
+        add("Completed",6,evidence=digest([proof,checks]))
         request("site-progress","engineer",packet("Running",6),409)
         usage=dict(format="aevp-usage/v1",scope=wanted,event=digest(previous),captured=now,
                    monthlyFen=100,demand=[1,2,4,50,0,0],workers=[0]*body["handoff"][0]["variables"]["worker_zone_count"],
@@ -188,10 +195,12 @@ def exercise_site(space,page,login,request,body):
         cleared=dict(signed(runner,release),approval=signed(approval,release)["signature"])
         request("site-release","reviewer",cleared)
         checks["dual-sign-release"]=digest(cleared)
-        evidence=dict(format="aevp-review/v1",subject=digest(wanted),event=digest(previous),usage=digest(cleared),
+        evidence=dict(format="aevp-review/v2",proof=proof,subject=digest(wanted),event=digest(previous),usage=digest(cleared),
                       config=config,checks=checks,issued=now,mode="EvidenceOnly")
         report=dict(signed(runner,evidence),approval=signed(approval,evidence)["signature"])
         request("site-review","engineer",report,403)
+        bad=dict(evidence,proof=signed(runner,dict(proof["body"],jobs=0)))
+        request("site-review","reviewer",dict(signed(runner,bad),approval=signed(approval,bad)["signature"]),409)
         request("site-review","reviewer",dict(report,approval=report["signature"]),409)
         request("site-review","reviewer",report,409,account="south")
         login("reviewer")

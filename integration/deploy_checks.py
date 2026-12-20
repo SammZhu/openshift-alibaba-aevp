@@ -44,13 +44,14 @@ def exercise(page, server, request, keys, wait_for, finished):
     current_gate = page.locator("article > .depGate")
     current_gate.get_by_text("实机执行已锁定",exact=True).wait_for()
     if p["wizard"]["gate"]["material"]["status"] == "Verified":
-        current_gate.get_by_text("已验签 · 596 个源码文件",exact=True).wait_for()
+        current_gate.get_by_text(f"已验签 · {p['wizard']['gate']['material']['files']} 个源码文件",exact=True).wait_for()
     page.locator("[data-deploy=new]").click()
     page.locator("[data-deploy=next]").click()
     page.locator("#dep-name").fill("new-public")
     page.locator("#dep-method").select_option("Agent-based")
     assert page.locator("#dep-name").input_value() == "new-public"
     page.locator("#dep-rep").select_option("2")
+    page.locator("#dep-verify").select_option("1")
     page.locator('[data-deploy=target][data-id="1"]').click()
     page.locator("#dep-name").fill("new-private")
     page.locator("#dep-executor").select_option("AAP")

@@ -76,11 +76,14 @@ def compile_nodes(target,files=None):
                 args=dict(regression_mode=mode)
             elif task=="platform-worker-client":
                 add(stage,"approval",reason="worker-identity")
-                args=dict(worker_client_action="inspect")
+                args=dict(worker_client_action="create")
             require(re.fullmatch("[a-z0-9-]+",task) and not task.startswith(("99","teardown")))
             path="ansible/playbooks/"+task+".yml"
             require(files is None or "alibaba-openshift/"+path in files)
             add(stage,"job",playbook=path,variables=args)
+        if stage==4:
+            add(stage,"job",playbook="ansible/playbooks/platform-worker-client.yml",
+                variables=dict(worker_client_action="inspect"))
     require(stages[4]==(["apsara/10/10","platform-worker-client","apsara/12/12"] if target["domain"]=="apsara"
                         else ["10-prepare-worker-bootimage","platform-worker-client","12-capa-machinedeployment"]))
     require("platform-security-audit" in stages[2] and "platform-acceptance" in stages[5])

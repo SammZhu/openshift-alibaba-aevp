@@ -110,13 +110,21 @@ with mock(last_id=last_id) as (state, port):
                 project=1,ee=8,credential=4,group=7,image="fixture",remote=remote)
     grant=dict(issued=int(time.time())-1,expires=int(time.time())+300)
     records=[row]
+    node=dict(id=1,identifier="approval",workflow_job=remote,unified_job_template=3,job=71,
+              success_nodes=[],failure_nodes=[],always_nodes=[])
+    approval=dict(id=71,name="approval-test",status="successful",unified_job_template=3,timed_out=False)
+    flow=dict(seal="b"*64,nodes=[dict(identifier="approval",kind="approval",reason="test",success=[])])
     def lookup(route):
+        if route.endswith("/workflow_nodes/?page_size=100"):
+            return dict(results=[node],count=1,next=None,previous=None)
+        if route=="workflow_approvals/71/":
+            return approval
         if route==f"workflow_jobs/{remote}/":
             return row
         assert route=="workflow_job_templates/42/workflow_jobs/?page_size=100&order_by=-id"
         return dict(results=records,count=len(records),next=None,previous=None)
     def watch(actor,epoch):
-        return observe(connect,lookup,dict(seal="b"*64),policy,actor,epoch,grant,lambda:None)
+        return observe(connect,lookup,flow,policy,actor,epoch,grant,lambda:None)
     records.append(row)
     try:
         watch("observer-a",0)
@@ -136,6 +144,15 @@ with mock(last_id=last_id) as (state, port):
     with psycopg.connect(host=hosts[1],dbname="postgres",user="aevp",port=5432) as db:
         db.execute("UPDATE dispatch_owner SET deadline=clock_timestamp() WHERE job=%s",(observed["job"],))
     row["status"]="successful"
+    approval["timed_out"]=True
+    try:
+        watch("observer-b",1)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("timed out approval accepted")
+    approval["timed_out"]=False
     result=watch("observer-b",1)
+    assert result["verifiedNodes"]==1
     assert result["epoch"]==2 and result["status"]=="successful" and state["launches"]==1
     print("PASS: replicated claim, read-only outage, promoted standby, single AAP launch")

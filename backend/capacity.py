@@ -12,7 +12,7 @@ def reservation(plan, result):
         zones = item["zone"]
         rows.append(dict(target=row["name"], pool=row["pool"], demand=row["demand"],
                          net=item["net"], cloud=item["cloud"], isolated=plan["hubMode"] == "isolated",
-                         workers=[row["peak"] // zones]*zones))
+                         workers=row.get("footprint",{}).get("workers",[row["peak"] // zones]*zones)))
         if "deployment" in result:
             rows[-1]["slot"] = row["binding"]["slot"]
     return dict(targets=rows, monthlyFen=result["monthlyFen"])

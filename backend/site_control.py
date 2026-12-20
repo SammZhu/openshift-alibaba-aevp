@@ -129,7 +129,7 @@ def describe(db,space,rows,actor):
             if report:
                 try:
                     receipt,target,terminal,trust=identity(db,space,*ref)
-                    row["review"]=field_review.validate(report[0],trust,scope,terminal,usage[0])
+                    row["review"]=field_review.validate_saved(db,report[0],trust,scope,terminal,usage[0],target,receipt)
                 except (Conflict,KeyError,TypeError,ValueError,OSError):
                     row["reviewStale"]=True
         if row["state"]!="Authorized" or row["completed"] or (run and run[6]==row.get("latestDigest")):
@@ -280,8 +280,8 @@ def usage(db,space,packet,actor,release):
                                AND state IN ('Queued','Running')""",ref).fetchone())
         if release:
             require(not any(item["demand"]+item["workers"]+[item["monthlyFen"]]))
-            require(event["body"]["state"] in ("Reconciled","Abandoned","Revoked","Completed"))
-            require(previous and not previous[0]["body"]["released"])
+            require(event["body"]["state"] in site_events.TERMINAL)
+            require(previous and not previous[0]["body"]["released"] and previous[0]["body"]["event"]==digest(event))
         else:
             # Observed overruns are accepted, even above the cap, so new admissions stop.
             old=previous[1] if previous and not previous[0]["body"]["released"] else hold

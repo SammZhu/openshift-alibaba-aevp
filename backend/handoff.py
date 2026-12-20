@@ -31,7 +31,9 @@ def project(doc):
                  compute_count=0,teardown_confirmed=False,keep_image=True,oadp_enabled=False)
         entry = "site-apsara" if private else "site-agent" if v["installation_method"]=="Agent-based" else "site"
         outputs.append(dict(account=doc["account"],name=item["name"],domain=cloud,executor=item["route"]["executor"],
-                            source=plan["pins"]["source"],inventory=INVENTORY,variables=v,stages=item["stages"],
+                            source=plan["pins"]["source"],inventory=INVENTORY,network=item["network"],
+                            hubMode=doc["request"]["hubMode"],footprint=item["peak"],
+                            budgetFen=doc.get("budget",{}).get("monthlyFen",doc["result"]["monthlyFen"]),variables=v,stages=item["stages"],
                             diskTest=item["diskTest"],estimateFen=next(r["hourlyFen"]*720 for r in doc["result"]["targets"] if r["name"]==item["name"]),
                             playbooks=[entry+".yml"]+([] if private else ["site-post.yml"])))
     return outputs
@@ -42,6 +44,15 @@ def render(target, site):
     private = target["domain"]=="apsara"
     site=dict(site)
     profile=site.pop("profile",None)
+    network=target["network"]
+    require(network in (("helper","peering") if private else ("jump",)))
+    route={}
+    if private:
+        for key,prefix in ({"existing_vpc_id":"vpc","existing_vswitch_id":"vsw"} if network=="helper"
+                           else {"apsara_peer_operator_vpc_id":"vpc"}).items():
+            value=site.pop(key,"")
+            require(re.fullmatch(prefix+"-[a-zA-Z0-9-]{1,60}",value))
+            route[key]=value
     keys = {"base_domain","region","zones","oss_bucket","aliyun_profile","control_plane_type"}
     require(site.keys()==keys|({"apsara_oss_endpoint","apsara_image_id","mirror_instance_type"} if private else set()))
     data = target["variables"].copy()
@@ -74,7 +85,10 @@ def render(target, site):
     data["aevp_worker_peak"]={z:data["replicas_per_zone"]+int(i==0)
                               for i,z in enumerate(zones[:data["worker_zone_count"]])}
     if profile is not None:
-        return complete(data,profile,target)
+        data=complete(data,profile,target)
+        data.update(route)
+        data.update(aevp_network=network,enable_jump_host=not private,worker_system_disk_size=40,
+                    aevp_installer_sha=target["source"])
     return data
 
 
