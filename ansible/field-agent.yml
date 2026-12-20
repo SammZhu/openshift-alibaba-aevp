@@ -1,0 +1,41 @@
+---
+- name: Select only the signed target and locally reviewed inputs
+  ansible.builtin.set_fact:
+    agent_inputs: >-
+      {{ [(sealed.stdout | from_json).freeze,(sealed.stdout | from_json).expires | string,
+      current_grant,discovery_output,asset_manifest,asset_trust] }}
+    agent_flow: "{{ (compiled.stdout | from_json).digest if field_action == 'agent' and (sealed.stdout | from_json).executor == 'AAP' else '' }}"
+    agent_command: "{{ [ansible_playbook_python,'integration/onsite.py'] + field_args }}"
+- name: Write the differences even when the inventory gate blocks
+  when: field_action == 'reconcile'
+  block:
+    - ansible.builtin.command:
+        argv: "{{ agent_command + ['reconcile'] + agent_inputs + [diff_file,'','','',''] }}"
+        chdir: "{{ playbook_dir }}"
+      register: comparison
+    - ansible.builtin.debug:
+        msg: "{{ comparison.stdout | from_json }}"
+    - ansible.builtin.assert:
+        that: (comparison.stdout | from_json).matched
+        fail_msg: Review the private difference file. Never delete, clear or release on a mismatch.
+- name: Check all six local stages and sign a readiness observation
+  when: field_action == 'agent'
+  block:
+    - ansible.builtin.command:
+        argv: "{{ agent_command + ['prepare'] + agent_inputs + ['',agent_ticket,'',agent_flow,''] }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: admission
+    - ansible.builtin.include_tasks: field-stage.yml
+      loop: [0,1,2,3,4,5]
+      loop_control:
+        loop_var: stage_index
+    - name: Recheck independently signed inventory and latest grant before signing
+      ansible.builtin.command:
+        argv: >-
+          {{ agent_command + ['finish'] + agent_inputs +
+          [agent_output,agent_ticket,site_key,agent_flow,(admission.stdout | from_json).intent] }}
+        chdir: "{{ playbook_dir }}"
+      register: observation
+    - ansible.builtin.debug:
+        msg: "{{ observation.stdout | from_json }}"

@@ -118,6 +118,8 @@ def controller_fixture(flow):
         rows.append(dict(id=i,identifier=node["identifier"],unified_job_template=i,extra_data={},
             summary_fields=dict(unified_job_template=dict(type=kind)),always_nodes=[],failure_nodes=[],
             success_nodes=[i+1] if node["success"] else []))
+        for relation in ("credentials","instance_groups"):
+            data[f"workflow_job_template_nodes/{i}/{relation}/?page_size=100"]=page()
         path=f"{kind}s/{i}/"
         if gate:
             data[path]=dict(id=i,name=node["identifier"]+"-"+node["reason"],timeout=1200)
@@ -145,6 +147,10 @@ def workflow(domain):
     flow=graph(target,files,"a"*64,"c"*64)
     cfg,data,rows=controller_fixture(flow)
     assert inspect(data.__getitem__,flow,cfg)==digest(flow)
+    injected=data["workflow_job_template_nodes/11/credentials/?page_size=100"]
+    injected.update(results=[dict(id=88)],count=1)
+    rejected(lambda:inspect(data.__getitem__,flow,cfg))
+    injected.update(results=[],count=0)
     from install_transport import commands
     stage=commands(dict(target,variables=dict(installation_method="Agent-based")),4)
     assert len(stage)==3 and stage[1][0]=="platform-worker-client.yml"

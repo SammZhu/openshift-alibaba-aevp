@@ -58,17 +58,31 @@ def graph(target,files,seal,config):
                 nodes=nodes,launch=False,verdict="NOT_TESTED")
 
 
+def get(call,kind,ident):
+    require(type(ident) is int and ident>0)
+    row=call(f"{kind}/{ident}/")
+    require(row["id"]==ident)
+    return row
+
+def dependencies(call,flow,cfg):
+    org=cfg["organization"]
+    require(type(org) is int and org>0 and cfg["domain"]==flow["domain"])
+    require(get(call,"inventories",cfg["inventory"])["organization"]==org)
+    meta=call(f"inventories/{cfg['inventory']}/variable_data/")
+    require(meta==dict(aevp_domain=flow["domain"],aevp_config=flow["config"],aevp_seal=flow["seal"]))
+    project=get(call,"projects",cfg["project"])
+    require(project["organization"]==org and project["scm_revision"]==flow["source"]
+            and project["scm_update_on_launch"] is False)
+    require(get(call,"credentials",cfg["credential"])["organization"]==org)
+    require(re.fullmatch(r"[\w./:-]+@sha256:[a-f0-9]{64}",cfg["image"])
+            and get(call,"execution_environments",cfg["ee"])["image"]==cfg["image"])
+
+
 def inspect(call,flow,cfg):
     def page(path):
         result=call(path+"/?page_size=100")
         require(result["count"]==len(result["results"]) and not result["next"] and not result["previous"])
         return result["results"]
-
-    def get(kind,ident):
-        require(type(ident) is int and ident>0)
-        row=call(f"{kind}/{ident}/")
-        require(row["id"]==ident)
-        return row
 
     def clean(row,path,variables=None):
         require(row["inventory"]==cfg["inventory"] and row["allow_simultaneous"] is False
@@ -79,39 +93,32 @@ def inspect(call,flow,cfg):
         require(digest({} if raw in ("","---") else json.loads(raw,object_pairs_hook=unique))==digest(variables or {}))
 
     wf=cfg["workflow"]
-    org=cfg["organization"]
-    require(type(org) is int and org>0 and cfg["domain"]==flow["domain"])
-    require(get("inventories",cfg["inventory"])["organization"]==org)
-    meta=call(f"inventories/{cfg['inventory']}/variable_data/")
-    require(meta==dict(aevp_domain=flow["domain"],aevp_config=flow["config"],aevp_seal=flow["seal"]))
-    project=get("projects",cfg["project"])
-    require(project["organization"]==org and project["scm_revision"]==flow["source"]
-            and project["scm_update_on_launch"] is False)
-    require(get("credentials",cfg["credential"])["organization"]==org)
-    require(re.fullmatch(r"[\w./:-]+@sha256:[a-f0-9]{64}",cfg["image"])
-            and get("execution_environments",cfg["ee"])["image"]==cfg["image"])
-    workflow=get("workflow_job_templates",wf)
+    dependencies(call,flow,cfg)
+    workflow=get(call,"workflow_job_templates",wf)
     root=f"workflow_job_templates/{wf}"
-    require(workflow["organization"]==org)
+    require(workflow["organization"]==cfg["organization"])
     clean(workflow,root)
     rows=page(root+"/workflow_nodes")
     mapping={row["identifier"]:row for row in rows}
     require(len(mapping)==len(rows)==len(flow["nodes"]) and len({r["id"] for r in rows})==len(rows))
     for node in flow["nodes"]:
         actual=mapping[node["identifier"]]
+        require(type(actual["id"]) is int and actual["id"]>0)
+        for relation in ("credentials","instance_groups"):
+            require(not page(f"workflow_job_template_nodes/{actual['id']}/{relation}"))
         require(actual["success_nodes"]==[mapping[n]["id"] for n in node["success"]]
                 and not actual["failure_nodes"] and not actual["always_nodes"] and not actual.get("inventory")
                 and not actual.get("scm_branch") and not actual.get("limit") and not actual.get("job_tags")
-                and not actual.get("skip_tags") and not actual["extra_data"])
+                and not actual.get("skip_tags") and not actual.get("job_type") and not actual["extra_data"])
         ident=actual["unified_job_template"]
         kind=actual["summary_fields"]["unified_job_template"]["type"]
         if node["kind"]=="approval":
             require(kind=="workflow_approval_template")
-            gate=get("workflow_approval_templates",ident)
+            gate=get(call,"workflow_approval_templates",ident)
             require(gate["name"]==node["identifier"]+"-"+node["reason"] and type(gate["timeout"]) is int and 0<gate["timeout"]<=1800)
             continue
         require(kind=="job_template")
-        job=get("job_templates",ident)
+        job=get(call,"job_templates",ident)
         path=f"job_templates/{ident}"
         clean(job,path,node["variables"])
         require(job["playbook"]==node["playbook"] and job["execution_environment"]==cfg["ee"]
@@ -123,7 +130,7 @@ def inspect(call,flow,cfg):
     return digest(flow)
 
 
-def main(args,seal,expiry,archive,output,policy,observer):
+def compiled(args,seal,expiry,archive):
     scope,_,event=verify(*args)
     expiry=int(expiry)
     require(time.time()<expiry<=event["expires"])
@@ -135,6 +142,12 @@ def main(args,seal,expiry,archive,output,policy,observer):
     require(fingerprint(raw)==json.loads(INDEX.read_bytes()))
     with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as tar:
         flow=graph(target,set(tar.getnames()),seal,args[7])
+    return flow,event
+
+
+def main(args,seal,expiry,archive,output,policy,observer,current):
+    expiry=int(expiry)
+    flow,event=compiled(args,seal,expiry,archive)
     path=Path(output)
     require(path.is_absolute() and path.parent.resolve(strict=True)==path.parent)
     if policy:
@@ -145,6 +158,8 @@ def main(args,seal,expiry,archive,output,policy,observer):
         settings=json.loads(private(observer),object_pairs_hook=unique) if observer else None
         def guard():
             require(time.time()<expiry)
+            if current:
+                require(private(current).decode().strip()==args[-1])
             if observer:
                 require(private(settings["current"]).decode().strip()==args[-1])
         def get(route):

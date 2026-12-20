@@ -109,6 +109,16 @@ def describe(db,space,rows,actor):
         if usage:
             row["usage"]=dict(observation=usage[0]["body"],latest=digest(usage[0]),
                               heldFen=0 if usage[2] else usage[1]["monthlyFen"])
+        if row["state"]=="Authorized" and not row["completed"]:
+            import agent_report
+            row["ticket"]=agent_report.ticket(scope,row,row["latestDigest"])
+            agent=db.execute("SELECT packet FROM site_agent_reports WHERE anchor=%s",(row["latestDigest"],)).fetchone()
+            if agent:
+                try:
+                    _,_,grant,trust=identity(db,space,*ref)
+                    row["agent"]=agent_report.validate(agent[0],grant,trust[1])
+                except (Conflict,KeyError,TypeError,ValueError,OSError):
+                    row["agentStale"]=True
         if row["state"]=="Completed" and usage:
             import field_review
             report=db.execute("SELECT packet FROM field_reviews WHERE subject=%s",(row["subject"],)).fetchone()

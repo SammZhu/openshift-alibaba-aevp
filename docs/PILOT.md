@@ -16,7 +16,7 @@ ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS
 ansible-playbook -i localhost, verify-enterprise.yml
 ```
 
-冻结后按[首次接入](ACCESS.md)进行候选发现、AAP 安装工作流复核和双签验收。
+冻结后按[接入向导](CLOSURE.md)对账、配置 AAP 安装模板和运行代理，按[首次接入](ACCESS.md)复核签名与双签验收。
 
 ## 冻结和复核
 

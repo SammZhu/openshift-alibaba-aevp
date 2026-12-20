@@ -1,0 +1,21 @@
+---
+- name: Stop at each boundary if authorization has changed
+  ansible.builtin.command:
+    argv: "{{ agent_command + ['guard'] + agent_inputs + ['','','','',''] }}"
+    chdir: "{{ playbook_dir }}"
+  changed_when: false
+- name: Execute the packaged domain assertion without site inventory or arbitrary commands
+  vars:
+    target: "{{ admission.stdout | from_json }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+      - -i
+      - localhost,
+      - "ansible/playbooks/aevp-{{ target.domain }}.yml"
+      - -e
+      - "{{ {'aevp_stage':stage_index,'aevp_domain':target.domain,'aevp_intent':target.intent,'aevp_config':target.config} | to_json }}"
+    chdir: "{{ playbook_dir }}"
+  changed_when: false
+  register: stage_result
+  failed_when: stage_result.rc != 0 or 'NOT_TESTED' not in stage_result.stdout

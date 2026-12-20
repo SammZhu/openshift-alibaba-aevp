@@ -106,6 +106,27 @@ def exercise_site(space,page,login,request,body):
         original.write_bytes(b"fixture")
         login("engineer")
         page.locator('[data-deploy=site]').click()
+        page.locator('[data-deploy=intake]').first.click()
+        with page.expect_download() as download:
+            page.locator('[data-deploy=ticket]').click()
+        ticket=json.loads(download.value.path().read_bytes())
+        assert ticket["subject"]==digest(wanted) and ticket["grant"]==digest(previous)
+        report=dict(ticket=ticket,issued=now,expires=now+500,seal="a"*64,inventory="f"*64,flow=None,
+                    stages=list(range(6)),count=4,verdict="NOT_TESTED")
+        observation=signed(runner,report)
+        request("site-agent","reviewer",observation,403)
+        request("site-agent","engineer",observation,409,account="south")
+        for bad in (dict(stages=[0]),dict(expires=now-1),dict(ticket=dict(ticket,live=True))):
+            request("site-agent","engineer",signed(runner,dict(report,**bad)),409)
+        for title in ("库存对账","Local 隔离","回传与归档"):
+            page.locator('[data-deploy=intakeNext]').click()
+            assert title in page.locator(".intake h3").inner_text()
+        page.locator("#agentFile").set_input_files(dict(name="agent.json",mimeType="application/json",buffer=json.dumps(observation).encode()))
+        with page.expect_response("**/site-agent") as response:
+            page.locator('[data-deploy=agentImport]').click()
+        assert response.value.ok
+        page.get_by_text("已核验代理签名",exact=False).first.wait_for()
+        request("site-agent","engineer",observation,409)
         page.locator(".dispatchCheck summary").first.click()
         with page.expect_response("**/site-check-start") as response:
             page.locator('[data-deploy=verifySite]').first.click()
@@ -116,6 +137,8 @@ def exercise_site(space,page,login,request,body):
         page.wait_for_function("!busy")
         page.locator("#logout").click()
         add("Running",1)
+        assert "agent" not in request()["planning"]["site"]["targets"][0]
+        request("site-agent","engineer",observation,409)
         add("Unknown",1)
         request("site-progress","engineer",packet("Running",2),409)
         request("site-authorization","reviewer",packet("Authorized",1),409)

@@ -1,7 +1,7 @@
 'use strict'
-let siteMode, draft, step, editing, activeDraft, submitted
+let intake, siteMode, draft, step, editing, activeDraft, submitted
 function clearDeployment(){
-  siteMode=false;draft=null; step=0; editing=false; activeDraft=0; submitted=null
+  intake=null;siteMode=false;draft=null; step=0; editing=false; activeDraft=0; submitted=null
 }
 clearDeployment()
 const deployNames=['选择环境','配置集群','核对与送审','执行与验收']
@@ -47,7 +47,7 @@ function deploy(){
     if(p.site.targets.some(t=>['Queued','Running'].includes(t.run?.state))){
       setTimeout(function pollSite(){
         if(model?.planning!==p||!siteMode||tab!=='deploy')return
-        if(busy||$('siteFile')?.files?.length||document.querySelector('article details[open]'))return setTimeout(pollSite,1700)
+        if(busy||$('siteFile')?.files?.length||$('agentFile')?.files?.length||document.querySelector('article details[open]'))return setTimeout(pollSite,1700)
         request()
       },1700)
     }
@@ -181,6 +181,33 @@ document.addEventListener('change',e=>{
 async function deploymentAction(b){
   const cmd=b.dataset.deploy,id=b.dataset.id,p=model.planning
   if(cmd==='site'||cmd==='simulation'){siteMode=cmd==='site';return render()}
+  if(['intake','intakeBack','intakeNext','ticket','agentImport'].includes(cmd)){
+    const target=p.site.targets.find(t=>t.subject===id)
+    if(!target)return
+    if(cmd==='intake'){intake=intake?.subject===id?null:{subject:id,index:0};return render()}
+    if(intake?.subject!==id)return
+    if(cmd==='intakeBack'||cmd==='intakeNext'){
+      intake.index=Math.max(0,Math.min(3,intake.index+(cmd==='intakeNext'?1:-1)))
+      return render()
+    }
+    if(!target.ticket||Date.now()>=target.expires*1000)return notify('请刷新并核对授权。')
+    if(cmd==='ticket'){
+      const link=document.createElement('a')
+      link.href=URL.createObjectURL(new Blob([JSON.stringify(target.ticket,null,2)],{type:'application/json'}))
+      link.download='ticket-'+target.scope.name+'.json'
+      link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1500)
+      return
+    }
+    const file=$('agentFile')?.files[0], prior=model
+    if(!file||file.size>16384)return notify('请选择 16 KiB 以内的代理回执。')
+    try{
+      const raw=await file.text()
+      const task=JSON.parse(raw).body.ticket
+      if(task.subject!==id||task.grant!==target.latestDigest)return notify('回执与所选目标或授权不符。')
+      if(model===prior&&tab==='deploy'&&siteMode&&intake?.subject===id)return request('site-agent',raw)
+    }catch{return notify('无法读取代理回执。')}
+    return
+  }
   if(cmd==='stopSite')return request('site-check-stop',{id})
   if(cmd==='verifySite'){
     const t=p.site.targets.find(x=>x.preview===id)
@@ -231,6 +258,30 @@ async function deploymentAction(b){
   render()
 }
 
+function intakeGuide(t){
+  const id=t.subject, open=intake?.subject===id, aap=t.scope.executor==='AAP'
+  const trigger=depButton('intake',open?'收起接入向导':'授权环境接入向导',id)
+  const result=t.agent?'<p class="agentResult">已核验代理签名 · '+t.agent.count+' 项资产匹配 · 六阶段离线检查 · 有效至 '+
+    esc(new Date(t.agent.expires*1000).toLocaleString())+'</p>':t.agentStale?'<p class="issue">回执过期或信任已变化，停止接入并重新授权。</p>':''
+  const head='<div class="row">'+trigger+result+'</div>'
+  if(!open)return head
+  const i=intake.index, steps=['独立授权','库存对账',aap?'AAP 工作流':'Local 隔离','回传与归档']
+  const body=[
+    '<p>核对专用账号、网络、预算和恢复负责人。由复核员登记初次授权，再用 site-field.yml 的 inspect 验签冻结材料。</p>'+
+    (t.ticket?'<p>配置 '+esc(t.config.slice(0,12))+' · 授权 '+esc(t.latestDigest.slice(0,12))+' · 任务单不含凭据</p>'+
+      depButton('ticket','下载代理任务单',id,true,Date.now()>=t.expires*1000):'<p>仅初次授权有效且进度为零时提供任务单。</p>'),
+    '<p>在操作机执行 discover。独立审核员核对资源归属后签署完整库存，再执行 reconcile。漏列、多出或类型冲突均须停止。</p>',
+    aap?'<p>先执行 flow 和 plan-flow，审批摘要后用 create-flow 创建专用模板。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
+      '<p>使用集群专用工作目录，核对 Inventory、配置与 Worker 权限。Local 路径无需配置 AAP。</p>',
+    '<p>在受控操作机执行 agent。回执仅证明离线检查，不能启动安装。完成双签验收后使用 pack 和 verify-pack 归档。</p>'+
+    (t.ticket&&!t.agent&&!t.agentStale&&model.permissions.includes('site-agent')?
+      '<div class="row"><input type="file" id="agentFile" aria-label="代理回执" accept=".json">'+depButton('agentImport','导入代理回执',id,true)+'</div>':'')
+  ]
+  return head+'<div class="intake"><div class="depSteps">'+steps.map((name,n)=>'<span class="'+(i===n?'current':'')+'">'+(n+1)+' · '+name+'</span>').join('')+
+    '</div><h3>'+esc(t.scope.name)+' · '+steps[i]+'</h3>'+body[i]+'<div class="space"><small>操作指引 · 参见 docs/CLOSURE.md · NOT_TESTED</small><div class="row">'+
+    depButton('intakeBack','上一步',id,false,!i)+depButton('intakeNext','下一步',id,false,i===3)+'</div></div></div>'
+}
+
 function sitePanel(p){
   const site=p.site
   const labels={Pending:'待现场授权',Authorized:'授权已登记',Running:'执行中',Expired:'授权过期',Completed:'已报告完成',
@@ -259,7 +310,7 @@ function sitePanel(p){
         '<p>接入顺序　核验冻结材料 → 只读身份与标签发现 → 独立审核归属 → 核对安装流程与 Worker 授权</p>'+
         '<p>交付源码、组合锁、配置与授权链须独立验签。'+(payload?'镜像报告已关联，仍需现场复核。':'缺少完整镜像报告。')+'</p>'+
         '<p>核对节点就绪、网络与身份、Worker 扩缩容及归属、CSI 读写与恢复、停用与卸载保护、费用与回收。离线结果均为 NOT_TESTED。</p></details>'+
-        dispatchPanel(t)+
+        intakeGuide(t)+dispatchPanel(t)+
         '<details><summary>核对范围、事件链和交付摘要</summary><pre>'+esc(JSON.stringify(t,null,2))+'</pre></details>'+
         '<button data-download="receipt" data-id="'+entry.digest+'">下载签名交付回执</button></section>'
     }).join('')||'<section class="panel">暂无交付目标。请先完成一次新版部署演练。</section>')
