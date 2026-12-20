@@ -23,7 +23,7 @@ ansible-playbook -i localhost, site-handoff.yml -e "bundle_file=$BUNDLE" -e "tru
 
 ## 中止与对账
 
-「中止联调并保留预算」阻止后续阶段。执行器在检查点发现失权后中断本地进程并请求撤销租约。超时、进程重启或结果不明时保留预留，禁止自动重试或切换到 Local。该操作不证明外部作业已取消。先按远端编号、集群 UID、云资源归属及账单核对现场。按现场指南登记 Failed 或 Unknown，再登记 Reconciled 或 Abandoned。也可由原审批方撤销授权。若要重跑联调，先完成零占用双签释放，在 Reconciled 后重新授权，仍须通过原冻结窗口检查。过期须重新评估。现场已有资源时不得用零值绕过对账。
+「中止联调并保留预算」阻止后续阶段。执行器在检查点发现失权后中断本地进程并请求撤销租约。超时、进程重启或结果不明时保留预留，禁止自动重试或切换到 Local。该操作不证明外部作业已取消。先按远端编号、集群 UID、云资源归属及账单核对现场。按现场指南登记 Failed 或 Unknown，再登记 Reconciled 或 Abandoned。也可由原审批方撤销授权。若需继续原作业，在 Reconciled 后重新授权并保留占用，仍须通过原冻结窗口检查。新试点须独立评估和预留。过期须重新评估。现场已有资源时不得用零值绕过对账。
 
 ## 用量和双签释放
 
@@ -41,7 +41,7 @@ captured 为 UTC Unix 秒，不能早于当前事件或上次采集，导入时�
 ansible-playbook -i localhost, site-usage.yml -e usage_action=observe -e "usage_input=$OBSERVATION" -e "current_event=$CURRENT_EVENT" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$RUNNER_KEY" -e "usage_output=$USAGE"
 ```
 
-每一维取原计划和本轮历次观测的最大值。超额也记账，阻止新增超限预留。单签零值不会释放。确认资源已清零后，CURRENT_EVENT 必须为 Reconciled、Revoked、Abandoned 或 Completed。ZERO 为新的清零观测文件，格式同上，数量与费用全部为零。USAGE 为最近已导入的用量包，至少需要一份。执行方签署 RELEASE 后，审批方在独立签名机核对事件、证据和上次摘要，再签署 APPROVED。最后由原 reviewer 选择「导入双签释放证明」。
+每一维取原计划和本轮历次观测的最大值。超额也记账，阻止新增超限预留。单签零值不会释放。确认资源已清零后，CURRENT_EVENT 必须为 Revoked、Abandoned 或 Completed。Reconciled 仍可重试，继续保留占用。ZERO 为新的清零观测文件，格式同上，数量与费用全部为零。USAGE 为最近已导入的同一终态用量包，至少需要一份。执行方签署 RELEASE 后，审批方在独立签名机核对事件、证据和上次摘要，再签署 APPROVED。最后由原 reviewer 选择「导入双签释放证明」。
 
 ```sh
 ansible-playbook -i localhost, site-usage.yml -e usage_action=release -e "usage_input=$ZERO" -e "previous_usage=$USAGE" -e "current_event=$CURRENT_EVENT" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$RUNNER_KEY" -e "usage_output=$RELEASE"

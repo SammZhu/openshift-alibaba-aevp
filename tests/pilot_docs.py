@@ -1,0 +1,33 @@
+"""Parse published commands as shell tokens, without executing field commands."""
+from pathlib import Path
+import re
+import shlex
+import yaml
+
+root=Path(__file__).resolve().parents[1]
+play=yaml.safe_load((root/"site-field.yml").read_text())[0]
+conditions=play["tasks"][0]["ansible.builtin.assert"]["that"]
+line,=[c for c in conditions if c.startswith("field_action in ")]
+actions=set(yaml.safe_load(line.partition(" in ")[2]))
+seen=set()
+order=[]
+for path in ["README.md"]+["docs/"+name+".md" for name in
+        ("OPERATIONS","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+    doc=(root/path).read_text()
+    for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
+        for raw in block.replace("\\\n"," ").splitlines():
+            if not raw.startswith("ansible-playbook "):
+                continue
+            command=shlex.split(raw)
+            for token in command:
+                if token.endswith(".yml") and "=" not in token and "$" not in token:
+                    assert (root/token.removeprefix("@")).is_file(),(path,token)
+            if "site-field.yml" in command:
+                action,=[x.split("=",1)[1] for x in command if x.startswith("field_action=")]
+                assert action in actions and "@$FIELD_VARS" in command,(path,action)
+                seen.add(action)
+                if path=="docs/ACCESS.md":
+                    order.append(action)
+assert actions==seen,actions-seen
+assert order[-7:]==["prove-jobs","cluster-health","sign-measurements","index-evidence","evidence","attest","countersign"]
+print("PASS: documented playbooks and",len(actions),"field actions")

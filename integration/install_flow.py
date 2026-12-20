@@ -23,7 +23,7 @@ def graph(target,files,seal,config):
     require(target["executor"]=="AAP")
     nodes=compile_nodes(target,files)
     return dict(format="aevp-install-flow/v2",seal=seal,config=config,source=target["source"],domain=target["domain"],
-                nodes=nodes,stateContract="inventory+group_vars+state/v3",launch=False,verdict="NOT_TESTED")
+                nodes=nodes,stateContract="inventory+group_vars+state/v4",launch=False,verdict="NOT_TESTED")
 
 
 def get(call,kind,ident):

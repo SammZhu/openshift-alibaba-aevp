@@ -59,6 +59,8 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 **[首次实机验收准备](PILOT.md)**　在「实机安装」逐目标查看验收范围。准备签名源码包和完整镜像报告后再生成计划。独立复核员使用 site-field.yml 冻结或检查交付材料。site-workflow.yml 仅初始化[隔离验证项目](PILOT.md#aap-专用工作流)。上游安装模板使用[独立配置入口](CLOSURE.md#专用工作流)。
 
+**P0-N 验收复核**　无现场时按[离线回归](CLOSURE.md#离线回归)验证两域。隔离试点按[双签验收](ACCESS.md#双签验收)准备现场证明。界面区分作业进度、清零和验收。核对作业数与末检查点，禁止用离线结果作实机结论。
+
 **P0-M 试点准备**　先按[三仓候选](CONTINUITY.md#三仓候选)核对两个版本集合。现场向导显示峰值与基线价格。每个节点使用独立审批和工作目录，Local 使用 [local-record](CONTINUITY.md#隔离作业交接)。结果不明时清空执行授权，使用 audit-job 核对租约。用量双签后下载 Portal 释放回执，再按[释放步骤](CONTINUITY.md#续签和异常恢复)操作。旧现场目录和 v1 检查点不能直接复用。
 
 **离线演练**　先查看[安装交付包与执行门禁](#安装交付包与执行门禁)。　按[项目控制台](#项目控制台)前 3 步启用 Lite，保持服务运行。使用同一租户的 engineer 和 reviewer 分别登录。无需已注册集群、AAP、ACM 或 GitOps。使用内置样例授权，外部授权元数据模式仅可估算。以下流程与单文件原型的 JSON 导入相互独立。

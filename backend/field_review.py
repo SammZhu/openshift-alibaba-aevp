@@ -5,6 +5,7 @@ import time
 
 from psycopg.types.json import Jsonb
 from delivery import LOCK
+import pilot_proof
 from receipts import digest,require,check_signature
 from repository import Conflict
 
@@ -16,8 +17,8 @@ def validate(packet,trust,scope,terminal,usage):
     body=packet["body"]
     for key,role in zip(trust,("approval","signature"),strict=True):
         check_signature(key,dict(body=body,signature=packet[role]))
-    require(set(body)=={"format","subject","event","usage","config","checks","issued","mode"}
-            and body["format"]=="aevp-review/v1" and body["mode"]=="EvidenceOnly"
+    require(set(body)=={"format","proof","subject","event","usage","config","checks","issued","mode"}
+            and body["format"]=="aevp-review/v2" and body["mode"]=="EvidenceOnly"
             and body["subject"]==digest(scope) and body["event"]==digest(terminal)
             and body["usage"]==digest(usage) and body["config"]==terminal["body"]["config"])
     event=terminal["body"]
@@ -38,8 +39,24 @@ def validate(packet,trust,scope,terminal,usage):
     checks=body["checks"]
     require(type(checks) is dict and set(checks)==set(CHECKS) and checks["dual-sign-release"]==digest(usage))
     require(all(re.fullmatch("[a-f0-9]{64}",v) for v in checks.values()) and len(set(checks.values()))==len(CHECKS))
-    require(event["evidence"]==digest({k:v for k,v in checks.items() if k!="dual-sign-release"}))
-    return dict(digest=digest(packet),issued=body["issued"],count=len(checks),mode="EvidenceOnly")
+    proof=check_signature(trust[1],body["proof"])
+    require(proof["grant"]==event["previous"] and proof["subject"]==body["subject"]
+            and proof["config"]==body["config"] and proof["issued"]<=event["issued"]
+            and event["evidence"]==digest([body["proof"],{k:v for k,v in checks.items() if k!="dual-sign-release"}]))
+    return dict(digest=digest(packet),issued=body["issued"],count=len(checks),jobs=proof["jobs"],boundary=proof["boundaries"][-1],mode="EvidenceOnly")
+
+
+def validate_saved(db,packet,trust,scope,terminal,usage,target,receipt):
+    result=validate(packet,trust,scope,terminal,usage)
+    proof=pilot_proof.validate(packet["body"]["proof"],target,scope,terminal["body"]["config"],
+                               terminal["body"]["previous"],trust[1])
+    if receipt["gate"]["material"]["status"]=="Verified":
+        require(proof["components"]==receipt["gate"]["reports"]["payload"]["summary"][scope["domain"]]["components"])
+    events=[r[0] for r in db.execute("""SELECT envelope FROM site_events WHERE execution=%s AND attempt=%s
+            AND target=%s ORDER BY sequence""",(scope["execution"],scope["attempt"],scope["name"]))]
+    require(digest(events[-1])==digest(terminal) and events[-2]["body"]["issued"]<=proof["issued"]
+            and proof["boundaries"][:5]==[p["body"]["evidence"] for p in events if p["body"]["state"]=="Running"])
+    return result
 
 
 def review(db,space,packet,actor):
@@ -50,9 +67,9 @@ def review(db,space,packet,actor):
         usage=db.execute("SELECT packet FROM site_usage WHERE subject=%s ORDER BY sequence DESC LIMIT 1",(subject,)).fetchone()
         require(usage)
         scope=usage[0]["body"]["scope"]
-        receipt,_,terminal,trust=site_control.identity(db,space,scope["execution"],scope["attempt"],scope["name"])
+        receipt,target,terminal,trust=site_control.identity(db,space,scope["execution"],scope["attempt"],scope["name"])
         require(receipt["reviewer"]==actor and actor!=receipt["actor"])
-        validate(packet,trust,terminal["body"]["scope"],terminal,usage[0])
+        validate_saved(db,packet,trust,terminal["body"]["scope"],terminal,usage[0],target,receipt)
         require(db.execute("""INSERT INTO field_reviews(subject,terminal,packet,imported_by) VALUES (%s,%s,%s,%s)
             ON CONFLICT DO NOTHING""",(subject,digest(terminal),Jsonb(packet),actor)).rowcount==1)
     except (KeyError,IndexError,TypeError,ValueError,OSError,OverflowError) as exc:

@@ -114,7 +114,7 @@ def reserve(folder,row,stock,write):
         saved=db.execute("SELECT rowdata,released FROM holds WHERE subject=?",(row["subject"],)).fetchone()
         if saved:
             prior=json.loads(saved[0])
-            require(not saved[1] and prior["pool"]==pool and prior["seal"]==row["seal"] and
+            require(not saved[1] and prior.get("authority")==row.get("authority") and prior["pool"]==pool and prior["seal"]==row["seal"] and
                     (prior==row or (write and row["sequence"]>=prior["sequence"] and row["captured"]>=prior["captured"]
                      and (row["sequence"]>prior["sequence"] or version>prior["version"]))))
         else:
@@ -138,24 +138,33 @@ def reserve(folder,row,stock,write):
             db.execute("INSERT OR REPLACE INTO holds VALUES(?,?,?,NULL)",(row["subject"],pool,encode(row).decode()))
 
 
-def release(args,scope,event,folder,path,previous,ack,current):
-    packet=read(path)
+def check_release(args,scope,event,packet,previous,ack,fresh):
     body=packet["body"]
     for i,role in ((8,"approval"),(9,"signature")):
         check_signature(load_pem_public_key(regular(args[i],4096)),dict(body=body,signature=packet[role]))
     require(set(packet)=={"body","approval","signature"} and event["state"] in ("Abandoned","Completed","Revoked") and body["format"]=="aevp-usage/v1"
             and body["event"]==args[-1] and digest(scope)==digest(body["scope"]) and body["released"] is True
             and re.fullmatch("[a-f0-9]{64}",body["previous"]) and re.fullmatch("[a-f0-9]{64}",body["evidence"])
-            and event["issued"]<=amount(body["captured"])<=time.time()<body["captured"]+900
+            and event["issued"]<=amount(body["captured"])<=time.time() and (not fresh or time.time()<body["captured"]+900)
             and len(body["demand"])==6 and 1<=len(body["workers"])<=3 and amount(body["sequence"])>1
             and all(amount(n)==0 for n in body["demand"]+body["workers"]+[body["monthlyFen"]]))
     prior=read(previous)
     old=check_signature(load_pem_public_key(regular(args[9],4096)),prior)
     require(old["format"]=="aevp-usage/v1" and old["released"] is False and digest(old["scope"])==digest(scope)
-            and digest(prior)==body["previous"] and old["sequence"]+1==body["sequence"] and old["captured"]<=body["captured"])
+            and old["event"]==args[-1] and digest(prior)==body["previous"] and old["sequence"]+1==body["sequence"] and old["captured"]<=body["captured"])
     subject=digest(scope)
     require(check_signature(load_pem_public_key(regular(args[1],4096)),read(ack))==
             dict(format="aevp-release-ack/v1",subject=subject,event=args[-1],release=digest(packet),sequence=body["sequence"]))
+    require(len(old["workers"])==len(body["workers"]) and len(old["demand"])==6 and
+            all(amount(n)>=0 for n in old["demand"]+old["workers"]+[old["monthlyFen"]])
+            and event["issued"]<=old["captured"])
+
+
+def release(args,scope,event,folder,path,previous,ack,current):
+    packet=read(path)
+    check_release(args,scope,event,packet,previous,ack,True)
+    subject=digest(scope)
+    body=packet["body"]
     with closing(ledger(folder)) as db,db:
         require(private(current).decode().strip()==args[-1] and not db.execute(
             "SELECT 1 FROM leases WHERE subject=? UNION ALL SELECT 1 FROM job_bindings WHERE subject=?",
@@ -185,7 +194,7 @@ def run(args,mode,seal,expiry,current,authority,snapshot,folder,approval,key,exp
     stock=quote["stock"]
     require(target["hubMode"] in ("isolated","shared") and "footprint" in target)
     row=calculate(target,v,stock)
-    row.update(account=scope["account"],budgetFen=amount(target["budgetFen"],1))
+    row.update(authority=digest(auditor.public_bytes_raw().hex()),account=scope["account"],budgetFen=amount(target["budgetFen"],1))
     require(row["monthlyFen"]<=row["budgetFen"])
     check_limits(row,stock,[])
     row.update(subject=digest(scope),config=args[7],grant=args[-1],seal=seal,tasks=digest(compile_nodes(target)),

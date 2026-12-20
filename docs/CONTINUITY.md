@@ -68,11 +68,11 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=local-record
 ```
 
-restore-job 重建 ansible/inventory.yml、group_vars/all.yml 与 state.yml，保留专有云阶段变量。[v3 契约](../integration/job_contract.py)传递集群、镜像、网络标识和 ownership.stack、ownership.cluster_id、ownership.capa 的 UID、命名空间、池及实例映射。Local 先运行 local-record，在临时工作树用干净配置执行 platform-pilot.yml，版本节点另行执行 platform-versions.yml。只向固定检查传递选定变量。成功后写入签名 record.json，禁止直接运行其中的 argv。AAP 跳过 local-record。
+restore-job 重建 ansible/inventory.yml、group_vars/all.yml 与 state.yml，保留专有云阶段变量。[v4 契约](../integration/job_contract.py)传递集群、镜像、网络标识和 ownership.stack、ownership.cluster_id、ownership.capa 的 UID、命名空间、池及实例映射。Local 先运行 local-record，在临时工作树用干净配置执行 platform-pilot.yml，版本节点另行执行 platform-versions.yml。只向固定检查传递选定变量。成功后写入签名 record.json，禁止直接运行其中的 argv。AAP 跳过 local-record。
 
-按上游字段准备 state.yml 的交接副本。把文件复制到 job_workspace/handoff，下列字段只接受对应文件的规范绝对路径。iso_path 对应 iso，kubeconfig_path 对应 kubeconfig，kubeadmin_password_path 对应 kubeadmin，mirror_ca_cert_path 对应 mirror_ca，dynamic_manifest_file 对应 manifest。另可交接 worker_image 和 worker_token。只用当前账号的 0600 普通文件，保留前序文件及 objects、artifacts 索引，禁止使用链接、随意路径或自行填写新摘要。检查点会将镜像口令替换为已冻结的租约引用，核对导入、快照和网络回执，在 capacity_root/artifacts 中加密存储文件，恢复时校验绑定与摘要。明文作业目录仍需按现场保密策略保护和清理，勿将其上传到 Portal。
+按上游字段准备 state.yml 的交接副本。把文件复制到 job_workspace/handoff，下列字段只接受对应文件的规范绝对路径。iso_path 对应 iso，kubeconfig_path 对应 kubeconfig，kubeadmin_password_path 对应 kubeadmin，mirror_ca_cert_path 对应 mirror_ca，dynamic_manifest_file 对应 manifest。另可交接 worker_image 和 worker_token。只用当前账号的 0600 普通文件，完整保留 objects、artifacts 索引，仅保留本节点实际恢复的前序文件，禁止使用链接、随意路径或自行填写新摘要。检查点会将镜像口令替换为已冻结的租约引用，核对导入、快照和网络回执，在 capacity_root/artifacts 中加密存储文件，恢复时校验绑定与摘要。明文作业目录仍需按现场保密策略保护和清理，勿将其上传到 Portal。
 
-两域在 10 后须审批 create，已有 CAPA 登记时停止。签发后交接 worker_token，12 登记归属后才允许 inspect。离线演练只用合成材料，未自动向集群申请令牌。未覆盖的上游状态会阻断交接。用 runner 私钥作为 site_key，保持同一工作目录和节点，确认该作业成功后才执行下条命令。
+两域在 10 后须审批 create，已有 CAPA 登记时停止。create 和 inspect 均需将本次上游 worker-client-status.json 交到 job_workspace/ansible 下。签发后交接 worker_token，只有 12 登记恢复该令牌。检查声明中的身份和到期时间，真实身份另由 API 核实。登记归属后才允许 inspect。kubeadmin 不再向后续作业恢复。每个阶段最后的 checkpoint 交给[现场进度](SITE.md)，最终运行[作业证明](ACCESS.md#双签验收)。离线演练只用合成材料，未自动向集群申请令牌。未覆盖的上游状态会阻断交接。用 runner 私钥作为 site_key，保持同一工作目录和节点，确认该作业成功后才执行下条命令。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=checkpoint

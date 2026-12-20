@@ -62,7 +62,7 @@ ansible-playbook -i localhost, site-handoff.yml -e "bundle_file=$BUNDLE" -e "tru
 ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "expected_config=$CONFIG" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$APPROVAL_KEY" -e site_event=Authorized -e completed=0 -e "evidence_digest=$EVIDENCE" -e "event_output=$OUTPUT"
 ```
 
-需导入[双签验收记录](ACCESS.md#双签验收)时，先在阶段 5/6 运行 evidence，使用返回的摘要签署 Completed。
+需导入[双签验收记录](ACCESS.md#双签验收)时，前五次 Running 必须使用相应阶段的末检查点摘要。第六阶段最后一次交接后停在 5/6，依次复核作业证明、独立现场回归、只读健康检查、资产签名和索引，使用 evidence 返回的摘要签署 Completed。
 
 由批准原计划的 reviewer 在「实机安装」导入这个 JSON。用[现场授权包复核](FIELD.md#独立复核授权包)独立核对回执、配置和事件链。每次签发起一小时有效。按[续签与恢复](CONTINUITY.md#续签和异常恢复)维护完整链和当前摘要。之后每次以 PREVIOUS 指向上一条已登记的事件原件，对照界面显示的序号和摘要。EVENT、COUNT、SITE_KEY 按表设置，每次更换 OUTPUT 与 EVIDENCE。在对应签名机运行，不能把两把私钥放到同一台操作机。
 

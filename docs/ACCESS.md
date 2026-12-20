@@ -85,37 +85,66 @@ FIELD_VARS 追加 observer_config 指向 0600 JSON。hosts 是两个不同的数
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=observe-flow -e observer_confirm=RECORD_ONLY
 ```
 
-记录返回的 job、epoch、remote 和 status。此命令执行一次只读观察并写共享账本。若状态非终态，旧租约满 60 秒后，备用机填自己的 worker 和上次 epoch 执行同一命令。要求同一冻结摘要、同一控制器及作业、唯一匹配、未结束的意图与准确代次。分页、撤权、未过期或已结束均停止。阶段变更、续签或故障重授权后按[连续性指南](CONTINUITY.md)更新材料，保留原图、冻结摘要和观察标识，再核对唯一作业。此入口不重启安装、不取消远端任务、不自动更新 Portal 现场事件。共享账本演练验证进程隔离，物理双主机、网络分区和外部审计留存仍须现场验证。
+记录返回的 job、epoch、remote、status 和 verifiedNodes。成功时核对已执行节点数与冻结图一致，逐个核验成功路径、审批时效、项目版本、执行环境、实例组和模板。字段缺失会拒绝登记成功，首次接入时先核对客户控制器的响应。此命令执行一次只读观察并写共享账本。若状态非终态，旧租约满 60 秒后，备用机填自己的 worker 和上次 epoch 执行同一命令。要求同一冻结摘要、同一控制器及作业、唯一匹配、未结束的意图与准确代次。分页、撤权、未过期或已结束均停止。阶段变更、续签或故障重授权后按[连续性指南](CONTINUITY.md)更新材料，保留原图、冻结摘要和观察标识，再核对唯一作业。此入口不重启安装、不取消远端任务、不自动更新 Portal 现场事件。共享账本演练验证进程隔离，物理双主机、网络分区和外部审计留存仍须现场验证。
 
 ## 双签验收
 
-适用于按[基线](../fixtures/first-install.json)完成验证及清理的隔离试点。保留运行中的生产集群不能使用清零证明。每次更新 FIELD_VARS 中的 event_chain 和 latest_digest，签名前独立复核授权状态。缺少证据或存在失败项时不得填 Passed。
+只适用于可彻底清理的隔离试点。生产集群不能使用清零证明。没有实机时只做[离线回归](CLOSURE.md#离线回归)。以下从 AEVP 根目录运行。各方分别保管自己的 FIELD_VARS，路径用绝对路径，每次变更授权后重新取得事件链、latest_digest 和 current_grant。旧检查点及旧版验收文件按原版本独立审计，不混用。
 
-1. 在阶段 5/6 的 Running 或 Renewed 事件后完成平台验证，先保留证据，再登记 Completed。设置 evidence_dir 指向隔离目录。对基线 accept 中除 dual-sign-release 外的八项，分别准备同名 .evidence 脱敏文件（每份最多 8 MiB、内容不可重复）及 .json 索引。示例中的 observed 填最近一次授权后的 UTC 秒，sha256 为对应文件摘要。先执行 evidence。
-2. 按[现场进度](SITE.md)设置 EVENT 为 Completed、COUNT 为 6、EVIDENCE 为刚返回的 evidence 摘要，运行 site-event.yml 并导入 Portal。更新事件链后按[用量和双签释放](DISPATCH.md#用量和双签释放)录入最新用量及真实清零证明。禁止用离线空清单代替现场清理。
-3. 将最终双签清零包设为 release_file。执行人用 site_key 指向 runner 私钥，acceptance_output 为新草稿路径，执行 attest。原复核人在独立主机取得全部材料，将 acceptance_draft 指向该草稿，site_key 改为审批私钥，acceptance_output 改为新的最终文件，执行 countersign。
-4. 原 reviewer 在「集群部署 → 实机安装」选择最终文件并点击「导入双签验收记录」。核对九项证据及摘要。Portal 只保存签名和摘要，原件另行归档。已完成事件、验收复核和预算释放分别展示。若后续用量发生变化，旧验收记录不再显示为有效。人工复核残留并重新走独立试点。
+### 完成六阶段交接
 
-```json
-{"subject":"<subject>","config":"<expected_config>","check":"worker-scale-out-in","observed":0,"result":"Passed","sha256":"<64 位文件摘要>"}
-```
-
-第 1 步由现场人员汇总证据。
+计划启用 CSI 云盘和云盘快照测试，预留 60 GiB。按[作业交接](CONTINUITY.md#隔离作业交接)完成每个节点。前五次 Running 的 evidence_digest 必须是该阶段最后的 checkpoint。完成第六阶段所有节点后停在 5/6，确认为 Running 或 Renewed，无未决作业。保留有效冻结包、当前容量签批与现场账本。设置 state_key、runner 的 site_key 和新输出 job_proof。创建 0700 的 observation_dir，evidence_dir 指向尚不存在的独立目录。
 
 ```sh
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=prove-jobs
+```
+
+作业证明签出后，另行取得隔离集群变更与清理授权，在锁定的 alibaba-openshift 工作树按 [PLATFORM-REGRESSION.md](https://github.com/SammZhu/alibaba-openshift/blob/7fca1a325b1344652277ef7c9417c79b54c949c9/docs/PLATFORM-REGRESSION.md) 执行对应域的 live 回归，保留原报告为 observation_dir/regression.json。AEVP 编译的作业只允许 inspect，不能代替这一步。仅接受相同集群、安装指纹、版本和镜像摘要，Apsara 首批限 linux/amd64 和未转换的镜像。核实测试 Worker 与两块卷、快照、驱动保护、恢复及清理记录。
+
+### 采集和独立复核
+
+在受信操作机将 cluster_profile 指向 0700 目录，内放 ca.pem、client.pem 与 0600 的 client.key。使用单独签发的只读客户端证书。仅允许对 api.<集群名>.<基础域>:6443 读取 ClusterVersion/version、列举 ClusterOperator 和 Node、读取 capa-system/caworkers-client 服务账号。核对三台控制平面、全部目标 Worker 的实例标识、版本、集群与服务账号 UID。禁止使用管理员或 Worker 私钥。输出 health.json。
+
+```sh
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=cluster-health
+```
+
+资产审核员独立验证原始探测、账单、受保护 ECS 前后快照和恢复数据。在签名机取得 job_proof、原始报告、健康结果、当前授权及上文的审核材料。asset_trust 为签署库存的公钥，site_key 指向对应独立私钥，measurements_input 指向仅含下表字段的 JSON。禁止用样例值作证。签署后将 measurements.json 连同原件交给复核双方，不交出私钥。
+
+| 字段 | 现场来源 |
+| --- | --- |
+| captured | 回归和健康检查之后的 UTC 整数秒，两份观测与签署均须符合 900 秒时效 |
+| dns、ingress、identity | 实际域名解析、入口和身份登录验证的布尔结果，均须成功 |
+| foreignBefore、foreignAfter | 受保护 ECS 相同字段集合在试验前后的 SHA-256，须一致 |
+| sourceChecksum、changedChecksum、restoredChecksum | 快照时、改写后和恢复后的数据 SHA-256，恢复值只与快照时一致 |
+| billing、inventory | 账单和资源清单原件的 SHA-256，所有摘要均为 64 位小写十六进制 |
+| residuals、monthlyFen | 测试残留列表须为空，与终态账单同口径的费用为非负整数分，须与清零前最近一次终态观测一致 |
+
+```sh
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=sign-measurements
+```
+
+执行机用已批准的容量、冻结包和 asset_trust 生成八项索引并复算。失败或授权变更后重新核实时间与绑定，在新目录重新采集签署。健康文件及评估结果只是受签名约束的现场声明，独立复核仍须查验原件。
+
+```sh
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=index-evidence
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=evidence
 ```
 
-完成第 2 步后，执行人生成草稿。
+### 登记和归档
+
+按[现场进度](SITE.md)设置 EVENT 为 Completed、COUNT 为 6、EVIDENCE 为刚返回的 evidence 摘要，运行 site-event.yml 并导入 Portal。更新事件链，按[用量和双签释放](DISPATCH.md#用量和双签释放)录入对应终态的现场用量。核实完整清理后再签署清零证明。取得 Portal 释放回执，按[释放预留](CONTINUITY.md)处理现场占用。
+
+将 previous_usage、release_file、portal_ack 指向清零前的签名用量、双签清零文件和 Portal 回执。执行人用 site_key 指向 runner 私钥，acceptance_output 为新草稿路径。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=attest
 ```
 
-复核人在独立主机重新核验并签署。
+原 reviewer 在独立主机取得同一批原件，设置 acceptance_draft 指向该草稿，site_key 改为审批私钥，acceptance_output 改为新文件。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=countersign
 ```
 
-按[验收归档](CLOSURE.md#验收归档)打包、传递及复核签名记录。签名验证表示证据一致且经过双人确认。系统不能仅从摘要判断文件内容的真实性。离线结果保持 NOT_TESTED。
+原 reviewer 在「集群部署 → 实机安装」点击「导入双签验收记录」，核对九项摘要、作业数和末检查点。按[验收归档](CLOSURE.md#验收归档)传递和复核。验收只表示签名材料一致，离线结果保持 NOT_TESTED。

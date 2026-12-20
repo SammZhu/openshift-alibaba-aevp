@@ -108,16 +108,16 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 ## 验收归档
 
-仅在[双签验收](ACCESS.md#双签验收)后操作。将 FIELD_VARS 切换到完整事件链及最新 Completed 摘要，保留 evidence_dir 和 release_file，增加 acceptance_file 指向 countersign 最终文件，acceptance_pack 指向新的绝对路径，例如 /srv/archive/pilot.tar。无需私钥。
+仅在[双签验收](ACCESS.md#双签验收)后操作。将 FIELD_VARS 切换到完整事件链及最新 Completed 摘要，保留 job_proof、observation_dir、asset_trust、evidence_dir、previous_usage、portal_ack 和 release_file，增加 acceptance_file 指向 countersign 最终文件，acceptance_pack 指向新的绝对路径，例如 /srv/archive/pilot.tar。无需私钥。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=pack
 ```
 
-将 SHA-256 从独立渠道交接。复核方使用同一版本的 AEVP、独立取得的可信公钥、签名回执、审核目录、事件原件、八项证据及索引、双签清零和验收文件，设置 acceptance_pack 为收到的文件路径后运行。
+将 SHA-256 从独立渠道交接。复核方使用同一版本的 AEVP、独立取得的可信公钥、签名回执、审核目录、事件原件、作业证明、现场观测和资产签名、前序用量与 Portal 回执、八项证据及索引、双签清零和验收文件，设置 acceptance_pack 为收到的文件路径后运行。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=verify-pack
 ```
 
-按固定顺序重新生成并逐字节比对 tar，不解压外来文件。归档含事件链、双签清零、验收记录、八项索引、摘要清单和说明，用于内部交接。保留项目与目标标识，按敏感元数据保管。原始证据、现场密钥、配置及云凭据不打包。另行保管脱敏原件并按企业归档策略留存，复核仍须检查内容真实性和 Portal 最新用量。此入口不上传归档。
+按固定顺序重新生成并逐字节比对 tar，不解压外来文件。v2 归档含事件链、签名作业证明、前序用量、Portal 回执、双签清零、验收记录、八项索引、摘要清单和说明，用于内部交接。保留项目与目标标识，按敏感元数据保管。原始证据、现场密钥、配置及云凭据不打包。另行保管脱敏原件并按企业归档策略留存，复核仍须检查内容真实性和 Portal 最新用量。此入口不上传归档。

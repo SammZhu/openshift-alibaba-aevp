@@ -46,7 +46,13 @@ def verify(kind, path, trust):
         require(body["companions"] == sha256(LOCK.with_name("companion-lock.json").read_bytes()).hexdigest())
         require(body["summary"].keys() == body["checks"].keys())
         for domain,row in body["summary"].items():
-            require(row.keys()=={"lock","images","references","release","provenance"}
+            parts=row["components"]
+            pins=json.loads(LOCK.read_bytes())
+            public={"capa":pins["capa"]["image"],"csi":pins["csi"]["image"],"ccm":CCM_IMAGE}
+            require(set(parts)==set(public) and len(set(parts.values()))==3
+                    and all(re.fullmatch("sha256:[a-f0-9]{64}",s) for s in parts.values())
+                    and (parts==public if domain=="public" else not set(parts.values()).intersection(public.values())))
+            require(row.keys()=={"lock","images","references","release","provenance","components"}
                     and fingerprint(row)==body["checks"][domain] and type(row["images"]) is int and row["images"]>0
                     and re.fullmatch("sha256:[a-f0-9]{64}",row["release"])
                     and all(re.fullmatch("[a-f0-9]{64}",row[k]) for k in ("lock","references"))

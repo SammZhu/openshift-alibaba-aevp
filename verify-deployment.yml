@@ -4,6 +4,11 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Verify documented entry points and the evidence ceremony against the allowed field actions
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/pilot_docs.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Load the redacted three-project contract
       ansible.builtin.set_fact:
         deployment_lock: "{{ lookup('ansible.builtin.file', playbook_dir + '/fixtures/deployment-lock.json') | from_json }}"

@@ -27,7 +27,7 @@ class Store:
 os.umask(0o077)
 pins=json.loads(LOCK.read_bytes())
 samples=deploy_plan.capabilities()["defaults"]
-form=dict(hubMode="isolated",clusters=[dict(samples[0],executor="Local"),dict(samples[1],executor="AAP")])
+form=dict(hubMode="isolated",clusters=[dict(samples[0],executor="Local",verify=1),dict(samples[1],executor="AAP",verify=1)])
 plan=deploy_plan.compile_plan(form)
 result=planning.calculate(plan,json.loads(Path("fixtures/inventory.json").read_bytes()),Store())
 targets=project(dict(account="north",request=plan,result=result))
@@ -49,6 +49,8 @@ with tempfile.TemporaryDirectory() as tmp:
         (parent/(name+".pem")).write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
         if name=="media":
             summaries={t["domain"]:dict(lock="a"*64,images=12,references="b"*64,release="sha256:"+"d"*64,
+                       components=({k:"sha256:"+str(i)*64 for i,k in enumerate(("capa","csi","ccm"),1)}
+                                   if t["domain"]=="apsara" else dict(capa=pins["capa"]["image"],csi=pins["csi"]["image"],ccm=readiness.CCM_IMAGE)),
                        provenance="e"*64 if t["domain"]=="apsara" else None) for t in targets}
             (parent/"payload").write_bytes(readiness.record("payload",summaries,"amd64",key))
     package,signature,release=[str(parent/n) for n in ("source.tar","source.sig","release.pem")]
@@ -99,7 +101,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode==0 and "NOT_TESTED" in result.stdout,result.stdout[-1400:]
         directory,=parent.glob(target["name"]+"-*")
         assert inventory.read_bytes()==(directory/"inventory.yml").read_bytes()
-        assert all(word in (directory/"README.md").read_text() for word in ("docs/PILOT.md","docs/ACCESS.md","docs/CLOSURE.md","docs/CONTINUITY.md","approve-flow","approve-capacity","verify-pack","field_action=evidence"))
+        assert all(word in (directory/"README.md").read_text() for word in ("docs/PILOT.md","docs/ACCESS.md","docs/CLOSURE.md","docs/CONTINUITY.md","approve-flow","approve-capacity","verify-pack","field_action=prove-jobs","cluster-health","sign-measurements","index-evidence","field_action=evidence"))
         variables=yaml.safe_load((directory/"group_vars/all.yml").read_bytes())
         request=json.loads((directory/"request.json").read_bytes())
         prepared.append((args,directory,request))
@@ -130,8 +132,8 @@ with tempfile.TemporaryDirectory() as tmp:
                approval_trust=event_args["approval_trust"],runner_trust=event_args["runner_trust"],
                event_chain=[str(parent/"auth.json")],latest_digest=receipts.digest(json.loads((parent/"auth.json").read_bytes())))
     from closure_checks import local_agent
-    local_agent(cmd,parent,prepared[0],event_args)
-    exercise(cmd,parent,field)
+    local_agent(cmd,parent,prepared[0],event_args,signer)
+    exercise(cmd,parent,field,signer)
     event_args.update(previous_event=str(parent/"auth.json"),site_event="Renewed",event_output=str(parent/"renewed.json"))
     sign(True)
     renewed=json.loads((parent/"renewed.json").read_bytes())["body"]

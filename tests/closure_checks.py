@@ -13,7 +13,7 @@ from onsite import compare
 from pilot_checks import controller_fixture,rejected
 
 
-def exercise_agent(parent,inputs,invoke):
+def exercise_agent(parent,inputs,invoke,portal):
     import yaml
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
     grant=json.loads(Path(inputs["event_chain"][0]).read_bytes())
@@ -59,9 +59,9 @@ def exercise_agent(parent,inputs,invoke):
     target,=[t for t in json.loads(Path(inputs["bundle_file"]).read_bytes())["receipt"]["handoff"] if t["name"]==scope["name"]]
     stock=dict(domain=scope["domain"],region=values["region"],owner=values["aevp_profile"]["owner"],version=1,
                workers={"zone-a":8,"zone-b":6,"zone-c":4},currency="CNY",reserved=["192.168.0.0/16"],
-               available=dict(ecs=20,cpu=120,GiB=500,diskGiB=5000,lb=5,snapshot=5),budgetFen=9000000,
+               available=dict(ecs=20,cpu=120,GiB=500,diskGiB=5000,nasGiB=100,lb=5,snapshot=5),budgetFen=9000000,
                catalog={sku:dict(cpu=8,GiB=16,hourlyFen=50) for sku in [values["worker_instance_type"],values["control_plane_type"],values["jump_host_type"],"ecs.g7.xlarge"]},
-               rates=dict(diskGiB=1,lb=30,snapshot=20,other=50),diskCategory=values["system_disk_category"])
+               rates=dict(diskGiB=1,nasGiB=1,lb=30,snapshot=20,other=50),diskCategory=values["system_disk_category"])
     quote=dict(format="aevp-capacity/v1",subject=digest(scope),grant=digest(grant),config=event["config"],
                captured=now,expires=now+850,stock=stock)
     config.update(capacity_snapshot=save("quote",signed(key("assetsigner"),quote)),capacity_root=str(parent),
@@ -124,8 +124,8 @@ def exercise_agent(parent,inputs,invoke):
         trace=json.loads((first/"record.json").read_bytes())["body"]
         assert trace["launch"] is False and trace["argv"][3].endswith("platform-versions.yml")
         invoke(dict(start,field_action="checkpoint"),True)
-        from pilot_chain import exercise
-        exercise(parent,start,target,grant,quote,capacity)
+    from pilot_chain import exercise
+    exercise(parent,start,target,grant,quote,capacity,invoke,portal)
     current.write_text("revoked")
     invoke(dict(config,agent_output=str(parent/"revoked")),False)
     assert not (parent/"revoked").exists()
@@ -180,7 +180,7 @@ def exercise_takeover(parent,config,start,second,node,grant,quote,key,save,invok
     invoke(dict(options,field_action="checkpoint",job_workspace=str(fresh)),True)
 
 
-def local_agent(cmd,parent,prepared,event_args):
+def local_agent(cmd,parent,prepared,event_args,portal):
     import subprocess
     args,directory,request=prepared
     root=parent/"local"
@@ -200,7 +200,7 @@ def local_agent(cmd,parent,prepared,event_args):
                 delivery_tar=str(parent/"source.tar"),delivery_sig=str(parent/"source.sig"),
                 delivery_trust=str(parent/"release.pem"),payload_report=str(parent/"payload"),payload_trust=str(parent/"media.pem"))
     invoke(dict(inputs,field_action="freeze",freeze_key=str(parent/"freeze")),True)
-    exercise_agent(root,inputs,invoke)
+    exercise_agent(root,inputs,invoke,portal)
 
 
 class Lab:

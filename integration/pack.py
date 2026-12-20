@@ -8,8 +8,8 @@ import tarfile
 from hashlib import sha256
 
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
-from acceptance import checks,read
-from field import verify
+from acceptance import read,release_context
+from field_material import materials as recompute
 from delivery import regular,require
 from field_review import validate
 from receipts import digest,encode
@@ -26,29 +26,30 @@ def archive(entries):
     return buf.getvalue()
 
 
-def run(args,mode,folder,usage,acceptance,output):
-    scope,_,event=verify(*args)
+def run(args,mode,folder,usage,acceptance,output,proof_path,sources,authority,prior,ack):
+    scope,event,proof,materials=recompute(args,folder,proof_path,sources,authority)
     require(event["state"]=="Completed")
     chain=[read(p) for p in json.loads(args[-2])]
     require(digest(chain[-1])==args[-1])
-    start=next(e["body"]["issued"] for e in reversed(chain) if e["body"]["state"]=="Authorized")
-    materials=checks(folder,scope,event["config"],start)
-    require(digest(materials)==event["evidence"])
+    require(digest([proof,materials])==event["evidence"])
     trust=[load_pem_public_key(regular(p,4096)) for p in args[8:10]]
     release=read(usage)
     packet=read(acceptance)
+    release_context(args,scope,release,prior,ack)
+    require(read(prior)["body"]["monthlyFen"]==read(Path(sources)/"measurements.json")["body"]["monthlyFen"])
+    require(packet["body"]["proof"]==proof)
     review=validate(packet,trust,scope,chain[-1],release)
-    entries={"review.json":encode(packet),"release.json":encode(release),"events.json":encode(chain)}
+    entries={"previous-usage.json":encode(read(prior)),"ack.json":encode(read(ack)),"review.json":encode(packet),"release.json":encode(release),"events.json":encode(chain)}
     for name,fingerprint in materials.items():
         record=read(Path(folder)/(name+".json"))
         require(digest(record)==fingerprint)
         entries["checks/"+name+".json"]=encode(record)
     entries["README.md"]=(
-        "# 首装验收索引\n\nNOT_TESTED · EvidenceOnly。归档仅含签名记录和脱敏索引。原件在现场单独保管。归档不含检查点、前序用量或 Portal 释放回执，不能用于释放现场预留。\n"
+        "# 首装验收索引\n\nNOT_TESTED · EvidenceOnly。归档仅含签名记录和脱敏索引。原件在现场单独保管。含签名作业证明、前序用量和 Portal 回执。归档不会自动释放预留。\n"
         "按 AEVP docs/CLOSURE.md 在独立主机核对验收索引，按 docs/CONTINUITY.md 分别核对预留和检查点。请准备可信原件与公钥，无需解包。\n\n"
         'ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=verify-pack\n'
     ).encode()
-    entries["manifest.json"]=encode(dict(format="aevp-pack/v1",subject=digest(scope),review=review,
+    entries["manifest.json"]=encode(dict(format="aevp-pack/v2",subject=digest(scope),review=review,
         verdict="NOT_TESTED",files={name:sha256(raw).hexdigest() for name,raw in entries.items()}))
     raw=archive(entries)
     require(len(raw)<=8388608)

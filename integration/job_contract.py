@@ -140,7 +140,7 @@ def inputs(job,state):
     if name in ("platform-worker-client.yml","12-capa-machinedeployment.yml") or job["variables"].get("apsara_from")=="12":
         inspect=job["variables"].get("worker_client_action")=="inspect"
         require(bool(state["ownership"]["capa"])==inspect)
-        if job["variables"].get("worker_client_action")!="create":
+        if not job["variables"].get("worker_client_action"):
             require("worker_token" in state.get("artifacts",{}))
         require(all(state.get(k) for k in
                 ("worker_boot_image_id","mirror_private_vsw_1","mirror_zone_id")))

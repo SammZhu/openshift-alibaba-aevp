@@ -49,6 +49,8 @@ def create(action, observation, event, previous, approval, runner, key, output, 
         body=dict(data,format="aevp-usage/v1",scope=current["scope"],event=digest(packet),
                   sequence=old["sequence"]+1 if prior else 1,previous=digest(prior) if prior else None,
                   released=action=="release")
+        if action=="release":
+            require(prior and old["released"] is False and old["event"]==digest(packet) and old["captured"]<=data["captured"])
         result=signed(private_key,body)
     require(type(body["captured"]) is int and 0<=time.time()-body["captured"]<900
             and body["captured"]>=current["issued"] and re.fullmatch("[a-f0-9]{64}",body["evidence"]))
@@ -56,7 +58,7 @@ def create(action, observation, event, previous, approval, runner, key, output, 
     numbers=body["demand"]+body["workers"]+[body["monthlyFen"]]
     require(all(type(n) is int and n>=0 for n in numbers))
     if body["released"]:
-        require(not any(numbers) and body["previous"] and current["state"] in ("Reconciled","Abandoned","Revoked","Completed"))
+        require(not any(numbers) and body["previous"] and current["state"] in ("Abandoned","Revoked","Completed"))
     require(Path(output).is_absolute() and Path(output).parent.resolve(strict=True)==Path(output).parent)
     with os.fdopen(os.open(output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as f:
         f.write(encode(result))

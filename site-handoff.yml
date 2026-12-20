@@ -102,7 +102,9 @@
               inventory.yml 保留上游静态定义，group_vars/all.yml 为双云模板参数复核稿。
               lease:// 仅为引用。禁止直接执行。按 docs/FIELD.md 使用 site-field.yml 独立复核授权包。
               首次安装前按 AEVP docs/PILOT.md 使用 site-field.yml 的 freeze 与 inspect 核验源码、镜像报告和授权。
-              使用 AEVP docs/ACCESS.md 核对首次接入、只读发现与安装流程。完成第 5 阶段后先运行 field_action=evidence。
+              使用 AEVP docs/ACCESS.md 核对首次接入、只读发现与安装流程。前五个 Running 分别绑定阶段末检查点。
+              全部交接后停在 5/6，按指南运行 field_action=prove-jobs，另行授权上游 live 回归。
+              依次执行 field_action=cluster-health、sign-measurements、index-evidence 和 field_action=evidence。
               第 6 阶段登记 Completed 并双签清零后，再依次运行 field_action=attest 与 countersign。
               按 AEVP docs/CLOSURE.md 完成 reconcile。按 docs/CONTINUITY.md 执行 price、approve-capacity、reserve，再执行 agent。
               AAP 先 flow、plan-flow、approve-flow。create-flow 会写控制器，须另获授权。用 recover 核对检查点，续签保持原冻结。

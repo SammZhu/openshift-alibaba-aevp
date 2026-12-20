@@ -43,6 +43,15 @@ with tempfile.TemporaryDirectory() as tmp:
     rejected(lambda:checked_state(encode(state),dict(values,region="other")))
     rejected(lambda:checked_state(encode(dict(state,objects={"iso":"../x"})),values))
     move(first,folder,"job",key,state,False)
+    from job_state import pending_objects
+    orphan=folder/"discard"
+    def abort():
+        with pending_objects() as files:
+            orphan.write_bytes(b"temporary")
+            files.append(orphan)
+            raise ValueError()
+    rejected(abort)
+    assert not orphan.exists()
     checked_state(encode(state),values)
     second=job("second")
     assert (second/"handoff/iso").read_bytes()==iso.read_bytes()

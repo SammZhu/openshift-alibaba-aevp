@@ -130,6 +130,17 @@ def pools():
     rejected(lambda:check_limits(row,dict(stock,available=dict(stock["available"],cpu=35)),[]))
     with tempfile.TemporaryDirectory() as folder:
         root=Path(folder).resolve()
+        original=dict(row,subject="alpha",account="project",authority="auditor",expires=int(time.time())+60,
+                      budgetFen=row["monthlyFen"],seal="a"*64,sequence=1,captured=1,version=1)
+        reserve(root,original,stock,True)
+        sibling=dict(original,subject="beta",pool="second",network="10.3.0.0/16")
+        rejected(lambda:reserve(root,sibling,stock,True))
+        rejected(lambda:reserve(root,dict(original,authority="other",sequence=2),stock,True))
+        independent=dict(sibling,account="elsewhere")
+        rejected(lambda:reserve(root,dict(independent,network=original["network"]),stock,True))
+        reserve(root,independent,stock,True)
+    with tempfile.TemporaryDirectory() as folder:
+        root=Path(folder).resolve()
         def claim(i):
             data=dict(row,subject=str(i),network=f"10.{i}.0.0/16",expires=int(time.time())+60,seal="a"*64,sequence=1,captured=1,version=1)
             try:

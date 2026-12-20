@@ -120,8 +120,9 @@ function configureTarget(p){
     field('zone','可用区数',priv?[1,2]:[1,2,3])+field('rep','每区 Worker',[1,2,3])+
     field('model','Worker 规格',priv?[1]:[1,2],{1:priv?'8 核 / 16 GiB':'4 核 / 16 GiB',2:'8 核 / 32 GiB'})+
     field('size','控制面系统盘 GiB',[120,160,200])+toggle('ccm','云控制器')+toggle('disk','CSI 云盘')+toggle('nas','CSI NAS')+
-    field('verify','验证范围',x.disk?[0,1]:[0],{0:'平台检查',1:'平台检查和云盘测试模拟'})+
+    field('verify','验证范围',x.disk?[0,1]:[0],{0:'平台检查',1:'首装验收 · 平台及云盘测试模拟'})+
     '</div><div class="feedback">'+x.zone+' 区 × '+x.rep+' 台 = '+x.zone*x.rep+' 台 Worker　·　'+
+    (x.verify?'已预留 CSI 验收容量':'仅平台检查，九项验收需先选云盘验证并重新审批')+'<br>'+
     '首区临时 +1 · Worker 系统盘 40 GiB · 10 后审批创建身份 → 12 登记 → 巡检<br>'+
     (x.executor==='AAP'?'工作流模板 '+(priv?42:41)+' · 本机模拟控制器':'无需 AAP、ACM 或 GitOps')+'</div>'
 }
@@ -289,7 +290,7 @@ function intakeGuide(t){
     '<p>在操作机执行 discover。独立审核员核对资源归属后签署完整库存，再执行 reconcile。漏列、多出或类型冲突均须停止。按现场区名和规格执行 price，复核差额后 approve-capacity，再 reserve。</p>',
     aap?'<p>执行 flow、plan-flow 和独立签名 approve-flow。仅获准的隔离环境可用 create-flow 创建模板。逐作业演练 approve-job、restore-job 和 checkpoint。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
       '<p>先运行 agent 并保留回执，再逐节点执行 approve-job、restore-job、local-record 和 checkpoint。只运行锁定的离线检查并签名记录，不连接云端。失联后使用 audit-job 对账，禁止重发。</p>',
-    '<p>在受控操作机执行 agent。回执仅证明离线检查，不能启动安装。完成双签验收后使用 pack 和 verify-pack 归档。</p>'+
+    '<p>在受控操作机执行 agent。回执仅证明离线检查，不能启动安装。完成六阶段作业后用 prove-jobs 核对检查点，另行授权上游 live 回归，cluster-health 只读采集集群状态。资产审核员用 sign-measurements 签署测量结果。通过 index-evidence 和 evidence 复核后登记完成，再双签清零并取得 Portal 回执，完成双签验收和归档。</p>'+
     (t.ticket&&!t.agent&&!t.agentStale&&model.permissions.includes('site-agent')?
       '<div class="row"><input type="file" id="agentFile" aria-label="代理回执" accept=".json">'+depButton('agentImport','导入代理回执',id,true)+'</div>':'')
   ]
@@ -323,7 +324,7 @@ function sitePanel(p){
           ['Expired','Unknown','Failed','Reconciled'].includes(t.state)?'<p class="issue">暂停执行并保留额度。失联先登记 Unknown，对账后登记 Reconciled，再授权并核对检查点。</p>':'')+
         (t.expires?'<p>授权截止 '+esc(new Date(t.expires*1000).toLocaleString())+'</p>':'')+
         (['Failed','Unknown','Expired'].includes(t.state)?'<p class="issue">暂停后续操作，核对资源归属、远端作业和最后确认阶段。状态不明时禁止重放。</p>':'')+
-        (t.state==='Completed'?'<p class="fieldReview">'+(t.review?'已复核 '+t.review.count+' 项双签证据 · '+esc(t.review.digest.slice(0,12))+' · 仅核验材料':t.reviewStale?'用量或信任已变化，请重新核查':'六阶段已完成 · 等待双签清零与验收证据')+'</p>':'')+
+        (t.state==='Completed'?'<p class="fieldReview">'+(t.review?'已复核 '+t.review.count+' 项双签证据 · '+t.review.jobs+' 个作业 · 末次检查点 '+esc(t.review.boundary.slice(0,12))+' · '+esc(t.review.digest.slice(0,12))+' · 仅核验材料':t.reviewStale?'用量或信任已变化，请重新核查':'六阶段已完成 · 等待双签清零与验收证据')+'</p>':'')+
         '<details class="fieldBaseline"><summary>首次实机验收 · '+(t.state==='Completed'?'核对验收证据':t.state==='Authorized'&&t.completed===0?(payload&&entry.receipt.gate.material.status==='Verified'?'可复核冻结材料':'需补齐签名交付材料'):'核对授权与进度')+'</summary>'+
         '<p>'+esc(t.scope.domain==='public'?'公有云 · Alibaba SDK 与实例账单':'Apsara · 原生 RPC 与签名费用清单')+'　/　'+esc(t.scope.executor==='Local'?'Local 隔离目录':'AAP 独立审批与接管审计')+'</p>'+
         '<p>接入顺序　核验冻结材料 → 只读身份与标签发现 → 独立审核归属 → 核对安装流程与 Worker 授权</p>'+

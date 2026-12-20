@@ -23,7 +23,7 @@ def transfer(source,target,key,context,restore=False,expected=None):
     with os.fdopen(os.open(source,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as src:
         info=os.fstat(src.fileno())
         require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_uid==os.getuid()
-                and not info.st_mode & 0o077 and 0<info.st_size<=64*1024**3+28)
+                and not info.st_mode & 0o077 and 0<info.st_size<=64*1024**3+(28 if restore else 0))
         size=info.st_size
         if restore:
             require(size>28)
@@ -61,7 +61,24 @@ def transfer(source,target,key,context,restore=False,expected=None):
     return h.hexdigest()
 
 
-def move(root,folder,binding,key,state,restore):
+def needed(job):
+    name=job["playbook"].split("/")[-1]
+    first=job["variables"].get("apsara_from")
+    result=set()
+    if name=="02-import-image.yml":
+        result.add("iso")
+    if name.startswith(("06","07")) or first=="06":
+        result.add("mirror_ca")
+    if name.startswith("07"):
+        result.add("manifest")
+    if job["stage"]>=3 or name=="platform-security-audit.yml":
+        result.add("kubeconfig")
+    if name=="12-capa-machinedeployment.yml" or first=="12":
+        result.add("worker_token")
+    return result
+
+
+def move(root,folder,binding,key,state,restore,required=None,created=None):
     dest=Path(folder)/"artifacts"/digest(binding)
     source=root/"handoff"
     if restore:
@@ -74,21 +91,30 @@ def move(root,folder,binding,key,state,restore):
     saved=state.get("artifacts",{})
     refs=state.get("objects",{})
     require(refs.keys()==saved.keys())
+    selected=set(saved) if required is None else set(saved)&required
     if restore:
-        for name,ref in refs.items():
+        for name in selected:
+            ref=refs[name]
             transfer(dest/ref,source/name,key,[binding,name,ref],True,saved[name])
         return
-    for file in source.iterdir():
-        name=file.name
-        require(name in NAMES)
+    present={f.name for f in source.iterdir()}
+    require(present<=NAMES and present&saved.keys()==selected)
+    for name in sorted(present):
+        if name in selected:
+            # Never write a second copy of an existing large ISO to the ledger.
+            file=source/name
+            with os.fdopen(os.open(file,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as stream:
+                info=os.fstat(stream.fileno())
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_uid==os.getuid()
+                        and not info.st_mode & 0o077 and 0<info.st_size<=64*1024**3)
+                require(hashlib.file_digest(stream,"sha256").hexdigest()==saved[name])
+            continue
         ref=os.urandom(24).hex()
-        value=transfer(file,dest/ref,key,[binding,name,ref],expected=saved.get(name))
-        if name in saved:
-            (dest/ref).unlink()
-        else:
-            state.setdefault("objects",{})[name]=ref
-            state.setdefault("artifacts",{})[name]=value
-    require(set(state.get("artifacts",{}))=={p.name for p in source.iterdir()})
+        value=transfer(source/name,dest/ref,key,[binding,name,ref])
+        if created is not None:
+            created.append(dest/ref)
+        state.setdefault("objects",{})[name]=ref
+        state.setdefault("artifacts",{})[name]=value
 
 
 def project(state,values,root,previous=None,job=None):

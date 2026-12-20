@@ -174,7 +174,33 @@ def workflow(domain):
         obj[key]=old
 
 
+def observed_nodes():
+    from executor.observer import completed_nodes
+    job=dict(identifier="job",kind="job",playbook="install.yml",success=[])
+    gate=dict(identifier="approve",kind="approval",reason="stage",success=["job"])
+    flow=dict(nodes=[gate,job],source="a"*40)
+    policy=dict(remote=17,workflow=42,ee=2,project=3,inventory=4,group=5)
+    node=dict(id=22,workflow_job=17,identifier="job",job=18,unified_job_template=8,
+              success_nodes=[],failure_nodes=[],always_nodes=[])
+    approval=dict(node,id=21,identifier="approve",job=16,unified_job_template=7,success_nodes=[22])
+    page=dict(previous=None,next=None,count=2,results=[node,approval])
+    result=dict(id=18,unified_job_template=8,job_template=8,inventory=4,project=3,scm_revision=flow["source"],
+                execution_environment=2,instance_group=5,playbook=job["playbook"],job_type="run",status="successful")
+    data={"workflow_job_templates/42/workflow_nodes/?page_size=100":page,
+          "workflow_jobs/17/workflow_nodes/?page_size=100":page,"jobs/18/":result,
+          "workflow_approvals/16/":dict(id=16,status="successful",name="approve-stage",timed_out=False,unified_job_template=7)}
+    def run():
+        return completed_nodes(data.__getitem__,flow,policy)
+    assert run()==2
+    for row,key,value in [(result,"status","failed"),(result,"project",5),(result,"scm_revision","other"),
+                          (approval,"success_nodes",[]),(node,"job",None),(node,"workflow_job",2),
+                          (page,"count",3),(page,"next","more"),(data["workflow_approvals/16/"],"timed_out",True)]:
+        with patch.dict(row,{key:value}):
+            rejected(run)
+
+
 if __name__=="__main__":
+    observed_nodes()
     os.umask(0o077)
     for domain in ("public","apsara"):
         with tempfile.TemporaryDirectory() as folder:
