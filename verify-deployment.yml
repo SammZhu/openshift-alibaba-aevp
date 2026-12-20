@@ -27,6 +27,16 @@
           changed_when: false
         - ansible.builtin.assert:
             that: upstream.stdout | from_json == deployment_lock
+    - name: Verify separate pilot Git trees without changing the release lock
+      when: candidate_root is defined
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/verify_candidate.py, "{{ candidate_root }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: candidate_evidence
+    - ansible.builtin.debug:
+        msg: "{{ candidate_evidence.stdout | from_json }}"
+      when: candidate_root is defined
     - name: Compare signed task graphs and exercise cross-tenant contention, expiry and recovery
       ansible.builtin.command:
         argv: "{{ [ansible_playbook_python,'tests/continuity.py'] + ([projects_root] if projects_root is defined else []) }}"

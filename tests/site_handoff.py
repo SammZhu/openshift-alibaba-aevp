@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory() as tmp:
                       event_output=str(parent/"revoked.json"))
     sign(True)
     import time
-    observation=dict(captured=int(time.time()),demand=[3,12,64,256,0,0],workers=[0],monthlyFen=10000,evidence="a"*64)
+    observation=dict(captured=int(time.time()),demand=[3,12,64,256,0,0],workers=[0]*variables["worker_zone_count"],monthlyFen=10000,evidence="a"*64)
     source=parent/"observation.json"
     source.write_text(json.dumps(observation))
     usage=dict(usage_action="observe",usage_input=str(source),current_event=str(parent/"revoked.json"),
@@ -158,10 +158,26 @@ with tempfile.TemporaryDirectory() as tmp:
     record()
     assert "approval" in json.loads(Path(usage["usage_output"]).read_bytes())
     latest=receipts.digest(json.loads((parent/"revoked.json").read_bytes()))
-    (parent/"latest").write_text(latest)
-    drop=dict(field,field_action="release-hold",current_grant=str(parent/"latest"),capacity_root=str(parent/"ledger"),
+    (parent/"latest").write_text("")
+    (parent/"audit").write_text(latest)
+    release=json.loads((parent/"approved.json").read_bytes())
+    ack=receipts.signed(signer,dict(format="aevp-release-ack/v1",subject=receipts.digest(request["scope"]),event=latest,
+                                  release=receipts.digest(release),sequence=2))
+    (parent/"ack").write_text(json.dumps(ack))
+    drop=dict(field,field_action="release-hold",audit_anchor=str(parent/"audit"),previous_usage=str(parent/"usage.json"),
+              portal_ack=str(parent/"ack"),current_grant=str(parent/"latest"),capacity_root=str(parent/"ledger"),
               latest_digest=latest,event_chain=field["event_chain"]+[str(parent/"running.json"),str(parent/"revoked.json")])
-    for name,ok in (("release.json",False),("approved.json",True),("approved.json",False)):
+    import sqlite3
+    with sqlite3.connect(parent/"ledger/field.sqlite") as db:
+        db.execute("INSERT INTO leases VALUES(?,?,?,?)",(receipts.digest(request["scope"]),2,latest,"fixture"))
+    for changes in ({},{"previous_usage":str(parent/"release.json")},{"portal_ack":str(parent/"usage.json")}):
+        action=dict(drop,release_file=str(parent/"approved.json"),**changes)
+        run=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(action)],capture_output=True,text=True)
+        assert run.returncode
+        if not changes:
+            with sqlite3.connect(parent/"ledger/field.sqlite") as db:
+                db.execute("DELETE FROM leases WHERE workspace='fixture'")
+    for name,ok in (("release.json",False),("approved.json",True),("approved.json",True)):
         action=dict(drop,release_file=str(parent/name))
         run=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(action)],capture_output=True,text=True)
         assert (run.returncode==0)==ok,run.stdout[-950:]

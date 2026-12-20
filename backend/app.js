@@ -217,6 +217,7 @@ function render(){
 async function request(action='workspace',data,nextTab,probe=false){
   if(busy)return
   busy=true
+  $('console').setAttribute('aria-busy','true')
   $('notice').textContent='正在处理…'
   clearTimeout(timer)
   try {
@@ -238,6 +239,7 @@ async function request(action='workspace',data,nextTab,probe=false){
   }catch{notify('连接失败，请确认本机演练服务正在运行。')}
   finally{
     busy=false
+    $('console').setAttribute('aria-busy','false')
     if(pendingLogout){
       pendingLogout=false
       if(model)logout()

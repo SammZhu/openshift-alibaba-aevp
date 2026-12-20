@@ -37,7 +37,7 @@ def exercise(page, server, request, keys, wait_for, finished):
         with page.expect_response("**/"+action) as result:
             page.locator(selector or f"[data-action={action}]").first.click()
         assert result.value.ok, (action,result.value.status)
-        page.wait_for_function("!busy")
+        page.locator('#console[aria-busy="false"]').wait_for()
         return result.value.json()["planning"]
 
     login("engineer")

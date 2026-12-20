@@ -244,12 +244,12 @@ def tests():
                 page.locator(f'[data-action=issue-reference][data-value="{slot}"]').click()
             assert response.value.ok
             page.locator(f'[data-action=revoke-reference][data-value="{slot}"]').wait_for()
-            page.wait_for_function("!busy")
+            page.locator('#console[aria-busy="false"]').wait_for()
         page.locator("#cap").fill("40000")
         with page.expect_response("**/set-budget") as cap:
             page.locator("[data-action=set-budget]").click()
         assert cap.value.ok
-        page.wait_for_function("!busy")
+        page.locator('#console[aria-busy="false"]').wait_for()
         page.locator("#logout").click()
         page.locator("#key").fill(keys["south"]["engineer"])
         page.locator("#login").click()
@@ -257,7 +257,7 @@ def tests():
         with page.expect_response("**/collect-inventory") as sample:
             page.locator("[data-action=collect-inventory]").click()
         assert sample.value.ok
-        page.wait_for_function("!busy")
+        page.locator('#console[aria-busy="false"]').wait_for()
         page.locator("#plan").set_input_files(ROOT / "fixtures/plan.json")
         with page.expect_response("**/assess-plan") as assessed:
             page.locator("[data-action=assess-plan]").click()
@@ -270,7 +270,7 @@ def tests():
             page.locator("[data-action=freeze-install]").first.click()
         assert frozen.value.ok
         page.get_by_text("核对冻结清单与任务", exact=True).first.wait_for()
-        page.wait_for_function("!busy")
+        page.locator('#console[aria-busy="false"]').wait_for()
         for role, action in [("reviewer","approve-install"), ("engineer","run-install")]:
             page.locator("#logout").click()
             page.locator("#key").fill(keys["south"][role])
@@ -279,7 +279,7 @@ def tests():
             with page.expect_response("**/"+action) as resp:
                 page.locator(f"[data-action={action}]").first.click()
             assert resp.value.ok
-            page.wait_for_function("!busy")
+            page.locator('#console[aria-busy="false"]').wait_for()
         assert wait_for("south", finished)["queue"][0]["phase"] == "Succeeded"
         from link_checks import exercise as check_links
         check_links(page, request, server, keys, ROOT, lab)

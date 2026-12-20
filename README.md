@@ -6,9 +6,11 @@
 
 **[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动下方 Lite 项目控制台，进入「集群部署」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算、独立审批、确认本次变更后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。下方 Standalone 部署安装的是 AEVP 管理服务。
 
-[架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json)
+[架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json) · [试点候选源码](fixtures/pilot-sources.json)
 
-**P0-K · [授权环境接入向导](docs/CLOSURE.md)**　在源码版「集群部署 → 实机安装」按目标下载任务单。Local 与 AAP 从同一冻结任务编译。按[现场复算与恢复](docs/CONTINUITY.md)执行容量核价、独立签批和共享预留，核对 Portal 月费差额。支持隔离作业交接、续签及故障对账演练。创建模板会写入获授权的控制器，默认演练只访问回环服务。无现场环境时仅运行[离线回归](docs/CLOSURE.md#离线回归)。安装与云端写入仍锁定。
+[候选核验](docs/CONTINUITY.md#三仓候选)独立比较三仓合并后的 main 提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 记录器不执行云端安装，验收状态保持 NOT_TESTED。
+
+**P0-L · [授权环境接入向导](docs/CLOSURE.md)**　在源码版「集群部署 → 实机安装」按目标下载任务单。Local 与 AAP 从同一冻结任务编译。按[现场复算与恢复](docs/CONTINUITY.md)执行容量核价、独立签批和共享预留，核对 Portal 的临时 Worker、CSI 容量、稳态月估和预留上限。审批后在隔离目录记录 Local 调用，失联后只读取证。支持隔离作业交接、续签及故障对账演练。创建模板会写入获授权的控制器，默认演练只访问回环服务。无现场环境时仅运行[离线回归](docs/CLOSURE.md#离线回归)。安装与云端写入仍锁定。
 
 **P0-I · [首次授权接入与验收](docs/ACCESS.md)**　在「集群部署 → 实机安装」查看首次授权清单和双签复核状态。支持按标签发现候选资源、Vault AliCloud 短期凭据、上游安装工作流编译与只读检查、共享账本观察接管。实机启动仍锁定。无环境时按[离线验证](docs/ACCESS.md#离线验证)运行测试。
 

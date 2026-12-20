@@ -27,11 +27,15 @@ def validate(packet,grant,key):
     require(type(report["issued"]) is int and type(report["expires"]) is int
             and event["issued"]<=report["issued"]<=now<report["expires"]<=min(event["expires"],report["issued"]+900))
     price=report["pricing"]
-    require(set(price)=={"capacity","tasks","monthlyFen","deltaFen","estimateFen","expires","demand","version","verdict"}
-            and price["verdict"]=="NOT_TESTED" and set(price["demand"])=={"ecs","cpu","GiB","diskGiB","lb","snapshot"}
+    require(set(price)=={"steadyFen","peakHourlyFen","smokeGiB","capacity","tasks","monthlyFen","deltaFen","estimateFen","expires","demand","version","verdict"}
+            and price["verdict"]=="NOT_TESTED" and set(price["demand"])=={"ecs","cpu","GiB","diskGiB","lb","snapshot","nasGiB"}
             and all(type(n) is int and 0<=n<=10**12 for n in price["demand"].values())
             and all(re.fullmatch("[a-f0-9]{64}",price[k]) for k in ("tasks","capacity"))
             and all(type(price[k]) is int and 0<price[k]<=10**12 for k in ("estimateFen","monthlyFen","version","expires"))
+            and all(type(price[k]) is int and price[k]>0 for k in ("steadyFen","peakHourlyFen"))
+            and price["monthlyFen"]==price["steadyFen"]+720*price["peakHourlyFen"]
+            and type(price["smokeGiB"]) is int and price["smokeGiB"] in (0,60)
+            and price["demand"]["nasGiB"] in (0,20)
             and type(price["deltaFen"]) is int and price["deltaFen"]==price["monthlyFen"]-price["estimateFen"]
             and report["expires"]<=price["expires"]<=event["expires"])
     return dict(digest=digest(packet),pricing=price,count=report["count"],expires=report["expires"],seal=report["seal"])
@@ -51,6 +55,8 @@ def ingest(db,space,packet,actor):
         require(receipt["actor"]==actor and receipt["reviewer"]!=actor)
         from task_graph import compile_nodes
         price=validate(packet,grant,trust[1])["pricing"]
+        require(price["smokeGiB"]==60*int(target["diskTest"]) and
+                price["demand"]["nasGiB"]==20*int(target["diskTest"] and target["variables"]["csi_nas_enabled"]))
         require(price["tasks"]==digest(compile_nodes(target)) and price["estimateFen"]==target["estimateFen"])
         require(db.execute("""INSERT INTO site_agent_reports(anchor,packet,imported_by) VALUES (%s,%s,%s)
                                ON CONFLICT DO NOTHING""",(anchor,Jsonb(packet),actor)).rowcount==1)

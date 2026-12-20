@@ -180,6 +180,15 @@ document.addEventListener('change',e=>{
 })
 async function deploymentAction(b){
   const cmd=b.dataset.deploy,id=b.dataset.id,p=model.planning
+  if(cmd==='releaseAck'){
+    const ack=p.site.targets.find(t=>t.subject===id)?.usage?.ack
+    if(!ack)return notify('请刷新并核对双签释放。')
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(ack)],{type:'application/json'}))
+    link.download='release-'+id.slice(0,12)+'.json'
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1500)
+    return
+  }
   if(cmd==='site'||cmd==='simulation'){siteMode=cmd==='site';return render()}
   if(['intake','intakeBack','intakeNext','ticket','agentImport'].includes(cmd)){
     const target=p.site.targets.find(t=>t.subject===id)
@@ -263,7 +272,7 @@ function intakeGuide(t){
   const trigger=depButton('intake',open?'收起接入向导':'授权环境接入向导',id)
   const q=t.agent?.pricing
   const price=q?'<p class="agentResult">现场复算 · 库存 v'+q.version+' · '+q.demand.ecs+' 台 ECS / '+q.demand.cpu+' vCPU / '+q.demand.GiB+
-    ' GiB 内存 / '+q.demand.diskGiB+' GiB 磁盘 · 原月估 '+cost(q.estimateFen)+' → 现场月估 '+cost(q.monthlyFen)+
+    ' GiB 内存 / '+q.demand.diskGiB+' GiB 峰值磁盘 · 临时 Worker +1 · CSI 云盘申请 '+q.smokeGiB+' GiB / NAS '+q.demand.nasGiB+' GiB · 基线月估 '+cost(q.steadyFen)+' · 高峰每小时增量 '+cost(q.peakHourlyFen)+' · 原月估 '+cost(q.estimateFen)+' → 720 小时预留上限 '+cost(q.monthlyFen)+
     ' · 差额 '+cost(q.deltaFen)+' · 预留凭据 '+esc(q.capacity.slice(0,12))+' · 离线口径</p>':''
   const result=t.agent?'<p class="agentResult">已核验代理签名 · '+t.agent.count+' 项资产匹配 · 六阶段离线检查 · 有效至 '+
     esc(new Date(t.agent.expires*1000).toLocaleString())+'</p>':t.agentStale?'<p class="issue">回执过期或信任已变化，检查信任。有效期内进度为零可续签，重新复算并取得新回执。</p>':''
@@ -275,8 +284,8 @@ function intakeGuide(t){
     (t.ticket?'<p>配置 '+esc(t.config.slice(0,12))+' · 授权 '+esc(t.latestDigest.slice(0,12))+' · 任务单不含凭据</p>'+
       depButton('ticket','下载代理任务单',id,true,Date.now()>=t.expires*1000):'<p>仅在授权或续签有效、进度为零时提供任务单。</p>'),
     '<p>在操作机执行 discover。独立审核员核对资源归属后签署完整库存，再执行 reconcile。漏列、多出或类型冲突均须停止。按现场区名和规格执行 price，复核差额后 approve-capacity，再 reserve。</p>',
-    aap?'<p>执行 flow、plan-flow 和独立签名 approve-flow。仅获准的隔离环境可用 create-flow 创建模板。逐作业演练 restore-job 和 checkpoint。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
-      '<p>使用集群专用工作目录，核对 Inventory、配置与 Worker 权限。Local 路径无需配置 AAP。</p>',
+    aap?'<p>执行 flow、plan-flow 和独立签名 approve-flow。仅获准的隔离环境可用 create-flow 创建模板。逐作业演练 approve-job、restore-job 和 checkpoint。换只读身份运行 check-flow，核查审批节点和 Worker 权限。</p>':
+      '<p>先运行 agent 并保留回执，再逐节点执行 approve-job、restore-job、local-record 和 checkpoint。仅记录已冻结命令，不连接云端。失联后使用 audit-job 对账，禁止重发。</p>',
     '<p>在受控操作机执行 agent。回执仅证明离线检查，不能启动安装。完成双签验收后使用 pack 和 verify-pack 归档。</p>'+
     (t.ticket&&!t.agent&&!t.agentStale&&model.permissions.includes('site-agent')?
       '<div class="row"><input type="file" id="agentFile" aria-label="代理回执" accept=".json">'+depButton('agentImport','导入代理回执',id,true)+'</div>':'')
@@ -342,6 +351,8 @@ function dispatchPanel(t){
       '<progress value="'+r.completed+'" max="6"></progress><details><summary>阶段日志 · '+r.logs.length+' 条</summary>'+
       r.logs.map(l=>'<p>'+esc(new Date(l.at*1000).toLocaleTimeString())+'　阶段 '+l.stage+' · '+esc(l.operation)+' · '+
         esc(event[l.status])+(l.remote?' #'+esc(l.remote):'')+'</p>').join('')+'</details>':'')+
+    (u?.ack?depButton('releaseAck','下载 Portal 释放回执',t.subject,true):'')+
+    (['Unknown','Revoked','Failed'].includes(t.state)?'<p class="issue">执行暂停。使用 audit-job 核对未决租约和检查点，账单不明时保留预留。</p>':'')+
     (v?.meter?'<p>'+esc(v.meter.source||'现场网关')+' · '+esc(v.meter.domain)+' · '+esc(v.meter.cycle)+' UTC · '+v.meter.resources+' 个资源 · '+v.meter.pages+ (v.meter.source?' 份来源记录 · ':' 页 · ')+esc(new Date(v.captured*1000).toLocaleString())+'</p>':'')+
-    (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'双签已释放':cost(v.monthlyFen)+(v.meter?' 本期已计费用 · ':' / 月 · ')+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
+    (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'Portal 已双签释放 · 现场预留需独立核对':cost(v.monthlyFen)+(v.meter?' 本期已计费用 · ':' / 月 · ')+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
 }

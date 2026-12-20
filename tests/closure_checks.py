@@ -76,15 +76,20 @@ def exercise_agent(parent,inputs,invoke):
         invoke(approval,False)
     invoke(dict(approval,site_key=str(Path(inputs["approval_trust"]).with_suffix(""))),True)
     invoke(dict(config,field_action="reserve"),True)
+    import base64,os
+    secret=parent/"state-key"
+    secret.write_bytes(base64.b64encode(os.urandom(32)))
+    a,b=[n["identifier"] for n in compile_nodes(target) if n["kind"]=="job"][:2]
+    first,second=parent/"job1",parent/"job2"
+    for path in (first,second):
+        path.mkdir(mode=0o700)
+    start=dict(config,field_action="restore-job",job_workspace=str(first),state_key=str(secret),job_node=a,
+               job_approval=str(parent/"approval-a"))
+    def approve(job,prior):
+        invoke(dict(job,field_action="approve-job",site_key=str(Path(inputs["approval_trust"]).with_suffix("")),
+                    previous_checkpoint=prior),True)
+    approve(start,"initial")
     if scope["executor"]=="AAP":
-        import base64,os
-        secret=parent/"state-key"
-        secret.write_bytes(base64.b64encode(os.urandom(32)))
-        a,b=[n["identifier"] for n in compile_nodes(target) if n["kind"]=="job"][:2]
-        first,second=parent/"job1",parent/"job2"
-        for path in (first,second):
-            path.mkdir(mode=0o700)
-        start=dict(config,field_action="restore-job",job_workspace=str(first),state_key=str(secret),job_node=a)
         invoke(dict(start,job_node=b),False)
         invoke(start,True)
         invoke(dict(start,job_workspace=str(second)),False)
@@ -96,14 +101,31 @@ def exercise_agent(parent,inputs,invoke):
         wrong=parent/"wrong-state-key"
         wrong.write_bytes(base64.b64encode(os.urandom(32)))
         invoke(dict(start,field_action="recover",state_key=str(wrong)),False)
+        invoke(dict(start,job_node=b,job_workspace=str(second)),False)
+        prior=re.search(r'"checkpoint": "([a-f0-9]{64})"',invoke(dict(start,field_action="recover"),True))[1]
+        start.update(job_approval=str(parent/"approval-b"),previous_checkpoint=prior)
+        approve(dict(start,job_node=b),prior)
         invoke(dict(start,job_node=b,job_workspace=str(second)),True)
         assert json.loads((second/"ansible/state.yml").read_bytes())==dict(cluster_id="example-1")
         assert (second/"ansible/inventory.yml").read_bytes()==(Path(inputs["review_dir"])/"inventory.yml").read_bytes()
         exercise_takeover(parent,config,start,second,b,grant,quote,key,save,invoke)
+        invoke(dict(start,field_action="checkpoint",job_node=b,job_workspace=str(second)),True)
     config["field_action"]="agent"
     invoke(config,True)
     result=json.loads((parent/"result").read_bytes())
     assert validate(result,grant,key("runner").public_key())["count"]==1
+    if scope["executor"]=="Local":
+        invoke(dict(start,agent_output=str(parent/"wrong")),False)
+        invoke(start,True)
+        invoke(dict(start,field_action="checkpoint"),False)
+        invoke(dict(start,field_action="local-record"),True)
+        invoke(dict(start,field_action="local-record"),False)
+        invoke(dict(start,field_action="checkpoint",job_approval=str(parent/"wrong")),False)
+        trace=json.loads((first/"record.json").read_bytes())["body"]
+        assert trace["launch"] is False and trace["argv"][3].endswith("platform-versions.yml")
+        invoke(dict(start,field_action="checkpoint"),True)
+        from pilot_chain import exercise
+        exercise(parent,start,target,grant,quote,capacity)
     current.write_text("revoked")
     invoke(dict(config,agent_output=str(parent/"revoked")),False)
     assert not (parent/"revoked").exists()
@@ -120,8 +142,7 @@ def exercise_takeover(parent,config,start,second,node,grant,quote,key,save,invok
     current=root/"current"
     current.write_text(digest(grant))
     options=dict(start,capacity_root=str(root),current_grant=str(current),job_node=node,job_workspace=str(second))
-    status=invoke(dict(options,field_action="recover"),True)
-    retry=re.search(r'"retryEvidence": "([a-f0-9]{64})"',status)[1]
+    retry=None
     chain=list(options["event_chain"])
     previous=grant
     now=int(time.time())
@@ -131,6 +152,14 @@ def exercise_takeover(parent,config,start,second,node,grant,quote,key,save,invok
             body.update(expires=now+3600,evidence=retry)
         previous=signed(key("approval" if state=="Authorized" else "runner"),body)
         chain.append(save("retry-"+state,previous))
+        if state=="Unknown":
+            current.write_text("")
+            audit=save("audit-anchor","")
+            Path(audit).write_text(digest(previous))
+            stale=dict(options,audit_anchor=audit,event_chain=chain,latest_digest=digest(previous))
+            invoke(dict(stale,field_action="recover"),False)
+            status=invoke(dict(stale,field_action="audit-job"),True)
+            retry=re.search(r'"retryEvidence": "([a-f0-9]{64})"',status)[1]
     current.write_text(digest(previous))
     invoke(dict(options,field_action="checkpoint"),False)
     updated=dict(quote,grant=digest(previous),captured=now,expires=now+800)
@@ -143,6 +172,9 @@ def exercise_takeover(parent,config,start,second,node,grant,quote,key,save,invok
     invoke(dict(options,field_action="checkpoint"),False)
     fresh=parent/"replacement"
     fresh.mkdir(mode=0o700)
+    invoke(dict(options,job_workspace=str(fresh)),False)
+    options.update(job_approval=str(root/"new-decision"))
+    invoke(dict(options,field_action="approve-job",site_key=str(parent/"approval")),True)
     invoke(dict(options,job_workspace=str(fresh)),True)
     invoke(dict(options,field_action="checkpoint"),False)
     invoke(dict(options,field_action="checkpoint",job_workspace=str(fresh)),True)

@@ -19,15 +19,31 @@ from probe import private
 from receipts import digest,encode,signed,check_signature
 from site_package import StrictLoader
 from task_graph import compile_nodes
+from job_contract import checked_state,extends,inputs
+from onsite import read,store
 
 
-def checked_state(raw):
-    state=yaml.load(raw,Loader=StrictLoader)
-    allowed={"cluster_id","infra_env_id","ecs_image_id","ros_stack_id","mirror_stack_id","cluster_stack_id",
-             "worker_sg","mirror_node_ram_role","jump_host_ip","mirror_private_ip"}
-    require(isinstance(state,dict) and set(state)<=allowed and
-            all(isinstance(x,str) and re.fullmatch("[A-Za-z0-9._:-]{1,160}",x) for x in state.values()))
-    return state
+def decision(binding,job,prior,grant,capacity):
+    return dict(binding,action="approve-node/v2",job=job,previous=prior,grant=grant,capacity=capacity)
+
+
+def record(archive,job,scope,values,state,prior,capacity,grant,seal):
+    """Record immutable invocation metadata only. No shell, subprocess or extraction."""
+    import io
+    import tarfile
+    from hashlib import sha256
+    from delivery import LIMIT,INDEX,fingerprint
+    require(scope["executor"]=="Local" and values["aevp_mode"]=="ReviewOnly")
+    raw=regular(archive,LIMIT)
+    require(fingerprint(raw)==json.loads(INDEX.read_bytes()))
+    inputs(job,state)
+    with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as bundle:
+        name="alibaba-openshift/"+job["playbook"]
+        source=sha256(bundle.extractfile(name).read()).hexdigest()
+    return dict(format="aevp-local/v1",subject=digest(scope),node=job["identifier"],stage=job["stage"],
+                seal=seal,grant=grant,previous=prior,capacity=capacity,playbook=source,state=digest(state),
+                argv=["ansible-playbook","-i","ansible/inventory.yml",job["playbook"],"-e",encode(job["variables"]).decode()],
+                live=False,launch=False,verdict="NOT_TESTED")
 
 
 def restore(root,files):
@@ -40,30 +56,49 @@ def restore(root,files):
             stream.write(data)
 
 
-def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capacity):
+def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capacity,approval,expected,archive,agent):
     history=[]
-    scope,_,event=verify(*args,history=history)
+    scope,values,event=verify(*args,history=history)
     receipt=verify_deployment(*args[:5],return_receipt=True)
     require(scope["receipt"]==digest(receipt))
     target,=[t for t in receipt["handoff"] if t["name"]==scope["name"]]
-    jobs=[n for n in compile_nodes(target) if n["kind"]=="job"]
+    graph=compile_nodes(target)
+    jobs=[n for n in graph if n["kind"]=="job"]
     subject=digest(scope)
-    binding=dict(format="aevp-job/v1",subject=subject,config=args[7],seal=seal,tasks=digest(jobs))
+    audit=mode=="audit-job"
+    reviewer=load_pem_public_key(regular(args[8],4096))
+    def bound(freeze):
+        return dict(format="aevp-job/v2",subject=subject,config=args[7],seal=freeze,tasks=digest(graph))
     def guard():
+        if audit:
+            require(private(current).decode().strip()==args[-1])
+            return
         require(event["state"] in ("Authorized","Running","Renewed") and time.time()<int(expiry)<=event["expires"]
                 and private(current).decode().strip()==args[-1])
     guard()
     runner=load_pem_public_key(regular(args[9],4096))
+    if mode=="approve-job":
+        job,=[j for j in jobs if j["identifier"]==node and j["stage"]==event["completed"]]
+        require(expected=="initial" or re.fullmatch("[0-9a-f]{64}",expected))
+        body=decision(bound(seal),job,None if expected=="initial" else expected,args[-1],capacity)
+        packet=signed(load_pem_private_key(private(key),None),body)
+        check_signature(reviewer,packet)
+        guard()
+        store(approval,packet)
+        return dict(approved=node,stage=job["stage"],launch=False,verdict="NOT_TESTED")
     raw_key=b64decode(private(cipher_key).strip(),validate=True)
     require(len(raw_key)==32)
     cipher=AESGCM(raw_key)
-    with closing(ledger(folder)) as db,db:
-        db.execute("CREATE TABLE IF NOT EXISTS checkpoints(subject TEXT,ordinal INTEGER,packet TEXT,PRIMARY KEY(subject,ordinal))")
-        db.execute("CREATE TABLE IF NOT EXISTS leases(subject TEXT PRIMARY KEY,ordinal INTEGER,grant_id TEXT,workspace TEXT)")
+    with closing(ledger(folder,audit)) as db,db:
+        if audit:
+            db.execute("BEGIN")
         hold=db.execute("SELECT rowdata FROM holds WHERE subject=? AND released IS NULL",(subject,)).fetchone()
         require(hold)
         row=json.loads(hold[0])
-        require(row["seal"]==seal)
+        if audit:
+            seal=row["seal"]
+        binding=bound(seal)
+        require(row["seal"]==seal and row["tasks"]==binding["tasks"])
         anchors={digest(p):p["body"] for p in history}
         prior=None
         state={}
@@ -74,7 +109,9 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
             context=dict(binding,ordinal=index,node=jobs[index]["identifier"],previous=prior,grant=body["grant"])
             require(index==slot and body["context"]==context and anchors[body["grant"]]["completed"]==jobs[index]["stage"])
             blob=b64decode(body["data"],validate=True)
-            state=checked_state(cipher.decrypt(blob[:12],blob[12:],encode(context)))
+            restored=checked_state(cipher.decrypt(blob[:12],blob[12:],encode(context)),values)
+            extends(state,restored)
+            state=restored
             prior=digest(packet)
             index+=1
         lease=db.execute("SELECT ordinal,grant_id,workspace FROM leases WHERE subject=?",(subject,)).fetchone()
@@ -83,9 +120,11 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
         summary=dict(completed=event["completed"],nextNode=job["identifier"] if job else None,checkpoint=prior,
                      aligned=aligned,outstanding=bool(lease),verdict="NOT_TESTED",launch=False)
         if lease:
+            require(job and lease[0]==index and lease[1] in anchors
+                    and anchors[lease[1]]["completed"]==job["stage"])
             summary["retryEvidence"]=digest(["retry",lease[1],summary["nextNode"],prior])
         guard()
-        if mode=="recover":
+        if mode=="recover" or audit:
             return summary
         require(aligned and node==job["identifier"] and digest(row)==capacity and row["grant"]==args[-1]
                 and time.time()<row["expires"])
@@ -95,7 +134,14 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
         import hashlib
         require(digest([scope,hashlib.sha256(files["inventory.yml"]).hexdigest(),
                         yaml.load(files["group_vars/all.yml"],Loader=StrictLoader)])==args[7])
+        inputs(job,state)
         if mode=="restore-job":
+            authorized=read(approval)
+            require(check_signature(reviewer,authorized)==decision(binding,job,prior,args[-1],capacity))
+            if scope["executor"]=="Local" and index==0:
+                from agent_report import validate
+                review=validate(read(agent),history[-1],runner)
+                require(review["pricing"]["capacity"]==capacity and review["seal"]==seal)
             if lease:
                 require(lease[0]==index and lease[1]!=args[-1] and event["state"]=="Authorized" and event["sequence"]>1
                         and event["evidence"]==digest(["retry",lease[1],node,prior]))
@@ -103,22 +149,44 @@ def run(args,mode,seal,expiry,current,folder,cipher_key,key,workspace,node,capac
             restore(root,files)
             summary.update(outstanding=True,retryEvidence=digest(["retry",args[-1],node,prior]))
             db.execute("INSERT OR REPLACE INTO leases VALUES(?,?,?,?)",(subject,index,args[-1],str(root)))
+            db.execute("INSERT OR REPLACE INTO job_bindings VALUES(?,?,?,?)",
+                       (subject,index,capacity,digest(authorized)))
         else:
-            require(mode=="checkpoint" and lease and lease[0]==index and lease[2]==str(root))
+            require(mode in ("local-record","checkpoint") and lease and lease[0]==index and lease[2]==str(root))
+            bound_capacity,approval_id=db.execute(
+                "SELECT capacity,approval FROM job_bindings WHERE subject=? AND ordinal=?",(subject,index)).fetchone()
+            original=read(approval)
+            require(digest(original)==approval_id and check_signature(reviewer,original)==
+                    decision(binding,job,prior,lease[1],bound_capacity))
             # Same workspace can finish an in-flight node after uninterrupted reviewer renewals.
             start=anchors[lease[1]]["sequence"]
             require(all(p["body"]["state"]=="Renewed" for p in history[start:]))
             require(all(regular(root/"ansible"/name,65536)==data for name,data in files.items()))
-            new=checked_state(regular(root/"ansible/state.yml",65536))
-            require(state.keys()<=new.keys())
+            new=checked_state(regular(root/"ansible/state.yml",65536),values)
+            extends(state,new)
+            trace=None
+            if scope["executor"]=="Local":
+                trace=record(archive,job,scope,values,state,prior,bound_capacity,lease[1],seal)
+                path=root/"record.json"
+                if mode=="local-record":
+                    require(state==new and lease[1]==args[-1] and capacity==bound_capacity)
+                    packet=signed(load_pem_private_key(private(key),None),trace)
+                    check_signature(runner,packet)
+                    guard()
+                    require(time.time()<row["expires"])
+                    store(path,packet)
+                    return dict(summary,record=digest(packet),stage=job["stage"])
+                require(check_signature(runner,read(path))==trace)
+            require(mode=="checkpoint")
             context=dict(binding,ordinal=index,node=node,previous=prior,grant=args[-1])
             nonce=os.urandom(12)
             data=b64encode(nonce+cipher.encrypt(nonce,encode(new),encode(context))).decode()
             signer=load_pem_private_key(private(key),None)
-            packet=signed(signer,dict(context=context,data=data,grant=args[-1]))
+            packet=signed(signer,dict(context=context,data=data,grant=args[-1],approval=approval_id,record=digest(trace) if trace else None))
             check_signature(runner,packet)
             db.execute("INSERT INTO checkpoints VALUES(?,?,?)",(subject,index,encode(packet).decode()))
             db.execute("DELETE FROM leases WHERE subject=?",(subject,))
+            db.execute("DELETE FROM job_bindings WHERE subject=?",(subject,))
             summary.pop("retryEvidence",None)
             following=jobs[index+1] if index+1<len(jobs) else None
             summary.update(checkpoint=digest(packet),outstanding=False,nextNode=following["identifier"] if following else None,
