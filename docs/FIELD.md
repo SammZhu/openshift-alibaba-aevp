@@ -68,6 +68,8 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 - selector 包含 subject（目标索引）、account（项目）、region、cluster、domain、owner（现场账号）。Apsara 另含 organization、group。各页必须原样返回 selector，以及 cycle、currency=CNY、snapshot、captured（UTC 秒）、complete=true、total、items、next（末页为 null）。完整性指同一快照包含全部分页。每类最多 64 页、50000 条。观测须在最新事件后且不足 900 秒。
 - 每行必须包含 subject、owner、id。资源行另有 kind。ecs 需 cpu、memoryGiB 和 role（master、worker、mirror、jump），worker 另需 zone。disk 需 sizeGiB。loadbalancer 和 snapshot 按个数统计。每个资源必须有且只有一条同 ID 的汇总费用，零费用也要显式列出。公有云 amountCNY 为两位小数字符串，Apsara amountFen 为非负整数分。离场资源、退款、未出账或不支持的项目须另行对账，网关不可把缺失费用补成零。
 
+首次授权后的标签发现、真实 AAP 安装图核对、观察接管和验收回传按[接入与验收](ACCESS.md)操作。
+
 ## 失联与恢复
 
 | 现象 | 系统行为 | 现场动作 |

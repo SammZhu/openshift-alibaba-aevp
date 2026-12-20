@@ -16,6 +16,8 @@ ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS
 ansible-playbook -i localhost, verify-enterprise.yml
 ```
 
+冻结后按[首次接入](ACCESS.md)进行候选发现、AAP 安装工作流复核和双签验收。
+
 ## 冻结和复核
 
 建议先选独立公有云账号、单集群、Standalone + Local、专用 Worker 池。Apsara 使用独立项目与域内材料。每个目标分别操作。

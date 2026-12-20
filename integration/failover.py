@@ -2,6 +2,7 @@
 from pathlib import Path
 from http.client import RemoteDisconnected
 import os
+import json
 import time
 import psycopg
 
@@ -67,8 +68,20 @@ with mock(last_id=last_id) as (state, port):
         row = db.execute("SELECT remote,result FROM dispatch WHERE job=%s", (item["spec"]["jobID"],)).fetchone()
         assert db.info.host == hosts[1] and row == (None,None)
     time.sleep(3.1)
-    secondary.heartbeat()
-    assert secondary.epoch == 2
+    with connect() as db:
+        intent,=db.execute("SELECT intent FROM dispatch WHERE job=%s",(key,)).fetchone()
+    for epoch,claim in [(2,intent),(1,"0"*64)]:
+        try:
+            with secondary.takeover(epoch,claim):
+                raise AssertionError("accepted stale takeover evidence")
+        except ValueError:
+            assert secondary.epoch is None
+    state["jobs"][0]["status"] = "successful"
+    payload=dict(item=item,run=run,port=port,intent=intent,epoch=primary.epoch)
+    (root/"handoff.tmp").write_text(json.dumps(payload))
+    (root/"handoff.tmp").rename(root/"handoff.json")
+    wait_for("reconciled")
+    assert state["launches"]==1
     try:
         primary.heartbeat()
     except psycopg.errors.RaiseException:
@@ -82,13 +95,47 @@ with mock(last_id=last_id) as (state, port):
         pass
     else:
         raise AssertionError("accepted a stale writer")
-    state["jobs"][0]["status"] = "successful"
-    for _ in range(2):
-        receipt = Controller(None, port, shared=secondary).step(item, lambda:run)
-        assert receipt["outcome"] == "Succeeded" and state["launches"] == 1
+    assert state["launches"]==1
     with psycopg.connect(host=hosts[1],dbname="postgres",user="audit_reader",port=5432) as db:
         rows=db.execute("SELECT worker,epoch,action,intent,remote,result FROM dispatch_history WHERE job=%s ORDER BY seq",(key,)).fetchall()
         assert [(r[0],r[1],r[2]) for r in rows[:3]]==[("host-a",1,"Claim"),("host-a",1,"aap_worker:INSERT"),("host-b",2,"Takeover")]
         assert rows[-1][3]==rows[1][3] and rows[-1][-1]=="Succeeded" and rows[-1][4]
         assert not db.execute("SELECT has_table_privilege('aap_worker','dispatch_history','UPDATE,INSERT,DELETE')").fetchone()[0]
+    from datetime import datetime,timezone
+    from executor.observer import observe
+    remote=last_id+5000
+    row=dict(id=remote,workflow_job_template=42,inventory=9,status="running",extra_vars="{}",
+             created=datetime.now(timezone.utc).isoformat())
+    policy=dict(origin="https://example.invalid",platform="gateway",organization=3,workflow=42,inventory=9,
+                project=1,ee=8,credential=4,group=7,image="fixture",remote=remote)
+    grant=dict(issued=int(time.time())-1,expires=int(time.time())+300)
+    records=[row]
+    def lookup(route):
+        if route==f"workflow_jobs/{remote}/":
+            return row
+        assert route=="workflow_job_templates/42/workflow_jobs/?page_size=100&order_by=-id"
+        return dict(results=records,count=len(records),next=None,previous=None)
+    def watch(actor,epoch):
+        return observe(connect,lookup,dict(seal="b"*64),policy,actor,epoch,grant,lambda:None)
+    records.append(row)
+    try:
+        watch("observer-a",0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("ambiguous workflow accepted")
+    records.pop()
+    observed=watch("observer-a",0)
+    assert observed["epoch"]==1
+    try:
+        watch("observer-b",1)
+    except psycopg.errors.RaiseException:
+        pass
+    else:
+        raise AssertionError("active observer taken over")
+    with psycopg.connect(host=hosts[1],dbname="postgres",user="aevp",port=5432) as db:
+        db.execute("UPDATE dispatch_owner SET deadline=clock_timestamp() WHERE job=%s",(observed["job"],))
+    row["status"]="successful"
+    result=watch("observer-b",1)
+    assert result["epoch"]==2 and result["status"]=="successful" and state["launches"]==1
     print("PASS: replicated claim, read-only outage, promoted standby, single AAP launch")

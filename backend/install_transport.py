@@ -20,8 +20,8 @@ MIRROR = ["03-create-mirror-stack","04-prepare-mirror","05-verify-mirror"]
 CONTROL = ["06-create-cluster-stack"]
 AGENT = ["06a-build-agent-iso","06b-reimage-masters","07-install-cluster-agent"]
 POST = ["platform-versions","08a-capi-core","08-deploy-post-install"]
-WORKERS = ["10-prepare-worker-bootimage","12-capa-machinedeployment"]
-PRIVATE = [("00a","00"),("mirror-build","08d"),("06","07"),("08a","08"),("10","12"),("13","15")]
+WORKERS = ["10-prepare-worker-bootimage","platform-worker-client","12-capa-machinedeployment"]
+PRIVATE = [("00a","00"),("mirror-build","08d"),("06","07"),("08a","08"),None,("13","15")]
 
 
 def commands(target, stage):
@@ -30,6 +30,10 @@ def commands(target, stage):
     require(method in ("Assisted","Agent-based"))
     if target["domain"]=="apsara":
         require(method=="Agent-based")
+        if stage==4:
+            return [("site-apsara.yml",dict(apsara_from="10",apsara_to="10")),
+                    ("platform-worker-client.yml",dict(worker_client_action="inspect")),
+                    ("site-apsara.yml",dict(apsara_from="12",apsara_to="12"))]
         start,end = PRIVATE[stage]
         return [("site-apsara.yml",dict(apsara_from=start,apsara_to=end))]
     require(target["domain"]=="public")

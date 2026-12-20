@@ -132,7 +132,7 @@ if __name__=="__main__":
         output=Path(sys.argv[-1])
         require(output.is_absolute() and output.parent.resolve(strict=True)==output.parent)
         if len(sys.argv)==18 and sys.argv[13]=="native":
-            from native import read_native
+            from cloud_rpc import read_native
             report=read_native(scope,values,event,args,*sys.argv[-4:-1])
         else:
             require(len(sys.argv)==17)

@@ -86,6 +86,19 @@
         path: "{{ lab_dir.path }}/promoted"
         state: touch
         mode: '0600'
+    - name: Wait for an independently recoverable intent
+      ansible.builtin.wait_for:
+        path: "{{ lab_dir.path }}/handoff.json"
+        timeout: 25
+    - name: Start a fresh worker process with lookup-only access to the mock service
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/standby.py]
+        chdir: "{{ playbook_dir }}"
+      register: standby_receipt
+    - ansible.builtin.assert:
+        that:
+          - (standby_receipt.stdout | from_json).epoch == 2
+          - (standby_receipt.stdout | from_json).worker == 'host-b'
     - name: Require one launch across promotion and replay
       ansible.builtin.async_status:
         jid: "{{ handoff.ansible_job_id }}"

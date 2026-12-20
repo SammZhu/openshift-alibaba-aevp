@@ -188,13 +188,13 @@ async function deploymentAction(b){
     const {execution,attempt,name}=t.scope
     return request('site-check-start',{execution,attempt,name,preview:id})
   }
-  if(cmd==='siteImport'||cmd==='usage'){
+  if(['siteImport','usage','siteReview'].includes(cmd)){
     const file=$('siteFile').files[0]
     if(!file||file.size>16384)return notify('请选择 16 KiB 以内的签名事件 JSON。')
     const before=model
     const raw=await file.text()
     const reviewer=model?.role==='reviewer'
-    const action=cmd==='usage'?(reviewer?'site-release':'site-usage'):(reviewer?'site-authorization':'site-progress')
+    const action=cmd==='siteReview'?'site-review':cmd==='usage'?(reviewer?'site-release':'site-usage'):(reviewer?'site-authorization':'site-progress')
     if(model===before&&siteMode&&tab==='deploy')return request(action,raw)
     return
   }
@@ -243,7 +243,7 @@ function sitePanel(p){
     '<section class="panel"><h2>交付与回传</h2><p>下载成功演练的签名回执，用 Ansible 在受控目录生成每个集群的 Inventory 和配置草案。复核员导入授权或撤销，原执行人导入进度或对账记录。</p>'+
     (site.trusted?'':'<p class="issue">请管理员配置独立的授权与执行公钥。</p>')+
     (canImport?'<div class="row"><input type="file" aria-label="签名事件" id="siteFile" accept=".json">'+
-      depButton('siteImport',model.role==='reviewer'?'导入签名授权或撤销':'导入签名进度或对账','',true)+depButton('usage',model.role==='reviewer'?'导入双签释放证明':'导入签名用量')+'</div>':'')+'</section>'+
+      depButton('siteImport',model.role==='reviewer'?'导入签名授权或撤销':'导入签名进度或对账','',true)+depButton('usage',model.role==='reviewer'?'导入双签释放证明':'导入签名用量')+(model.permissions.includes('site-review')?depButton('siteReview','导入双签验收记录'):'')+'</div>':'')+'</section>'+
     (site.targets.map(t=>{
       const s=t.scope, entry=p.receipts.find(e=>e.digest===s.receipt)
       const payload=entry.receipt.gate.reports?.payload?.summary?.[s.domain]
@@ -253,8 +253,10 @@ function sitePanel(p){
         '<div class="depSteps">'+p.wizard.stages.map((name,i)=>'<span class="'+(i<t.completed?'done':'')+'">'+(i<t.completed?'✓ ':i+1+'. ')+esc(name)+'</span>').join('')+'</div>'+
         (t.expires?'<p>授权截止 '+esc(new Date(t.expires*1000).toLocaleString())+'</p>':'')+
         (['Failed','Unknown','Expired'].includes(t.state)?'<p class="issue">暂停后续操作，核对资源归属、远端作业和最后确认阶段。状态不明时禁止重放。</p>':'')+
-        '<details class="fieldBaseline"><summary>首次实机验收 · '+(t.state==='Authorized'?'可复核冻结材料':'等待有效授权')+'</summary>'+
+        (t.state==='Completed'?'<p class="fieldReview">'+(t.review?'已复核 '+t.review.count+' 项双签证据 · '+esc(t.review.digest.slice(0,12))+' · 仅核验材料':t.reviewStale?'用量或信任已变化，请重新核查':'六阶段已完成 · 等待双签清零与验收证据')+'</p>':'')+
+        '<details class="fieldBaseline"><summary>首次实机验收 · '+(t.state==='Completed'?'核对验收证据':t.state==='Authorized'&&t.completed===0?(payload&&entry.receipt.gate.material.status==='Verified'?'可复核冻结材料':'需补齐签名交付材料'):'核对授权与进度')+'</summary>'+
         '<p>'+esc(t.scope.domain==='public'?'公有云 · Alibaba SDK 与实例账单':'Apsara · 原生 RPC 与签名费用清单')+'　/　'+esc(t.scope.executor==='Local'?'Local 隔离目录':'AAP 独立审批与接管审计')+'</p>'+
+        '<p>接入顺序　核验冻结材料 → 只读身份与标签发现 → 独立审核归属 → 核对安装流程与 Worker 授权</p>'+
         '<p>交付源码、组合锁、配置与授权链须独立验签。'+(payload?'镜像报告已关联，仍需现场复核。':'缺少完整镜像报告。')+'</p>'+
         '<p>核对节点就绪、网络与身份、Worker 扩缩容及归属、CSI 读写与恢复、停用与卸载保护、费用与回收。离线结果均为 NOT_TESTED。</p></details>'+
         dispatchPanel(t)+

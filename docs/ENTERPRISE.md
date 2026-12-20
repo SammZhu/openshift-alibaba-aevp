@@ -17,6 +17,8 @@ ansible-playbook -i localhost, verify-enterprise.yml -e download_assets=true
 
 [接管与验收记录](PILOT.md#接管与验收记录)说明逻辑双主机的代次检查、旧写入拒绝和独立签名目录。
 
+接管演练使用新进程读取前一代的未决意图，只允许查询模拟控制器。另测[观察账本接管](ACCESS.md#跨主机接管)的重复作业、活跃租约和旧代次拒绝。
+
 ## 浏览器 SSO
 
 沿用上述虚拟环境及 AEVP_PG_BIN。源码服务共用 artifacts/web，切换模式前先停止原服务，在普通用户的隔离终端运行。

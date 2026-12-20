@@ -16,7 +16,7 @@ from repository import Conflict
 from secret_store import ProjectStore, SecretReader, SyntheticGateway
 
 ENGINEER = ["site-check-stop", "site-check-start", "site-usage", "site-progress", "confirm-deployment", "freeze-install", "run-install", "run-deployment"]
-REVIEWER = ["site-release", "site-authorization", "set-budget", "approve-install", "reject-install"]
+REVIEWER = ["site-review", "site-release", "site-authorization", "set-budget", "approve-install", "reject-install"]
 PLAY = native.ROOT / "backend/installation-check.yml"
 
 
@@ -71,6 +71,9 @@ def recheck(db, space, frozen, decision, lock=True):
 
 def handle(db, space, action, data, actor):
     capacity.lock(db)
+    if action=="site-review":
+        from field_review import review
+        return review(db,space,data,actor)
     if action in ("site-check-stop","site-check-start","site-usage","site-release"):
         import site_control
         if action=="site-check-stop":

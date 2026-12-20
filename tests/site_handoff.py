@@ -27,13 +27,13 @@ class Store:
 os.umask(0o077)
 pins=json.loads(LOCK.read_bytes())
 samples=deploy_plan.capabilities()["defaults"]
-form=dict(hubMode="isolated",clusters=samples[:2])
+form=dict(hubMode="isolated",clusters=[dict(t,executor="AAP") for t in samples[:2]])
 plan=deploy_plan.compile_plan(form)
 result=planning.calculate(plan,json.loads(Path("fixtures/inventory.json").read_bytes()),Store())
 targets=project(dict(account="north",request=plan,result=result))
 body=dict(format="aevp-receipt/v1",mode="Simulation",verdict="NOT_TESTED",outcome="Succeeded",
           author="a",reviewer="b",actor="a",execution="a"*24,attempt=1,frozen="b"*64,handoff=targets,
-          deployment=[dict(name=t["name"],state="Succeeded",completed=6,provider="Local",workflow=None,jobs=[]) for t in targets])
+          deployment=[dict(name=t["name"],state="Succeeded",completed=6,provider="AAP",workflow=41,jobs=list(range(1,7))) for t in targets])
 signer=Ed25519PrivateKey.generate()
 with tempfile.TemporaryDirectory() as tmp:
     parent=Path(tmp).resolve()
@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode==0 and "NOT_TESTED" in result.stdout,result.stdout[-1400:]
         directory,=parent.glob(target["name"]+"-*")
         assert inventory.read_bytes()==(directory/"inventory.yml").read_bytes()
-        assert "docs/PILOT.md" in (directory/"README.md").read_text()
+        assert all(word in (directory/"README.md").read_text() for word in ("docs/PILOT.md","docs/ACCESS.md","field_action=evidence"))
         variables=yaml.safe_load((directory/"group_vars/all.yml").read_bytes())
         request=json.loads((directory/"request.json").read_bytes())
         indexed=parent/receipts.digest(request["scope"])

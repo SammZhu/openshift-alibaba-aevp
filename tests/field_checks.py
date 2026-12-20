@@ -103,12 +103,56 @@ def gateway(root):
             server.shutdown()
 
 
+def exercise_acceptance(parent,field,invoke):
+    import hashlib
+    from field_review import CHECKS
+    from receipts import signed
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    runner,approval=[load_pem_private_key((parent/path).read_bytes(),None) for path in ("runner","approval")]
+    chain=list(field["event_chain"])
+    latest=json.loads(Path(chain[0]).read_bytes())
+    scope=latest["body"]["scope"]
+    index={}
+    for name in CHECKS[:-1]:
+        raw=("fixture "+name).encode()
+        (parent/(name+".evidence")).write_bytes(raw)
+        record=dict(subject=digest(scope),config=field["expected_config"],check=name,result="Passed",
+                    observed=int(time.time()),sha256=hashlib.sha256(raw).hexdigest())
+        index[name]=digest(record)
+        (parent/(name+".json")).write_text(json.dumps(record))
+    for stage in range(1,7):
+        if stage==6:
+            verify=dict(field,field_action="evidence",evidence_dir=str(parent),event_chain=chain,latest_digest=digest(latest))
+            assert digest(index) in invoke(verify,True)
+        latest=signed(runner,dict(latest["body"],issued=int(time.time()),evidence=digest(index),
+                      sequence=stage+1,completed=stage,state="Completed" if stage==6 else "Running",previous=digest(latest)))
+        path=parent/("step-"+str(stage))
+        path.write_text(json.dumps(latest))
+        chain.append(str(path))
+    release=dict(format="aevp-usage/v1",scope=scope,event=digest(latest),released=True,sequence=2,previous="a"*64,
+                 demand=[0]*6,workers=[0],monthlyFen=0,captured=int(time.time()),evidence="b"*64)
+    cleared=parent/"cleared.json"
+    cleared.write_text(json.dumps(dict(signed(runner,release),approval=signed(approval,release)["signature"])))
+    draft=parent/"draft.json"
+    sign=dict(verify,field_action="attest",event_chain=chain,latest_digest=digest(latest),release_file=str(cleared),
+              site_key=str(parent/"runner"),acceptance_output=str(draft))
+    invoke(sign,True)
+    review=dict(sign,field_action="countersign",acceptance_draft=str(draft),acceptance_output=str(parent/"accepted.json"))
+    invoke(review,False)
+    review.update(site_key=str(parent/"approval"))
+    invoke(review,True)
+    (parent/(CHECKS[0]+".evidence")).write_text("changed")
+    invoke(dict(review,acceptance_output=str(parent/"tampered.json")),False)
+
+
 def exercise(cmd,parent,field):
     def invoke(inputs,ok):
         out=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(inputs)],capture_output=True,text=True)
         assert TOKEN not in out.stdout+out.stderr
         assert (not out.returncode)==ok,out.stdout[-1100:]
+        return out.stdout
     invoke(field,True)
+    exercise_acceptance(parent,field,invoke)
     paths=dict(delivery_tar="source.tar",delivery_sig="source.sig",delivery_trust="release.pem",
                payload_report="payload",payload_trust="media.pem",freeze_file="frozen.json",freeze_trust="freeze.pem")
     review=dict(field,field_action="inspect",**{k:str(parent/v) for k,v in paths.items()})
@@ -116,6 +160,38 @@ def exercise(cmd,parent,field):
     invoke(freeze,True)
     invoke(freeze,False)
     invoke(review,True)
+    flow=parent/"install.json"
+    compile_flow=dict(review,field_action="flow",install_flow=str(flow))
+    invoke(compile_flow,True)
+    compiled=json.loads(flow.read_bytes())
+    assert compiled["launch"] is False and compiled["seal"]==digest(json.loads((parent/"frozen.json").read_bytes()))
+    assert any(n.get("reason")=="worker-identity" for n in compiled["nodes"])
+    invoke(compile_flow,False)
+    from pilot_checks import controller_fixture
+    policy,data,rows=controller_fixture(compiled)
+    original_get=Handler.do_GET
+    def lookup(self):
+        assert self.headers["Authorization"]=="Bearer "+TOKEN
+        route=self.path.removeprefix("/api/controller/v2/")
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(data[route]).encode())
+    Handler.do_GET=lookup
+    (parent/'aap').mkdir()
+    with gateway(parent/'aap') as adapter:
+        policy.update(origin=adapter["usage_gateway"],ca=adapter["gateway_ca"],
+                      platform="gateway",token=adapter["gateway_token_file"])
+        config_file=parent/"controller.json"
+        config_file.write_text(json.dumps(policy))
+        config_file.chmod(0o600)
+        inspect=dict(compile_flow,field_action="check-flow",controller_policy=str(config_file))
+        invoke(inspect,True)
+        rows[0]["success_nodes"]=[]
+        invoke(inspect,False)
+    Handler.do_GET=original_get
+    invoke(dict(review,field_action="discover",discovery_config=str(parent/"absent"),
+                discovery_output=str(parent/"not-created")),False)
     invoke(dict(review,payload_trust=review["delivery_trust"]),False)
     frozen=parent/"frozen.json"
     doc=json.loads(frozen.read_bytes())
