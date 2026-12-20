@@ -53,8 +53,8 @@ def check(db,space,actor,ref,active=False,preview_only=False):
     try:
         receipt,target,packet,_=identity(db,space,*ref)
         event=packet["body"]
-        require(event["state"]=="Authorized" and event["expires"]>time.time() and actor==receipt["actor"])
-        require(receipt["reviewer"]!=actor)
+        require(event["state"]=="Authorized" and event["completed"]==0 and event["expires"]>time.time() and actor==receipt["actor"])
+        require(receipt["reviewer"]!=actor and "diskTest" in target and "estimateFen" in target)
         subject=digest(event["scope"])
         variables=reviewed(subject,target,event["config"])
         doc,_=install_gate.recheck(db,space,receipt["frozen"],"Approved",lock=not preview_only)
@@ -109,7 +109,7 @@ def describe(db,space,rows,actor):
         if usage:
             row["usage"]=dict(observation=usage[0]["body"],latest=digest(usage[0]),
                               heldFen=0 if usage[2] else usage[1]["monthlyFen"])
-        if row["state"]=="Authorized" and not row["completed"]:
+        if row["state"] in ("Authorized","Renewed") and not row["completed"]:
             import agent_report
             row["ticket"]=agent_report.ticket(scope,row,row["latestDigest"])
             agent=db.execute("SELECT packet FROM site_agent_reports WHERE anchor=%s",(row["latestDigest"],)).fetchone()
@@ -128,7 +128,7 @@ def describe(db,space,rows,actor):
                     row["review"]=field_review.validate(report[0],trust,scope,terminal,usage[0])
                 except (Conflict,KeyError,TypeError,ValueError,OSError):
                     row["reviewStale"]=True
-        if row["state"]!="Authorized" or (run and run[6]==row.get("latestDigest")):
+        if row["state"]!="Authorized" or row["completed"] or (run and run[6]==row.get("latestDigest")):
             continue
         try:
             # Snapshot transaction is read-only. Actual admission repeats all checks under lock.

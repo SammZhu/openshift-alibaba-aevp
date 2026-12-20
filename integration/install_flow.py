@@ -16,46 +16,14 @@ from integration.workflow import Admin,private
 from src.evidence import unique
 
 
+from task_graph import compile_nodes
+
+
 def graph(target,files,seal,config):
-    stages=target["stages"]
-    require(target["executor"]=="AAP" and len(stages)==6 and all(stages))
-    nodes=[]
-    def add(stage,kind,**fields):
-        nodes.append(dict(identifier=f"s{stage}-{len(nodes):02d}",kind=kind,stage=stage,**fields))
-    for stage,tasks in enumerate(stages):
-        add(stage,"approval",reason="stage")
-        for task in tasks:
-            if task in ("acm","gitops","approval"):
-                add(stage,"approval",reason=task)
-                continue
-            args={}
-            if task.startswith("apsara/"):
-                _,start,end=task.split("/")
-                require(target["domain"]=="apsara" and (start,end) in {
-                    ("00a","00"),("mirror-build","05"),("08b","08c"),("08b","08d"),
-                    ("06","07"),("08a","08"),("10","10"),("12","12")})
-                task="site-apsara"
-                args=dict(apsara_from=start,apsara_to=end,apsara_skip=[])
-            elif task.startswith("platform-regression/"):
-                task,mode=task.split("/")
-                require(mode in ("inspect","live"))
-                args=dict(regression_mode=mode)
-                if mode=="live":
-                    add(stage,"approval",reason="regression")
-            elif task=="platform-worker-client":
-                add(stage,"approval",reason="worker-identity")
-                args=dict(worker_client_action="inspect")
-            require(re.fullmatch("[a-z0-9-]+",task) and not task.startswith(("99","teardown")))
-            path="ansible/playbooks/"+task+".yml"
-            require("alibaba-openshift/"+path in files)
-            add(stage,"job",playbook=path,variables=args)
-    require(stages[4]==(["apsara/10/10","platform-worker-client","apsara/12/12"] if target["domain"]=="apsara"
-                        else ["10-prepare-worker-bootimage","platform-worker-client","12-capa-machinedeployment"]))
-    require("platform-security-audit" in stages[2] and "platform-acceptance" in stages[5])
-    for i,node in enumerate(nodes):
-        node["success"]=[nodes[i+1]["identifier"]] if i+1<len(nodes) else []
-    return dict(format="aevp-install-flow/v1",seal=seal,config=config,source=target["source"],domain=target["domain"],
-                nodes=nodes,launch=False,verdict="NOT_TESTED")
+    require(target["executor"]=="AAP")
+    nodes=compile_nodes(target,files)
+    return dict(format="aevp-install-flow/v2",seal=seal,config=config,source=target["source"],domain=target["domain"],
+                nodes=nodes,stateContract="inventory+group_vars+state/v1",launch=False,verdict="NOT_TESTED")
 
 
 def get(call,kind,ident):
@@ -130,11 +98,13 @@ def inspect(call,flow,cfg):
     return digest(flow)
 
 
-def compiled(args,seal,expiry,archive):
-    scope,_,event=verify(*args)
+def compiled(args,seal,expiry,archive,observe_only=False):
+    history=[]
+    scope,_,event=verify(*args,history=history)
     expiry=int(expiry)
     require(time.time()<expiry<=event["expires"])
-    require(event["state"]=="Authorized" and event["completed"]==0 and event["expires"]>time.time())
+    require(event["state"] in ("Authorized","Renewed","Running"))
+    require(observe_only or event["completed"]==0)
     receipt=verify_deployment(*args[:5],return_receipt=True)
     require(scope["receipt"]==digest(receipt) and re.fullmatch("[a-f0-9]{64}",seal))
     target,=[t for t in receipt["handoff"] if t["name"]==scope["name"]]
@@ -142,12 +112,12 @@ def compiled(args,seal,expiry,archive):
     require(fingerprint(raw)==json.loads(INDEX.read_bytes()))
     with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as tar:
         flow=graph(target,set(tar.getnames()),seal,args[7])
-    return flow,event
+    return flow,dict(event,issued=history[0]["body"]["issued"])
 
 
 def main(args,seal,expiry,archive,output,policy,observer,current):
     expiry=int(expiry)
-    flow,event=compiled(args,seal,expiry,archive)
+    flow,event=compiled(args,seal,expiry,archive,observe_only=bool(policy))
     path=Path(output)
     require(path.is_absolute() and path.parent.resolve(strict=True)==path.parent)
     if policy:

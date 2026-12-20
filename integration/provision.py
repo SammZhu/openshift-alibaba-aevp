@@ -8,8 +8,16 @@ import time
 from install_flow import Admin,Controller,compiled,dependencies,get,inspect
 from delivery import regular,require
 from probe import private
-from receipts import digest,encode
+from receipts import digest,encode,signed,check_signature
+from cryptography.hazmat.primitives.serialization import load_pem_private_key,load_pem_public_key
+from onsite import read,store
+import field_capacity
 from src.evidence import unique
+
+
+def plan_id(cfg,flow):
+    binding={key:cfg[key] for key in ("origin","platform","organization","inventory","credential","project","ee","image","group")}
+    return digest(["aevp-provision/v2",binding,flow])
 
 
 def provision(call,flow,cfg,state,approval):
@@ -17,8 +25,7 @@ def provision(call,flow,cfg,state,approval):
     get(call,"instance_groups",cfg["group"])
     scripts=call(f"projects/{cfg['project']}/playbooks/")
     require(type(scripts) is list and all(n["playbook"] in scripts for n in flow["nodes"] if n["kind"]=="job"))
-    binding={key:cfg[key] for key in ("origin","platform","organization","inventory","credential","project","ee","image","group")}
-    plan=digest(["aevp-provision/v1",binding,flow])
+    plan=plan_id(cfg,flow)
     owner="aevp-install-"+plan
     prefix=owner[:29]
     require(state.is_absolute() and state.resolve(strict=True)==state and state.is_dir()
@@ -102,14 +109,33 @@ def provision(call,flow,cfg,state,approval):
     return dict(summary,changed=True)
 
 
-def run(args,seal,expiry,archive,path,policy,current,approval):
+def run(args,seal,expiry,archive,path,policy,current,approval,action,approval_file,key,*limits):
     flow,_=compiled(args,seal,expiry,archive)
     require(regular(path,65536)==encode(flow))
     cfg=json.loads(private(policy),object_pairs_hook=unique)
     require("workflow" not in cfg and "remote" not in cfg)
+    require(action in ("plan-flow","approve-flow","create-flow"))
+    def check():
+        return field_capacity.run(args,"review" if action=="approve-flow" else "check",seal,expiry,current,*limits,"","","")
+    quote=check()
+    reviewer=load_pem_public_key(regular(args[8],4096))
+    body=dict(action="create-templates-only/v1",grant=args[-1],config=args[7],seal=seal,plan=plan_id(cfg,flow),
+              capacity=quote["capacity"],expires=quote["expires"])
+    if action=="approve-flow":
+        require(body["plan"]==approval)
+        packet=signed(load_pem_private_key(private(key),None),body)
+        check_signature(reviewer,packet)
+        store(approval_file,packet)
+        return dict(plan=approval,changed=True,launch=False)
+    if action=="create-flow":
+        require(approval==body["plan"] and check_signature(reviewer,read(approval_file))==body)
+    else:
+        require(not approval)
     api=Controller(cfg["origin"],regular(cfg["ca"],1048576).decode(),cfg["platform"],1,cfg["inventory"],Admin(cfg["token"]),{})
     def guarded(route,body=None):
         require(time.time()<int(expiry) and private(current).decode().strip()==args[-1])
+        if body is not None:
+            require(action=="create-flow" and check()==quote)
         return api.call(route,body)
     return provision(guarded,flow,cfg,Path(cfg["state"]),approval)
 

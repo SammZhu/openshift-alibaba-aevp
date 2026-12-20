@@ -4,6 +4,7 @@
     agent_inputs: >-
       {{ [(sealed.stdout | from_json).freeze,(sealed.stdout | from_json).expires | string,
       current_grant,discovery_output,asset_manifest,asset_trust] }}
+    agent_limits: "{{ capacity_inputs[1:] if field_action == 'agent' else [] }}"
     agent_flow: "{{ (compiled.stdout | from_json).digest if field_action == 'agent' and (sealed.stdout | from_json).executor == 'AAP' else '' }}"
     agent_command: "{{ [ansible_playbook_python,'integration/onsite.py'] + field_args }}"
 - name: Write the differences even when the inventory gate blocks
@@ -22,7 +23,7 @@
   when: field_action == 'agent'
   block:
     - ansible.builtin.command:
-        argv: "{{ agent_command + ['prepare'] + agent_inputs + ['',agent_ticket,'',agent_flow,''] }}"
+        argv: "{{ agent_command + ['prepare'] + agent_inputs + ['',agent_ticket,'',agent_flow,''] + agent_limits }}"
         chdir: "{{ playbook_dir }}"
       changed_when: false
       register: admission
@@ -34,7 +35,7 @@
       ansible.builtin.command:
         argv: >-
           {{ agent_command + ['finish'] + agent_inputs +
-          [agent_output,agent_ticket,site_key,agent_flow,(admission.stdout | from_json).intent] }}
+          [agent_output,agent_ticket,site_key,agent_flow,(admission.stdout | from_json).intent] + agent_limits }}
         chdir: "{{ playbook_dir }}"
       register: observation
     - ansible.builtin.debug:

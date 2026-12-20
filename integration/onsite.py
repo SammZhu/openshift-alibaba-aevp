@@ -65,12 +65,15 @@ def store(path,value):
         stream.write(encode(value))
 
 
-def run(args,mode,seal,expiry,current,candidates,inventory,authority,output,task,key,flow,expected):
+def run(args,mode,seal,expiry,current,candidates,inventory,authority,output,task,key,flow,expected,*limits):
     scope,values,event=verify(*args)
     def guard():
-        require(event["state"]=="Authorized" and event["completed"]==0 and time.time()<int(expiry)<=event["expires"]
+        require(event["state"] in ("Authorized","Renewed") and event["completed"]==0 and time.time()<int(expiry)<=event["expires"]
                 and private(current).decode().strip()==args[-1])
     guard()
+    if mode!="reconcile":
+        import field_capacity
+        quote=field_capacity.run(args,"check",seal,expiry,current,authority,*limits,"","","")
     if mode=="guard":
         return dict(current=True)
     auditor=load_pem_public_key(regular(authority,4096))
@@ -86,13 +89,14 @@ def run(args,mode,seal,expiry,current,candidates,inventory,authority,output,task
                     **{k:len(diff[k]) for k in ("missing","unexpected","conflicting")})
     request=ticket(scope,event,args[-1])
     require(diff["matched"] and digest(read(task))==digest(request))
-    intent=digest([request,seal,diff,flow])
+    diff["expires"]=min(diff["expires"],quote["expires"])
+    intent=digest([request,seal,diff,flow,quote])
     if mode=="prepare":
         return dict(intent=intent,domain=scope["domain"],config=event["config"],count=diff["count"])
     require(mode=="finish" and intent==expected and time.time()<diff["expires"])
     require(bool(flow)==(scope["executor"]=="AAP"))
     signer=load_pem_private_key(private(key),None)
-    body=dict(ticket=request,seal=seal,inventory=digest(diff),count=diff["count"],flow=flow or None,
+    body=dict(ticket=request,seal=seal,pricing=quote,inventory=digest(diff),count=diff["count"],flow=flow or None,
               issued=int(time.time()),expires=diff["expires"],stages=list(range(6)),verdict="NOT_TESTED")
     result=signed(signer,body)
     check_signature(load_pem_public_key(regular(args[9],4096)),result)

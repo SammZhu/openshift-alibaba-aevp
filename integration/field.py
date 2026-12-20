@@ -18,7 +18,7 @@ from src.evidence import unique
 from verify_linked import verify_deployment
 
 
-def verify(bundle, trust, frozen, execution, attempt, name, folder, expected, approval, runner, chain, latest):
+def verify(bundle, trust, frozen, execution, attempt, name, folder, expected, approval, runner, chain, latest, *, history=None):
     keys=[load_pem_public_key(regular(p,4096)) for p in (approval,runner,trust)]
     require(all(isinstance(k,Ed25519PublicKey) for k in keys) and len({k.public_bytes_raw() for k in keys})==3)
     receipt=verify_deployment(bundle,trust,frozen,execution,attempt,return_receipt=True)
@@ -35,6 +35,8 @@ def verify(bundle, trust, frozen, execution, attempt, name, folder, expected, ap
         packet=json.loads(regular(path,16384),object_pairs_hook=unique)
         event=validate(packet,previous,wanted,keys[:2],now)
         require(event["config"]==expected)
+        if history is not None:
+            history.append(packet)
         previous=packet
     require(latest==digest(previous))
     return wanted,values,event
@@ -43,8 +45,8 @@ def verify(bundle, trust, frozen, execution, attempt, name, folder, expected, ap
 if __name__=="__main__":
     try:
         wanted,values,event=verify(*sys.argv[1:])
-        require(event["state"]=="Authorized" and event["expires"]>time.time())
+        require(event["state"] in ("Authorized","Running","Renewed") and event["expires"]>time.time())
         print(json.dumps(dict(subject=digest(wanted),domain=wanted["domain"],parameters=len(values),
-                              expires=event["expires"],live=False,verdict="NOT_TESTED")))
+                              completed=event["completed"],sequence=event["sequence"],expires=event["expires"],live=False,verdict="NOT_TESTED")))
     except Exception:
         sys.exit("Field package rejected")

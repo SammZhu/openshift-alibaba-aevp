@@ -40,7 +40,7 @@ class Identity:
             require(cfg["provider"]=="ProjectedSTS")
 
     def guard(self):
-        require(self.event["state"]=="Authorized" and self.event["completed"]==0
+        require(self.event["state"] in ("Authorized","Renewed") and self.event["completed"]==0
                 and self.event["expires"]>time.time() and private(self.cfg["current"]).decode().strip()==self.anchor)
 
     def close(self):

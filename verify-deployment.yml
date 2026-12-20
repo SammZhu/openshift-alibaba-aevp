@@ -27,6 +27,11 @@
           changed_when: false
         - ansible.builtin.assert:
             that: upstream.stdout | from_json == deployment_lock
+    - name: Compare signed task graphs and exercise cross-tenant contention, expiry and recovery
+      ansible.builtin.command:
+        argv: "{{ [ansible_playbook_python,'tests/continuity.py'] + ([projects_root] if projects_root is defined else []) }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Prepare local staging outside tracked files
       ansible.builtin.file:
         path: "{{ playbook_dir }}/.ansible"

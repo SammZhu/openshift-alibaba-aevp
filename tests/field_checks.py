@@ -195,10 +195,39 @@ def exercise(cmd,parent,field):
         config_file.write_text(json.dumps(policy))
         config_file.chmod(0o600)
         inspect=dict(compile_flow,field_action="check-flow",controller_policy=str(config_file))
+        (parent/"latest").write_text(field["latest_digest"])
+        inspect["current_grant"]=str(parent/"latest")
         invoke(inspect,True)
         from closure_checks import exercise_agent,provision_lab
-        exercise_agent(parent,inspect,invoke)
-        provision_lab(parent,compiled,compile_flow,invoke,adapter,Handler,TOKEN)
+        limits=exercise_agent(parent,inspect,invoke)
+        provision_lab(parent,compiled,dict(compile_flow,**limits),invoke,adapter,Handler,TOKEN)
+        # Renew against the same seal after progress and independently refresh the payload report.
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        import readiness
+        from receipts import signed
+        auth=json.loads(Path(field["event_chain"][0]).read_bytes())
+        runner,approval,issuer=[load_pem_private_key((parent/k).read_bytes(),None) for k in ("runner","approval","media")]
+        first=signed(runner,dict(auth["body"],state="Running",completed=1,previous=digest(auth),sequence=2))
+        now=int(time.time())
+        renewal=signed(approval,dict(first["body"],state="Renewed",previous=digest(first),sequence=3,issued=now,expires=now+3600))
+        chain=list(field["event_chain"])
+        for i,p in enumerate((first,renewal)):
+            path=parent/("renew-"+str(i))
+            path.write_text(json.dumps(p))
+            chain.append(str(path))
+        media=parent/"new-report"
+        summaries=json.loads((parent/"payload").read_bytes())["body"]["summary"]
+        media.write_bytes(readiness.record("payload",summaries,"amd64",issuer))
+        renewed=dict(inspect,event_chain=chain,latest_digest=digest(renewal),payload_report=str(media),
+                     current_grant=str(parent/"latest"))
+        invoke(renewed,False)
+        (parent/"latest").write_text(digest(renewal))
+        invoke(renewed,True)
+        invoke(dict(renewed,field_action="plan-flow",**limits),False)
+        summaries["public"]["images"]+=1
+        media.write_bytes(readiness.record("payload",summaries,"amd64",issuer))
+        invoke(renewed,False)
+        (parent/"latest").write_text(digest(auth))
         rows[0]["success_nodes"]=[]
         invoke(inspect,False)
     Handler.do_GET=original_get

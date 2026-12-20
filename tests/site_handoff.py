@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode==0 and "NOT_TESTED" in result.stdout,result.stdout[-1400:]
         directory,=parent.glob(target["name"]+"-*")
         assert inventory.read_bytes()==(directory/"inventory.yml").read_bytes()
-        assert all(word in (directory/"README.md").read_text() for word in ("docs/PILOT.md","docs/ACCESS.md","docs/CLOSURE.md","verify-pack","field_action=evidence"))
+        assert all(word in (directory/"README.md").read_text() for word in ("docs/PILOT.md","docs/ACCESS.md","docs/CLOSURE.md","docs/CONTINUITY.md","approve-flow","approve-capacity","verify-pack","field_action=evidence"))
         variables=yaml.safe_load((directory/"group_vars/all.yml").read_bytes())
         request=json.loads((directory/"request.json").read_bytes())
         prepared.append((args,directory,request))
@@ -125,6 +125,10 @@ with tempfile.TemporaryDirectory() as tmp:
     from closure_checks import local_agent
     local_agent(cmd,parent,prepared[0],event_args)
     exercise(cmd,parent,field)
+    event_args.update(previous_event=str(parent/"auth.json"),site_event="Renewed",event_output=str(parent/"renewed.json"))
+    sign(True)
+    renewed=json.loads((parent/"renewed.json").read_bytes())["body"]
+    assert renewed["completed"]==0 and renewed["expires"]>json.loads((parent/"auth.json").read_bytes())["body"]["expires"]
     event_args.update(site_key=str(parent/"runner"),previous_event=str(parent/"auth.json"),
                       completed=1,site_event="Running",event_output=str(parent/"running.json"))
     sign(True)
@@ -153,6 +157,14 @@ with tempfile.TemporaryDirectory() as tmp:
     usage.update(site_key=str(parent/"approval"))
     record()
     assert "approval" in json.loads(Path(usage["usage_output"]).read_bytes())
+    latest=receipts.digest(json.loads((parent/"revoked.json").read_bytes()))
+    (parent/"latest").write_text(latest)
+    drop=dict(field,field_action="release-hold",current_grant=str(parent/"latest"),capacity_root=str(parent/"ledger"),
+              latest_digest=latest,event_chain=field["event_chain"]+[str(parent/"running.json"),str(parent/"revoked.json")])
+    for name,ok in (("release.json",False),("approved.json",True),("approved.json",False)):
+        action=dict(drop,release_file=str(parent/name))
+        run=subprocess.run(cmd[:3]+["site-field.yml","-e",json.dumps(action)],capture_output=True,text=True)
+        assert (run.returncode==0)==ok,run.stdout[-950:]
     event_args.update(site_key=str(parent/"runner"),previous_event=str(parent/"running.json"),site_event="Unknown",event_output=str(parent/"unknown.json"))
     (directory/"group_vars/all.yml").write_text("changed: true")
     sign(False)
