@@ -2,6 +2,18 @@
 
 无现场环境时只运行[离线回归](CLOSURE.md#离线回归)。verify-deployment.yml 用锁定源码检查 18 组任务、两套现场参数、并发争用与续签。所有结果保持 NOT_TESTED。下列操作供隔离试点准备，不能启动安装。只有[创建模板](CLOSURE.md#专用工作流)会向控制器写配置。
 
+## 三仓候选
+
+[部署锁](../fixtures/deployment-lock.json)继续使用原安装源码 a88301c 和正式镜像。安装源码含 #134 的独立改动。[试点候选](../fixtures/pilot-sources.json)独立固定安装工程 #135、CAPI #39 和 CSI #44 的提交及树。两份安装源码各有独立改动，现场冻结前仍需合并验证。候选 CSI CRD 摘要有变化，当前只验证已有模板使用的字段。不能用该结果替代镜像签名、升级或兼容性验收。
+
+按[离线准备](CLOSURE.md#离线回归)配置 PROJECTS_ROOT。CANDIDATE_ROOT 是另一个绝对目录，含同名三个仓库，须已取回候选锁列出的提交。若同一本地克隆同时含两套 Git 对象，可设置 `export CANDIDATE_ROOT="$PROJECTS_ROOT"`。在 AEVP 根目录运行
+
+```sh
+ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PROJECTS_ROOT" -e "candidate_root=$CANDIDATE_ROOT" -e test_sdk=true
+```
+
+版本更新时同步调整 CI 的候选 checkout，复核来源、Git 树、安装仓镜像清单和组件 CRD 变化。候选检查在给出 candidate_root 时运行。源码交付打包始终使用原部署锁。旧现场参数须重新生成并签批，旧检查点和预留须先在原版本独立对账，禁止复用或直接清空账本。
+
 ## 复算与预留
 
 从[库存对账](CLOSURE.md#库存对账)继续，沿用 FIELD_VARS、签名交付与完整事件链。旧回执缺少 diskTest 或 estimateFen 时重新生成计划和演练回执。每次换事件，独立同步方更新 current_grant，操作人同步 event_chain 和 latest_digest。更换授权或快照后重新报价和签批。若同一授权内重新采集快照，应递增 stock.version。价格变化不修改原冻结计划。
@@ -23,15 +35,15 @@ capacity_approval: /srv/audit/approved-price.json
   "stock":{
     "version":1,"domain":"public","owner":"123456","region":"cn-wulanchabu","currency":"CNY",
     "diskCategory":"cloud_essd","reserved":["192.168.0.0/16"],"workers":{"zone-a":6,"zone-b":4,"zone-c":2},
-    "available":{"ecs":20,"cpu":120,"GiB":500,"diskGiB":5000,"lb":5,"snapshot":5},
+    "available":{"ecs":20,"cpu":120,"GiB":500,"diskGiB":5000,"nasGiB":100,"lb":5,"snapshot":5},
     "catalog":{"ecs.g7.xlarge":{"cpu":4,"GiB":16,"hourlyFen":50}},
-    "rates":{"diskGiB":1,"lb":30,"snapshot":20,"other":50},"budgetFen":9000000
+    "rates":{"diskGiB":1,"nasGiB":2,"lb":30,"snapshot":20,"other":50},"budgetFen":9000000
   }
 }
 ```
 
-- workers 包含全部现场区名，按冻结顺序检查前 N 区的 Worker 副本。available 为已扣外部占用、尚未扣本账本预留的额度，reserved 含已用及保留网段。budgetFen 为同口径的月度剩余额度，单位分。禁止将不同账号、区域、账期或重复扣减的库存混用。
-- catalog 列出所有实际机型的核数、GiB 和每台每小时分价。按控制面、Worker、启用的镜像机与跳板机计算。公有云空镜像规格采用全新部署规格。只覆盖新装，快照恢复或动态换型须停下重评。磁盘按每主机系统盘、镜像数据盘、三份安装盘和可选 20 GiB 测试盘保守估计。为两台负载均衡、一份基准快照及可选测试快照计费。rates 前三项为每单位小时分价，other 为经审核的 NAS、网络、OSS 等附加小时成本合计。缺项、未知价格、特殊折扣或无法确定上限时先停下核对。月费按 720 小时估算，实际收费以独立账单为准。
+- workers 包含全部现场区名，按冻结顺序检查前 N 区的 Worker 副本，首区多留一台扩缩容测试机。Apsara 单区只输入一个物理区，渲染时复填三个 ROS 槽位，容量只计算一次。公有云需要至少两个 ROS 槽位。实际选区或池顺序变化须重新签批。available 为已扣外部占用、尚未扣本账本预留的额度，reserved 含已用及保留网段。budgetFen 为同口径的月度剩余额度，单位分。禁止将不同账号、区域、账期或重复扣减的库存混用。
+- catalog 列出所有实际机型的核数、GiB 和每台每小时分价。按控制面、Worker、启用的镜像机与跳板机计算。公有云空镜像规格采用全新部署规格。只覆盖新装，快照恢复或动态换型须停下重评。磁盘按每主机系统盘、镜像数据盘、三份安装盘核算基线。扩容阶段额外核算一台 Worker 和系统盘，缩回后才做 CSI 验证，云盘按文件系统、块盘、恢复盘各 20 GiB，开启 NAS 冒烟还需 20 GiB nasGiB 及对应单价。按各类资源最大需求预留。为两台负载均衡、一份基准快照及可选测试快照计费。rates 除 other 外均为每单位小时分价，other 汇总其余网络、OSS 等附加小时成本。缺项、未知价格、特殊折扣或无法确定上限时先停下核对。steadyFen 为基线 720 小时估算，peakHourlyFen 取两阶段较高小时增量，monthlyFen 保守预留基线加 720 倍高峰增量，实际收费以独立账单为准。
 - 运行 price，逐项核对需求、原估算、月费、差额及版本。复核人把 capacity 摘要写入 approved_capacity（带引号），仅在审批机上将 site_key 设为审批私钥，运行 approve-capacity。执行机只接收签名文件，运行 reserve。共享额度和网段在预留事务中最终判定。
 
 ```sh
@@ -44,14 +56,19 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 ## 隔离作业交接
 
-仅用于本机离线演练。不要运行客户 Playbook。按目标独立提供 state_key，内容为 32 字节随机密钥的单行 Base64，文件属操作账号，0600。加密密钥、runner 私钥、账本和原始现场材料分开备份。丢失或怀疑回滚时停止并人工对账。先执行 recover 查看 nextNode 和 aligned。仅在阶段一致、没有未决作业且独立核实上游审批后，在 FIELD_VARS 填 job_node 和 job_workspace，后者为每次新建的空白 0700 绝对目录。
+仅用于本机离线演练。不要运行客户 Playbook。按目标独立提供 state_key，内容为 32 字节随机密钥的单行 Base64，文件属操作账号，0600。加密密钥、runner 私钥、账本和原始现场材料分开备份。丢失或怀疑回滚时停止并人工对账。先执行 recover 查看 nextNode 和 aligned。仅在阶段一致、没有未决作业且独立核实上游审批后，在 FIELD_VARS 填 job_node 和 job_workspace，后者为每次新建的空白 0700 绝对目录。先按[接入指南](CLOSURE.md)执行 agent，Local 首节点使用 agent_output 验签。按 recover 返回填写 previous_checkpoint，首节点填字符串 initial，以后填上次 checkpoint 的摘要。job_approval 使用每节点独立的新绝对文件名。复核机需要已签的 capacity_approval 和当前报价，核对作业、冻结物、前序、配置和容量后才可签批。执行机不能持有审批私钥。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=recover
+# 独立复核机，使用审批人 site_key
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=approve-job
+# 执行机只接收 job_approval 签名文件
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=restore-job
+# 仅 Local，使用 runner 的 site_key
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=local-record
 ```
 
-restore-job 重建 ansible/inventory.yml、group_vars/all.yml 与 state.yml，保留专有云阶段变量。核对集群与节点，在隔离演练中只写合成状态。可传递的键限 cluster_id、infra_env_id、ecs_image_id、ros_stack_id、mirror_stack_id、cluster_stack_id、worker_sg、mirror_node_ram_role、jump_host_ip、mirror_private_ip。只接受标识或地址字符串。禁止传递凭据、路径、模板或任意变量。未覆盖的上游状态会阻断交接。用 runner 私钥作为 site_key，保持同一工作目录和节点，确认该作业成功后才执行下条命令。
+restore-job 重建 ansible/inventory.yml、group_vars/all.yml 与 state.yml，保留专有云阶段变量。核对集群与节点，在隔离演练中只写合成状态。[v2 契约](../integration/job_contract.py)传递集群、镜像、网络标识和 ownership.stack、ownership.cluster_id、ownership.capa 的 UID、命名空间、池及实例映射。artifacts 仅传 iso、kubeconfig、mirror_ca、manifest、worker_image 的 SHA-256 摘要。文件原件及凭据须独立保管。Local 在写模拟输出前先执行 local-record，验证交付包并在工作目录生成签名 record.json，不运行其中的 argv。AAP 跳过 local-record。禁止传递凭据、路径、模板或任意变量。未覆盖的上游状态会阻断交接。用 runner 私钥作为 site_key，保持同一工作目录和节点，确认该作业成功后才执行下条命令。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=checkpoint
@@ -63,8 +80,13 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 1. 原 reviewer 在旧窗口内按[签署事件](SITE.md)操作，将 EVENT 设为 Renewed，COUNT 保持原值，PREVIOUS 指向当前最新事件，EVIDENCE 记录授权依据。须在原截止前完成导入。新期限从签署起一小时，须晚于旧期限。同步当前摘要和完整链，保留原 freeze_file。凭据租约单独续期。
 2. 镜像报告临近到期时按[冻结准备](PILOT.md#冻结和复核)重新验证全部介质并签署新 payload_report。仅已续签或故障重授权的链允许换入内容完全相同的更新报告。重新 inspect、核对预留及当前作业。进度为零时更新发现和任务单。仅连续 Renewed 可在原目录用最新授权完成在途节点，旧授权不可提交。已执行的作业不得从头启动。check-flow 与 observe-flow 使用原冻结图和原观察标识。
-3. 中断或结果不明先停调度并保留预留。依照[中断与恢复](SITE.md#中断与恢复)登记 Unknown 或 Failed。核对远端作业、账单和资源，确认原执行器已隔离，完成 Reconciled 后保持进度重新 Authorized。若已有未决租约，先在有效窗口用 recover 查看 retryEvidence。只有确认该作业未产生副作用、允许重做时，审批人才能在故障重授权中将该值作为 EVIDENCE。重新复算和签批，在新工作目录接管相同节点。无法判断、检查点不匹配、过期未续签时均禁止直接重做。旧工作目录不能提交检查点。
-4. 仅在 Completed、Abandoned 或 Revoked，核对现场清理和[用量双签](DISPATCH.md)后，才将 release_file 指向本终态的双签零占用原件。同步最新事件摘要，900 秒内执行下条命令。现场预留与 Portal 用量账本分别释放，不能据此删除任何云资源。
+3. 中断或结果不明先停调度并保留预留。依照[中断与恢复](SITE.md#中断与恢复)登记 Unknown 或 Failed。核对远端作业、账单和资源，确认原执行器已隔离，完成 Reconciled 后保持进度重新 Authorized。若已有未决租约，在重授权前用 audit-job 查看 retryEvidence。失联或撤权时清空 current_grant，由独立同步方将最新已登记事件摘要写入另一份 0600 文件 audit_anchor，并同步 event_chain 和 latest_digest。只读查询需要原始交付回执、复核目录、账本和 state_key，无需执行授权、报价和签名私钥。只有确认该作业未产生副作用、允许重做时，审批人才能在故障重授权中将该值作为 EVIDENCE。重新复算和签批，在新工作目录接管相同节点。无法判断、检查点不匹配、过期未续签时均禁止直接重做。旧工作目录不能提交检查点。
+
+```sh
+ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=audit-job
+```
+
+4. 仅在 Completed、Abandoned 或 Revoked，核对现场清理和[用量双签](DISPATCH.md)后，才将 release_file 指向本终态的双签零占用原件。将 previous_usage 指向前序签名用量原件。在 Portal 先导入用量和双签释放证明，从该目标下载 Portal 释放回执，设置 portal_ack 为绝对文件路径。同步终态 audit_anchor，保持执行权限关闭，900 秒内运行以下操作。没有回执、仍有未决作业或账单不明均保留现场预留。相同回执在有效期内可幂等重试，不能据此删除任何云资源。
 
 ```sh
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=release-hold

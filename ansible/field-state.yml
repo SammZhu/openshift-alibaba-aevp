@@ -3,12 +3,15 @@
   ansible.builtin.command:
     argv: >-
       {{ [ansible_playbook_python,'integration/job_state.py'] + field_args +
-      [field_action,(sealed.stdout | from_json).freeze,(sealed.stdout | from_json).expires | string,
-      current_grant,capacity_root,state_key,site_key if field_action == 'checkpoint' else '',
+      [field_action,(sealed.stdout | from_json).freeze if field_action != 'audit-job' else '',
+      (sealed.stdout | from_json).expires | string if field_action != 'audit-job' else '',
+      audit_anchor if field_action == 'audit-job' else current_grant,capacity_root | default(''),state_key | default(''),
+      site_key if field_action in ['checkpoint','approve-job','local-record'] else '',
       job_workspace | default(''),job_node | default(''),
-      (capacity_check.stdout | from_json).capacity if field_action != 'recover' else ''] }}
+      (capacity_check.stdout | from_json).capacity if field_action not in ['audit-job','recover'] else '',
+      job_approval | default(''),previous_checkpoint | default(''),delivery_tar | default(''),agent_output | default('')] }}
     chdir: "{{ playbook_dir }}"
   register: job_state
-  changed_when: field_action != 'recover'
+  changed_when: field_action not in ['recover','audit-job']
 - ansible.builtin.debug:
     msg: "{{ job_state.stdout | from_json }}"

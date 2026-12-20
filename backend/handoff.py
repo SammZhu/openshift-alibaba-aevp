@@ -68,7 +68,11 @@ def render(target, site):
     require(isinstance(zones,list) and data["worker_zone_count"]<=len(zones)<=3 and len(set(zones))==len(zones)
             and all(re.fullmatch("[a-z0-9][a-z0-9-]{1,62}",zone) for zone in zones))
     data.update({k:v for k,v in site.items() if k!="zones"})
-    data.update(dict(zip(("zone","zone2","zone3"),zones+[""]*(3-len(zones)),strict=True)))
+    slots=zones*3 if private and len(zones)==1 else zones+[""]*(3-len(zones))
+    require(slots[1])
+    data.update(dict(zip(("zone","zone2","zone3"),slots,strict=True)))
+    data["aevp_worker_peak"]={z:data["replicas_per_zone"]+int(i==0)
+                              for i,z in enumerate(zones[:data["worker_zone_count"]])}
     if profile is not None:
         return complete(data,profile,target)
     return data

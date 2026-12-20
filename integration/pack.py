@@ -44,7 +44,7 @@ def run(args,mode,folder,usage,acceptance,output):
         require(digest(record)==fingerprint)
         entries["checks/"+name+".json"]=encode(record)
     entries["README.md"]=(
-        "# 首装验收索引\n\nNOT_TESTED · EvidenceOnly。归档仅含签名记录和脱敏索引。原件在现场单独保管。\n"
+        "# 首装验收索引\n\nNOT_TESTED · EvidenceOnly。归档仅含签名记录和脱敏索引。原件在现场单独保管。归档不含检查点、前序用量或 Portal 释放回执，不能用于释放现场预留。\n"
         "按 AEVP docs/CLOSURE.md 在独立主机核对验收索引，按 docs/CONTINUITY.md 分别核对预留和检查点。请准备可信原件与公钥，无需解包。\n\n"
         'ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=verify-pack\n'
     ).encode()

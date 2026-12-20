@@ -13,7 +13,7 @@ import handoff
 import install_transport as transport
 import planning
 import site_events
-from receipts import require, check_signature, digest
+from receipts import require, check_signature, digest, signed
 from repository import Conflict
 from secret_store import SyntheticGateway, StageBroker
 
@@ -109,6 +109,10 @@ def describe(db,space,rows,actor):
         if usage:
             row["usage"]=dict(observation=usage[0]["body"],latest=digest(usage[0]),
                               heldFen=0 if usage[2] else usage[1]["monthlyFen"])
+            if (usage[2] and usage[0]["body"]["released"] and usage[0]["body"]["event"]==row.get("latestDigest")
+                    and row["state"] in site_events.TERMINAL and (not run or run[1] not in ("Queued","Running"))):
+                row["usage"]["ack"]=signed(space.signer,dict(format="aevp-release-ack/v1",subject=row["subject"],
+                    event=row["latestDigest"],release=digest(usage[0]),sequence=usage[0]["body"]["sequence"]))
         if row["state"] in ("Authorized","Renewed") and not row["completed"]:
             import agent_report
             row["ticket"]=agent_report.ticket(scope,row,row["latestDigest"])

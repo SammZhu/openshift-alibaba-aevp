@@ -114,9 +114,9 @@ def exercise_site(space,page,login,request,body):
         from task_graph import compile_nodes
         target=body["handoff"][0]
         estimate=target["estimateFen"]
-        price=dict(estimateFen=estimate,monthlyFen=estimate+720,deltaFen=720,expires=now+500,
+        price=dict(estimateFen=estimate,steadyFen=estimate,peakHourlyFen=1,smokeGiB=60*int(target['diskTest']),monthlyFen=estimate+720,deltaFen=720,expires=now+500,
                    tasks=digest(compile_nodes(target)),capacity="c"*64,version=2,verdict="NOT_TESTED",
-                   demand=dict(ecs=6,cpu=24,GiB=96,diskGiB=1220,lb=2,snapshot=1))
+                   demand=dict(ecs=7,cpu=28,GiB=112,diskGiB=1340,lb=2,snapshot=1,nasGiB=20*int(target["diskTest"] and target["variables"]["csi_nas_enabled"])))
         report=dict(ticket=ticket,pricing=price,issued=now,expires=now+500,seal="a"*64,inventory="f"*64,flow=None,
                     stages=list(range(6)),count=4,verdict="NOT_TESTED")
         observation=signed(runner,report)
@@ -133,6 +133,7 @@ def exercise_site(space,page,login,request,body):
         assert response.value.ok
         page.get_by_text("已核验代理签名",exact=False).first.wait_for()
         page.get_by_text("现场复算 · 库存 v2",exact=False).first.wait_for()
+        page.get_by_text("临时 Worker +1",exact=False).first.wait_for()
         request("site-agent","engineer",observation,409)
         page.locator(".dispatchCheck summary").first.click()
         with page.expect_response("**/site-check-start") as response:
@@ -267,7 +268,10 @@ def exercise_site(space,page,login,request,body):
         record["approval"]=signed(approval,release)["signature"]
         request("site-release","reviewer",record)
         assert request()["planning"]["reserved"]["active"]==0
-        assert request()["planning"]["site"]["targets"][1]["state"]=="Revoked"
+        terminal=request()["planning"]["site"]["targets"][1]
+        assert terminal["state"]=="Revoked"
+        from receipts import check_signature
+        assert check_signature(space.signer.public_key(),terminal["usage"]["ack"])["release"]==digest(record)
         # Test crash recovery and stop ownership in a rolled-back transaction.
         import site_control
         with connect(space.database) as db:

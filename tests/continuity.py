@@ -40,6 +40,13 @@ def matrix(source):
                 result=planning.calculate(plan,inventory,Store())
                 targets.extend(handoff.project(dict(account="north",request=plan,result=result)))
             local,aap=targets
+            if local["domain"]=="apsara" and case["zone"]==1:
+                sample=dict(region="region-1",base_domain="example.net",oss_bucket="iso",aliyun_profile="site",
+                            apsara_image_id="m-1",apsara_oss_endpoint="oss.example.net",mirror_instance_type="ecs.g7.xlarge",
+                            control_plane_type="ecs.g7.xlarge",zones=["zone-a"])
+                mapped=handoff.render(local,sample)
+                assert mapped["zone"]==mapped["zone2"]==mapped["zone3"]=="zone-a"
+                assert mapped["aevp_worker_peak"]=={"zone-a":case["rep"]+1}
             nodes=graph(aap,files,"a"*64,"b"*64)["nodes"]
             assert nodes==compile_nodes(local)
             for i in range(6):
@@ -98,13 +105,24 @@ def pools():
                catalog=dict(small=dict(cpu=4,GiB=8,hourlyFen=15),large=dict(cpu=8,GiB=16,hourlyFen=46)),
                rates=dict(diskGiB=1,lb=1,snapshot=1,other=1))
     v=dict(aevp_profile=dict(owner="owner"),region="cn-x",zone="a",zone2="b",zone3="",worker_zone_count=1,
-           replicas_per_zone=2,vpc_cidr="10.0.0.0/16",system_disk_category="fast",control_plane_type="large",
+           replicas_per_zone=2,aevp_worker_peak={'a':3},vpc_cidr="10.0.0.0/16",system_disk_category="fast",control_plane_type="large",
            worker_instance_type="small",control_plane_count=3,mirror_enabled=True,mirror_instance_type="small",
            enable_jump_host=False,system_disk_size=120,mirror_data_disk_size=200,install_disk_size=100)
     target=dict(domain="public",diskTest=False,estimateFen=1)
     row=calculate(target,v,stock)
-    assert row["demand"]["cpu"]==36 and row["monthlyFen"]-calculate(target,dict(v,control_plane_type="small"),stock)["monthlyFen"]==93*720
+    assert row["demand"]["cpu"]==40 and row["monthlyFen"]-calculate(target,dict(v,control_plane_type="small"),stock)["monthlyFen"]==93*720
+    assert row["workers"]=={"a":3} and row["demand"]["ecs"]==7
+    assert row["monthlyFen"]==row["steadyFen"]+720*135
+    smoke=calculate(dict(target,diskTest=True),v,stock)
+    assert smoke["smokeGiB"]==60 and smoke["demand"]["diskGiB"]==row["demand"]["diskGiB"]
+    rejected(lambda:calculate(dict(target,diskTest=True),dict(v,csi_nas_enabled=True),stock))
+    nas=calculate(dict(target,diskTest=True),dict(v,csi_nas_enabled=True),
+                  dict(stock,available=dict(stock["available"],nasGiB=20),rates=dict(stock["rates"],nasGiB=10)))
+    assert nas["peakHourlyFen"]==261 and nas["demand"]["nasGiB"]==20
     stock.update(budgetFen=row["monthlyFen"])
+    for bad in (dict(workers={"a":2}),dict(budgetFen=row["monthlyFen"]-1),
+                dict(available=dict(stock["available"],diskGiB=row["demand"]["diskGiB"]-1))):
+        rejected(lambda:check_limits(row,dict(stock,**bad),[]))
     for bad in (dict(region="x"),dict(control_plane_type="other"),dict(aevp_profile=dict(owner="other")),
                 dict(zone="b",zone2="a")):
         rejected(lambda:check_limits(calculate(target,dict(v,**bad),stock),stock,[]))

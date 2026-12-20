@@ -4,7 +4,7 @@
 
 ## 先跑离线验证
 
-按[操作指南](OPERATIONS.md#项目控制台)准备源码环境和 PostgreSQL。从项目根目录执行。PROJECTS_ROOT 为三个上游仓库的共同父目录，需包含[部署锁](../fixtures/deployment-lock.json)中的 Git 对象。第一条不需要上游仓库，第二条额外生成并解析真实上游 Inventory，检查两域草案和签名命令。后两条以临时公钥验证浏览器导入、数据库记录与失败后的对账流程。
+按[操作指南](OPERATIONS.md#项目控制台)准备源码环境和 PostgreSQL。从项目根目录执行。试点额外执行[候选锁对照](CONTINUITY.md#三仓候选)。PROJECTS_ROOT 为三个上游仓库的共同父目录，需包含[部署锁](../fixtures/deployment-lock.json)中的 Git 对象。第一条不需要上游仓库，第二条额外生成并解析真实上游 Inventory，检查两域草案和签名命令。后两条以临时公钥验证浏览器导入、数据库记录与失败后的对账流程。
 
 ```sh
 ansible-playbook -i localhost, verify-deployment.yml

@@ -29,12 +29,14 @@ def calculate(target,v,stock):
     require(stock["currency"]=="CNY" and stock["owner"]==v["aevp_profile"]["owner"]
             and stock["region"]==v["region"] and stock["domain"]==target["domain"]
             and stock["diskCategory"]==v["system_disk_category"])
-    zones=[v[k] for k in ("zone","zone2","zone3") if v[k]]
+    zones=list(dict.fromkeys(v[k] for k in ("zone","zone2","zone3") if v[k]))
     workers={k:v["replicas_per_zone"] for k in zones[:v["worker_zone_count"]]}
     require(len(workers)==v["worker_zone_count"] and set(zones)<=stock["workers"].keys())
+    workers[zones[0]]+=1
+    require(workers==v["aevp_worker_peak"])
     networks=stock["reserved"]
     require(type(networks) is list and not any(IPv4Network(v["vpc_cidr"]).overlaps(IPv4Network(x)) for x in networks))
-    roles=[(v["control_plane_type"],v["control_plane_count"]),(v["worker_instance_type"],sum(workers.values()))]
+    roles=[(v["control_plane_type"],v["control_plane_count"]),(v["worker_instance_type"],sum(workers.values())-1)]
     if v["mirror_enabled"]:
         roles.append((v["mirror_instance_type"] or v["mirror_instance_type_fresh"],1))
     if v["enable_jump_host"]:
@@ -47,14 +49,25 @@ def calculate(target,v,stock):
         memory+=count*amount(sku["GiB"],1)
         cost+=count*amount(sku["hourlyFen"],1)
     smoke=int(target["diskTest"])
-    disk=hosts*v["system_disk_size"]+int(v["mirror_enabled"])*v["mirror_data_disk_size"]+3*v["install_disk_size"]+20*smoke
-    demand=dict(ecs=hosts,cpu=cpu,GiB=memory,diskGiB=disk,lb=2,snapshot=1+smoke)
-    for key in ("diskGiB","lb","snapshot"):
-        cost+=demand[key]*amount(stock["rates"][key],1)
-    cost+=amount(stock["rates"]["other"])
-    monthly=amount(cost*720,1)
+    worker=stock["catalog"][v["worker_instance_type"]]
+    disk=hosts*v["system_disk_size"]+int(v["mirror_enabled"])*v["mirror_data_disk_size"]+3*v["install_disk_size"]
+    # Scale-down precedes CSI tests. Require headroom by resource, price by concurrent phase.
+    scale=v["system_disk_size"]
+    claims=60*smoke
+    nas=20*int(smoke and v.get("csi_nas_enabled",False))
+    demand=dict(ecs=hosts+1,cpu=cpu+worker["cpu"],GiB=memory+worker["GiB"],
+                diskGiB=disk+max(scale,claims),lb=2,snapshot=1+smoke)
+    rates=stock["rates"]
+    if nas:
+        require(amount(stock["available"]["nasGiB"])>=nas)
+    demand.update(nasGiB=nas)
+    cost+=disk*amount(rates["diskGiB"],1)+2*amount(rates["lb"],1)+amount(rates["snapshot"],1)+amount(rates["other"])
+    scale_cost=worker["hourlyFen"]+scale*rates["diskGiB"]
+    smoke_cost=claims*rates["diskGiB"]+smoke*rates["snapshot"]+(nas*amount(rates["nasGiB"],1) if nas else 0)
+    peak=max(scale_cost,smoke_cost)
+    monthly=amount((cost+peak)*720,1)
     return dict(pool=digest([target["domain"],stock["owner"],stock["region"]]),workers=workers,demand=demand,
-                network=v["vpc_cidr"],monthlyFen=monthly,estimateFen=amount(target["estimateFen"],1))
+                steadyFen=cost*720,peakHourlyFen=peak,smokeGiB=claims,network=v["vpc_cidr"],monthlyFen=monthly,estimateFen=amount(target["estimateFen"],1))
 
 
 def check_limits(row,stock,others):
@@ -62,21 +75,25 @@ def check_limits(row,stock,others):
     all_rows=[row,*others]
     for field,limit in (("workers","workers"),("demand","available")):
         for k in set().union(*(r[field] for r in all_rows)):
-            require(sum(r[field].get(k,0) for r in all_rows)<=amount(stock[limit][k]))
+            require(sum(r[field].get(k,0) for r in all_rows)<=amount(stock[limit].get(k,0)))
     require(sum(r["monthlyFen"] for r in all_rows)<=amount(stock["budgetFen"],1))
 
 
-def ledger(folder):
+def ledger(folder,readonly=False):
     root=Path(folder)
     require(root.is_absolute() and root.resolve(strict=True)==root and root.is_dir()
             and root.stat().st_uid==os.getuid() and root.stat().st_mode & 0o777==0o700)
     db=root/"field.sqlite"
     if db.exists() or db.is_symlink():
         require(db.is_file() and not db.is_symlink() and db.stat().st_nlink==1)
+    if readonly:
+        return sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=10)
     conn=sqlite3.connect(db,timeout=10)
     conn.execute("BEGIN IMMEDIATE")
     conn.execute("CREATE TABLE IF NOT EXISTS holds(subject TEXT PRIMARY KEY,pool TEXT,rowdata TEXT,released TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS epochs(pool TEXT PRIMARY KEY,version INTEGER,hash TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS leases(subject TEXT PRIMARY KEY,ordinal INTEGER,grant_id TEXT,workspace TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS checkpoints(subject TEXT,ordinal INTEGER,packet TEXT,PRIMARY KEY(subject,ordinal))")
     return conn
 
 
@@ -104,7 +121,7 @@ def reserve(folder,row,stock,write):
             db.execute("INSERT OR REPLACE INTO holds VALUES(?,?,?,NULL)",(row["subject"],pool,encode(row).decode()))
 
 
-def release(args,scope,event,folder,path):
+def release(args,scope,event,folder,path,previous,ack,current):
     packet=read(path)
     body=packet["body"]
     for i,role in ((8,"approval"),(9,"signature")):
@@ -115,17 +132,28 @@ def release(args,scope,event,folder,path):
             and event["issued"]<=amount(body["captured"])<=time.time()<body["captured"]+900
             and len(body["demand"])==6 and 1<=len(body["workers"])<=3 and amount(body["sequence"])>1
             and all(amount(n)==0 for n in body["demand"]+body["workers"]+[body["monthlyFen"]]))
+    prior=read(previous)
+    old=check_signature(load_pem_public_key(regular(args[9],4096)),prior)
+    require(old["format"]=="aevp-usage/v1" and old["released"] is False and digest(old["scope"])==digest(scope)
+            and digest(prior)==body["previous"] and old["sequence"]+1==body["sequence"] and old["captured"]<=body["captured"])
+    subject=digest(scope)
+    require(check_signature(load_pem_public_key(regular(args[1],4096)),read(ack))==
+            dict(format="aevp-release-ack/v1",subject=subject,event=args[-1],release=digest(packet),sequence=body["sequence"]))
     with closing(ledger(folder)) as db,db:
-        require(db.execute("UPDATE holds SET released=? WHERE subject=? AND released IS NULL",
-                           (digest(packet),digest(scope))).rowcount==1)
+        require(private(current).decode().strip()==args[-1] and not db.execute(
+            "SELECT 1 FROM leases WHERE subject=?",(subject,)).fetchone())
+        held,done=db.execute("SELECT rowdata,released FROM holds WHERE subject=?",(subject,)).fetchone()
+        require(len(body["workers"])==len(json.loads(held)["workers"]) and done in (None,digest(packet)))
+        if not done:
+            db.execute("UPDATE holds SET released=? WHERE subject=?",(digest(packet),subject))
     return dict(released=True,verdict="NOT_TESTED")
 
 
-def run(args,mode,seal,expiry,current,authority,snapshot,folder,approval,key,expected,release_file):
+def run(args,mode,seal,expiry,current,authority,snapshot,folder,approval,key,expected,release_file,previous="",ack=""):
     scope,v,event=verify(*args)
     require(private(current).decode().strip()==args[-1])
     if mode=="release-hold":
-        return release(args,scope,event,folder,release_file)
+        return release(args,scope,event,folder,release_file,previous,ack,current)
     receipt=verify_deployment(*args[:5],return_receipt=True)
     require(digest(receipt)==scope["receipt"])
     target,=[t for t in receipt["handoff"] if t["name"]==scope["name"]]
@@ -146,6 +174,7 @@ def run(args,mode,seal,expiry,current,authority,snapshot,folder,approval,key,exp
     result=dict(capacity=digest(row),monthlyFen=row["monthlyFen"],estimateFen=row["estimateFen"],
                 deltaFen=row["monthlyFen"]-row["estimateFen"],expires=row["expires"],tasks=row["tasks"],
                 demand=row["demand"],version=row["version"],verdict="NOT_TESTED")
+    result.update({k:row[k] for k in ("steadyFen","peakHourlyFen","smokeGiB")})
     if mode=="price":
         return result
     body=dict(action="reserve/v1",capacity=digest(row),expires=row["expires"])

@@ -22,7 +22,7 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - field_action in ['price','approve-capacity','reserve','release-hold','approve-flow','checkpoint','restore-job','recover','verify','collect','freeze','inspect','discover','flow','check-flow','observe-flow','lease-check','evidence','attest','countersign','pack','verify-pack','plan-flow','create-flow','reconcile','agent']
+          - field_action in ['approve-job','local-record','audit-job','price','approve-capacity','reserve','release-hold','approve-flow','checkpoint','restore-job','recover','verify','collect','freeze','inspect','discover','flow','check-flow','observe-flow','lease-check','evidence','attest','countersign','pack','verify-pack','plan-flow','create-flow','reconcile','agent']
           - event_chain is sequence and event_chain is not string and event_chain | length > 0
           - latest_digest is match('^[a-f0-9]{64}$')
           - expected_config is match('^[a-f0-9]{64}$')
@@ -71,7 +71,7 @@
         - ansible.builtin.debug:
             msg: "{{ lease_probe.stdout | from_json }}"
     - name: Freeze or independently recheck the delivery, payload and first install baseline
-      when: field_action in ['price','approve-capacity','reserve','approve-flow','checkpoint','restore-job','recover','freeze','inspect','discover','flow','check-flow','observe-flow','plan-flow','create-flow','reconcile','agent']
+      when: field_action in ['approve-job','local-record','price','approve-capacity','reserve','approve-flow','checkpoint','restore-job','recover','freeze','inspect','discover','flow','check-flow','observe-flow','plan-flow','create-flow','reconcile','agent']
       block:
         - ansible.builtin.assert:
             that:
@@ -89,10 +89,10 @@
         - ansible.builtin.debug:
             msg: "{{ sealed.stdout | from_json }}"
     - name: Verify the signed site quote and sibling reservations
-      when: field_action in ['price','approve-capacity','reserve','release-hold','plan-flow','create-flow','agent','checkpoint','restore-job','approve-flow']
+      when: field_action in ['approve-job','local-record','price','approve-capacity','reserve','release-hold','plan-flow','create-flow','agent','checkpoint','restore-job','approve-flow']
       ansible.builtin.include_tasks: ansible/field-capacity.yml
     - name: Carry reviewed inventory and sealed state across isolated job directories
-      when: field_action in ['checkpoint','restore-job','recover']
+      when: field_action in ['approve-job','local-record','audit-job','checkpoint','restore-job','recover']
       ansible.builtin.include_tasks: ansible/field-state.yml
     - name: Prepare the approved AAP template set without launching
       when: field_action in ['plan-flow','approve-flow','create-flow']

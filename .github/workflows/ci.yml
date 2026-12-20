@@ -276,8 +276,26 @@ jobs:
           ref: 40e316a66c682b6e60788f6547e575220d5b0535
           path: .ansible/projects/alibaba-cloud-csi-operator
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: SammZhu/alibaba-openshift
+          ref: 26bc21b86a9e63034317f040ecf602efa731c1ae
+          path: .ansible/candidates/alibaba-openshift
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: SammZhu/openshift-capi-alicloud
+          ref: 3dd32cc5352cf94256006199421abf12a68011f0
+          path: .ansible/candidates/openshift-capi-alicloud
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: SammZhu/alibaba-cloud-csi-operator
+          ref: 50f98d969c6384298a2c176a81c62d85b01ce53d
+          path: .ansible/candidates/alibaba-cloud-csi-operator
+          persist-credentials: false
       - name: Verify real pinned sources, signing, execution isolation and deployment gates
-        run: ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PWD/.ansible/projects" -e test_sdk=true
+        run: ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PWD/.ansible/projects" -e "candidate_root=$PWD/.ansible/candidates" -e test_sdk=true
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows
         run: ansible-playbook -i localhost, portal.yml -e portal_action=test
       - name: Replay PostgreSQL restarts, concurrent dispatch and isolated recovery

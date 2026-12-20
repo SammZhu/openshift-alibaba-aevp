@@ -30,6 +30,6 @@ def verify_directory(folder,subject,target,config):
         names.extend(["apsara_oss_endpoint","apsara_image_id","mirror_instance_type"])
     placement={k:values[k] for k in names}
     placement["profile"]=values["aevp_profile"]
-    placement["zones"]=[values[k] for k in ("zone","zone2","zone3") if values[k]]
+    placement["zones"]=list(dict.fromkeys(values[k] for k in ("zone","zone2","zone3") if values[k]))
     require(digest(handoff.render(target,placement))==digest(values))
     return values
