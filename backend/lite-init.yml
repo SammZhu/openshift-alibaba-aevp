@@ -9,7 +9,7 @@
         that:
           - lookup('env', 'AEVP_CONTAINER') == '1'
           - lookup('env', 'AEVP_APPLIANCE') == '1'
-          - lookup('env', 'PGHOST') == '/tmp/aevp-db'
+          - lookup('env', 'PGHOST') == '/tmp/aevp-db/pg16'
           - not lookup('env','AEVP_EE_IMAGE')
           - ansible_version.full == '2.18.20'
     - name: Prepare private local directories without touching the host

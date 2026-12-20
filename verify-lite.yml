@@ -16,6 +16,9 @@
           - expected_arch in ['amd64', 'arm64']
           - manifest.metadata.name == 'aevp-lite'
           - manifest.spec.containers | map(attribute='name') | list == ['ee','engine','portal','pg16']
+          - manifest.spec.initContainers | length == 1
+          - manifest.spec.initContainers[0].image == manifest.spec.containers[-1].image
+          - manifest.spec.initContainers[0].securityContext == manifest.spec.containers[-1].securityContext
           - manifest.spec.containers[-1].image == db.repository ~ '@' ~ db.index
           - manifest.spec.containers | map(attribute='securityContext.runAsUser') | list == [1001,1001,1001,26]
           - manifest.spec.containers | selectattr('ports','defined') | map(attribute='ports') | flatten == [{'hostIP':'127.0.0.1','hostPort':8765,'containerPort':8765}]

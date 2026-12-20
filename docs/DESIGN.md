@@ -18,7 +18,7 @@
 
 ## Lite 一体化运行边界
 
-[Podman 清单](../lite/aevp-lite.yaml)在同一台管理机上部署四个非 root 容器。用户只操作一个 Pod。面向临时演示和开发，运行时依赖 PostgreSQL，删除后无跨主机恢复承诺。
+[Podman 清单](../lite/aevp-lite.yaml)在同一台管理机上部署四个常驻非 root 容器。启动前用相同的数据库镜像和用户创建专属套接字子目录，避免 Podman 各版本对共享卷根目录的属主处理差异。用户只操作一个 Pod。面向临时演示和开发，运行时依赖 PostgreSQL，删除后无跨主机恢复承诺。
 
 ```mermaid
 flowchart LR

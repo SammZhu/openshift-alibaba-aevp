@@ -12,6 +12,7 @@
     lab_name: demo
     lab: "{{ playbook_dir }}/artifacts/{{ lab_name }}"
     sidecar: "{{ lookup('env', 'AEVP_CONTAINER') == '1' }}"
+    pg_socket: "{{ '/tmp/aevp-db/pg16' if lookup('env','AEVP_APPLIANCE') == '1' else '/tmp/aevp-db' }}"
     pg_bin: "{{ lookup('env', 'AEVP_PG_BIN') }}"
     archive: "{{ lab }}/{{ request_key }}.dump"
     ledger: "{{ playbook_dir }}/persistence/ledger.py"
@@ -26,7 +27,7 @@
           - request_key is match('^[a-z][a-z0-9-]{0,30}$')
           - lab_name is match('^[a-z][a-z0-9-]{0,30}$')
           - pg_bin.startswith('/')
-          - not sidecar or (metadata_action == 'portal' and pg_bin == '/usr/bin' and lookup('env','PGHOST') == '/tmp/aevp-db')
+          - not sidecar or (metadata_action == 'portal' and pg_bin == '/usr/bin' and lookup('env','PGHOST') == pg_socket)
           - db_name == 'aevp'
           - not lookup("env", "PGSERVICE") and not lookup("env", "PGHOSTADDR")
           - metadata_action != "test" or lab_name == "regression"
@@ -64,7 +65,7 @@
       when: not sidecar
     - name: Work only with the private instance
       environment:
-        PGHOST: "{{ '/tmp/aevp-db' if sidecar else socket_dir.path }}"
+        PGHOST: "{{ pg_socket if sidecar else socket_dir.path }}"
         PGUSER: aevp
         PGPORT: "5432"
         PGDATABASE: postgres

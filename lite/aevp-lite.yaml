@@ -10,6 +10,20 @@ spec:
     - {name: aevp-lite-portal-data, emptyDir: {}}
     - {name: aevp-lite-engine-socket, emptyDir: {}}
     - {name: aevp-lite-ee-socket, emptyDir: {}}
+  # The outer emptyDir may be re-owned on mount by another container.
+  # Only the database identity creates the nested socket directory.
+  initContainers:
+    - name: pg-socket
+      image: registry.redhat.io/rhel9/postgresql-16@sha256:3a347e55347ee31237675769c6dc2c4fd0a5b9c9272146055378eb5a7c37b75b
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        runAsUser: 26
+        runAsGroup: 26
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      command: [/bin/sh, -ec, "mkdir -m 0755 /tmp/aevp-db/pg16"]
+      volumeMounts:
+        - {name: aevp-lite-pg-socket, mountPath: /tmp/aevp-db}
   containers:
     - name: ee
       image: localhost/aevp-install-ee:dev
@@ -44,6 +58,7 @@ spec:
       command: [ansible-playbook, -i, "localhost,", backend/lite-init.yml]
       env:
         - {name: AEVP_APPLIANCE, value: "1"}
+        - {name: PGHOST, value: /tmp/aevp-db/pg16}
       ports:
         - {hostIP: 127.0.0.1, hostPort: 8765, containerPort: 8765}
       volumeMounts:
@@ -69,4 +84,4 @@ spec:
             /usr/bin/initdb -D "$data" -U aevp --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C
           fi
           test "$(cat "$data/PG_VERSION")" = 16
-          exec /usr/bin/postgres -D "$data" -c listen_addresses= -k /tmp/aevp-db -c unix_socket_permissions=0777
+          exec /usr/bin/postgres -D "$data" -c listen_addresses= -k /tmp/aevp-db/pg16 -c unix_socket_permissions=0777
