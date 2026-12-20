@@ -77,6 +77,15 @@ class Lease:
         self.validate(old)
         if old["expires"]-time.time()>30:
             return
+        if hasattr(self.gateway,"renew"):
+            renewed=self.gateway.renew(old["id"])
+            self.validate(renewed)
+            require(renewed["id"]==old["id"] and renewed["token"]==old["token"]
+                    and renewed["expires"]>time.time()+30)
+            self.reply=renewed
+            if self.on_rotate:
+                self.on_rotate()
+            return
         # Reissue within the same grant, never extend a revoked/expired lease.
         new=self.gateway.issue(self.request)
         try:
@@ -177,6 +186,8 @@ class Controller:
                            body=None if body is None else json.dumps(body).encode(),
                            headers={"Authorization":"Bearer "+self.lease.reply["token"],"Content-Type":"application/json"})
             reply=client.getresponse()
+            if body is not None and reply.status==204 and path.endswith(("/credentials/","/instance_groups/","/success_nodes/")):
+                return {}
             if path.endswith("/cancel/") and body is not None and reply.status==202:
                 return {}
             require(reply.status in ((200,) if body is None else (201,202)) and reply.headers.get_content_type()=="application/json")

@@ -1,6 +1,6 @@
 # 现场授权包、双云计量与故障演练
 
-适用于源码版 Standalone 和 Operator 演练。先按[项目控制台](OPERATIONS.md#项目控制台)准备虚拟环境、Chrome 和隔离 PostgreSQL，所有命令从仓库根目录执行。真实安装仍被禁用。只读采集仅连接管理员明确指定的现场网关，不自动连接客户云。公开 CI 用本机回环服务。
+适用于源码版 Standalone 和 Operator 演练。先按[项目控制台](OPERATIONS.md#项目控制台)准备虚拟环境、Chrome 和隔离 PostgreSQL，所有命令从仓库根目录执行。真实安装仍被禁用。默认使用管理员指定的现场网关。可选[原生采集、租约和交付冻结](PILOT.md)。公开 CI 用本机回环服务。
 
 ## 先验证恢复路径
 
@@ -43,7 +43,7 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 ## 只读采集与签名
 
-现场需提供符合下述接口的 HTTPS 网关和专用只读令牌。未部署网关时使用[手工观测与双签释放](DISPATCH.md#用量和双签释放)或上面的离线测试。只有获准访问该网关的执行方可以运行采集。将以下字段追加到同一受控变量文件。令牌、执行私钥仅放在当前用户拥有的 0600 文件内，禁止写入变量值、命令行或 Git。每次使用新的输出路径。首次不填 previous_usage，后续填写上次完整签名用量包的绝对路径。
+下列网关方式需提供符合下述接口的 HTTPS 网关和专用只读令牌。未部署网关时可选[原生只读采集](PILOT.md#原生只读采集)、[手工观测与双签释放](DISPATCH.md#用量和双签释放)或上面的离线测试。只有获准访问该网关的执行方可以运行采集。将以下字段追加到同一受控变量文件。令牌、执行私钥仅放在当前用户拥有的 0600 文件内，禁止写入变量值、命令行或 Git。每次使用新的输出路径。首次不填 previous_usage，后续填写上次完整签名用量包的绝对路径。
 
 ```yaml
 usage_gateway: https://usage.example.net
@@ -77,4 +77,4 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 | 手动中止 | 排队任务直接停止。运行中写入停止请求。AAP 按已核验的作业编号发送一次取消，再查终态 | 取消已受理不等于已停止。现场撤权后不得继续用旧令牌取消，改由有权管理员确认 |
 | 进程退出、撤权或计量不全 | 未知作业保留额度，拒绝把不完整费用记为零 | 核实作业和资源，按[恢复步骤](DISPATCH.md#中止与对账)完成签名对账、必要的清零双签和重新授权 |
 
-联调的两个专用入口为 [public](../ansible/playbooks/aevp-public.yml) 和 [apsara](../ansible/playbooks/aevp-apsara.yml)。仅执行参数断言，库存设置 aevp_domain，工作流仅传 aevp_intent、aevp_stage（0–5）与 aevp_config。需要预先配置受限启动权限、独立审批、固定项目提交、凭据、执行环境与实例组。生产模板的[只读发现](READINESS.md)仍拒绝任何启动提示。此版本不会自动创建或修改 AAP 模板。
+联调的两个专用入口为 [public](../ansible/playbooks/aevp-public.yml) 和 [apsara](../ansible/playbooks/aevp-apsara.yml)。仅执行参数断言，库存设置 aevp_domain，工作流仅传 aevp_intent、aevp_stage（0–5）与 aevp_config。需要预先配置受限启动权限、独立审批、固定项目提交、凭据、执行环境与实例组。生产模板的[只读发现](READINESS.md)仍拒绝任何启动提示。可在隔离组织使用[专用初始化入口](PILOT.md#AAP-专用工作流)创建验证模板。

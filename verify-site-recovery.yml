@@ -4,6 +4,16 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Reject partial and misbound cloud data, optionally intercept real SDK requests before network I/O
+      ansible.builtin.command:
+        argv: "{{ [ansible_playbook_python,'tests/native_checks.py'] + (['--sdk'] if test_sdk | default(false) | bool else []) }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Plan, initialize twice, verify and reject altered ownership on a local Controller
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/workflow_checks.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Exercise both dedicated workflow entry points and deny a mismatched inventory
       ansible.builtin.command:
         argv:

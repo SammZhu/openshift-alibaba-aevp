@@ -22,7 +22,7 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - field_action in ['verify','collect']
+          - field_action in ['verify','collect','freeze','inspect','lease-check']
           - event_chain is sequence and event_chain is not string and event_chain | length > 0
           - latest_digest is match('^[a-f0-9]{64}$')
           - expected_config is match('^[a-f0-9]{64}$')
@@ -39,20 +39,59 @@
           register: checked
         - ansible.builtin.debug:
             msg: "{{ checked.stdout | from_json }}"
+    - name: Exercise one Vault lease and revoke it immediately without dispatch
+      when: field_action == 'lease-check'
+      block:
+        - ansible.builtin.assert:
+            that:
+              - vault_config is match('^/')
+              - lease_confirm | default('') == 'PROBE_AND_REVOKE'
+        - ansible.builtin.command:
+            argv: "{{ [ansible_playbook_python,'integration/lease_probe.py'] + field_args + [vault_config] }}"
+            chdir: "{{ playbook_dir }}"
+          no_log: true
+          register: lease_probe
+        - ansible.builtin.debug:
+            msg: "{{ lease_probe.stdout | from_json }}"
+    - name: Freeze or independently recheck the delivery, payload and first install baseline
+      when: field_action in ['freeze','inspect']
+      block:
+        - ansible.builtin.assert:
+            that:
+              - field_action != 'freeze' or freeze_key is match('^/')
+              - freeze_file is match('^/')
+        - name: Bind the original signed artifacts to the exact authorized target
+          ansible.builtin.command:
+            argv: >-
+              {{ [ansible_playbook_python,'integration/freeze.py'] + field_args +
+              [delivery_tar,delivery_sig,delivery_trust,payload_report,payload_trust,freeze_trust,freeze_file,
+              freeze_key if field_action == 'freeze' else ''] }}
+            chdir: "{{ playbook_dir }}"
+          register: sealed
+          changed_when: field_action == 'freeze'
+        - ansible.builtin.debug:
+            msg: "{{ sealed.stdout | from_json }}"
     - name: Collect and sign usage without authorizing installation or release
       when: field_action == 'collect'
       block:
         - ansible.builtin.assert:
             that:
-              - usage_gateway is match('^https://')
-              - gateway_ca is match('^/')
-              - gateway_token_file is match('^/')
+              - collector | default('gateway') in ['gateway','native']
+              - >-
+                (asset_manifest is match('^/') and asset_trust is match('^/') and sts_file is match('^/'))
+                if collector | default('gateway') == 'native' else
+                (usage_gateway is match('^https://') and gateway_ca is match('^/') and gateway_token_file is match('^/'))
               - observation_output is match('^/')
               - usage_output is match('^/')
               - site_key is match('^/')
-        - name: Verify package and fetch paginated inventory and fees for the same snapshot
+        - name: Select only the operator-provisioned read adapter
+          ansible.builtin.set_fact:
+            adapter_inputs: >-
+              {{ ['native',asset_manifest,asset_trust,sts_file] if collector | default('gateway') == 'native'
+                 else [usage_gateway,gateway_ca,gateway_token_file] }}
+        - name: Verify the signed package and read the authorized inventory and fees
           ansible.builtin.command:
-            argv: "{{ [ansible_playbook_python,'integration/meter.py'] + field_args + [usage_gateway,gateway_ca,gateway_token_file,observation_output] }}"
+            argv: "{{ [ansible_playbook_python,'integration/meter.py'] + field_args + adapter_inputs + [observation_output] }}"
             chdir: "{{ playbook_dir }}"
           no_log: true
           register: collected

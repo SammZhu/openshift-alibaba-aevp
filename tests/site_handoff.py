@@ -40,6 +40,22 @@ with tempfile.TemporaryDirectory() as tmp:
     inventory=parent/"upstream.yml"
     inventory.write_bytes(subprocess.check_output(["git","-C",str(Path(sys.argv[1])/"alibaba-openshift"),
         "show",pins["source"]+":ansible/inventory.yml"]))
+    sys.path.insert(0,str(ROOT/"integration"))
+    import material,delivery,readiness
+    for name in ("release","media","freeze"):
+        key=Ed25519PrivateKey.generate()
+        (parent/name).write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+        (parent/(name+".pem")).write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
+        if name=="media":
+            summaries={t["domain"]:dict(lock="a"*64,images=12,references="b"*64,release="sha256:"+"d"*64,
+                       provenance="e"*64 if t["domain"]=="apsara" else None) for t in targets}
+            (parent/"payload").write_bytes(readiness.record("payload",summaries,"amd64",key))
+    package,signature,release=[str(parent/n) for n in ("source.tar","source.sig","release.pem")]
+    material.main("build",sys.argv[1],package)
+    material.main("sign",package,parent/"release",signature)
+    payload=readiness.verify("payload",parent/"payload",parent/"media.pem")
+    body["gate"]=dict(material=delivery.verify(package,signature,release),environment=dict(arch="amd64"),
+                      live=False,rehearsal=True,reasons=["NoLiveAdapter"],reports=dict(payload=payload))
     bundle=parent/"receipt.json"
     bundle.write_text(json.dumps(dict(receipt=body,digest=receipts.digest(body),proof=receipts.signed(signer,body)["signature"])))
     trust=parent/"public.pem"
@@ -74,6 +90,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode==0 and "NOT_TESTED" in result.stdout,result.stdout[-1400:]
         directory,=parent.glob(target["name"]+"-*")
         assert inventory.read_bytes()==(directory/"inventory.yml").read_bytes()
+        assert "docs/PILOT.md" in (directory/"README.md").read_text()
         variables=yaml.safe_load((directory/"group_vars/all.yml").read_bytes())
         request=json.loads((directory/"request.json").read_bytes())
         indexed=parent/receipts.digest(request["scope"])

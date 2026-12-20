@@ -101,6 +101,8 @@
               由 site-handoff.yml 生成。仅供审核，NOT_TESTED。禁止直接执行或覆盖现场配置。
               inventory.yml 保留上游静态定义，group_vars/all.yml 为双云模板参数复核稿。
               lease:// 仅为引用。禁止直接执行。按 docs/FIELD.md 使用 site-field.yml 独立复核授权包。
+              首次安装前按 AEVP docs/PILOT.md 使用 site-field.yml 的 freeze 与 inspect 核验源码、镜像报告和授权。
+              冻结清单不得当作实机启动许可。费用采集使用独立只读身份，未出账时停止对账。
               请核对项目、域、网络、凭据引用、镜像、审批窗口与 request.json 摘要。
               修改后应重新生成并重新授权。参见 AEVP docs/SITE.md 和 docs/DISPATCH.md。
               审核索引 {{ compiled.subject }} 仅允许离线联调，签名进度和用量需要独立导入。

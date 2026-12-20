@@ -1,6 +1,6 @@
 # 安装前最终检查与执行器联调
 
-P0-G 面向源码版项目控制台的 Standalone 和 Operator 演练。浏览器不能指定 URL、路径、模板、额外变量或令牌。联调使用合成凭据，Local 启动本机 Ansible 验证任务，AAP 使用内存工作流服务。两者都不会安装集群、创建或清理云资源。独立的 HTTPS 与上游入口适配器只在隔离测试中调用。所有结果仍为 NOT_TESTED。
+P0-H 面向源码版项目控制台的 Standalone 和 Operator 演练。浏览器不能指定 URL、路径、模板、额外变量或令牌。联调使用合成凭据，Local 启动本机 Ansible 验证任务，AAP 使用内存工作流服务。两者都不会安装集群、创建或清理云资源。独立的 HTTPS 与上游入口适配器只在隔离测试中调用。所有结果仍为 NOT_TESTED。
 
 ## 准备与启动
 
@@ -27,7 +27,7 @@ ansible-playbook -i localhost, site-handoff.yml -e "bundle_file=$BUNDLE" -e "tru
 
 ## 用量和双签释放
 
-优先使用[只读采集与签名](FIELD.md#只读采集与签名)。没有现场网关时，执行方可从受信清单与账单手工生成 OBSERVATION 文件。路径均为绝对路径，私钥为各自独立保管的 0600 Ed25519 PKCS#8 PEM。每次输出使用尚不存在的新路径。CURRENT_EVENT 指向最新已导入的签名事件原件。以下 JSON 只示范字段，须替换采集时间、真实证据 SHA-256、数量和金额。
+优先使用[只读采集与签名](FIELD.md#只读采集与签名)。也可用[原生采集](PILOT.md#原生只读采集)。两者均未接入时，执行方可从受信清单与账单手工生成 OBSERVATION 文件。路径均为绝对路径，私钥为各自独立保管的 0600 Ed25519 PKCS#8 PEM。每次输出使用尚不存在的新路径。CURRENT_EVENT 指向最新已导入的签名事件原件。以下 JSON 只示范字段，须替换采集时间、真实证据 SHA-256、数量和金额。
 
 ```json
 {"captured":0,"demand":[4,16,64,500,1,0],"workers":[1,1,1],"monthlyFen":720000,"evidence":"替换为64位小写十六进制摘要"}

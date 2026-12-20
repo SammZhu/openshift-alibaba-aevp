@@ -29,6 +29,26 @@ class Endpoint(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path.startswith(("/v1/aevp/","/v1/sys/")):
+            assert self.connection.getpeercert() and self.headers["X-Vault-Token"]==vault_token[0]
+            handle="aevp/creds/stage/fixture"
+            if self.path=="/v1/aevp/creds/stage":
+                assert data["account"]=="north" and data["grant"]==grant
+                live.add(handle)
+                return self.send(dict(lease_id=handle,lease_duration=120,renewable=True,
+                                      data=dict(account="north",audience=data["audience"],token=token)))
+            assert data["lease_id"]==handle
+            if self.path.endswith("/lookup"):
+                return self.send(dict(data=dict(id=handle,ttl=120 if live else 0,renewable=True)))
+            if self.path.endswith("/renew"):
+                assert live and data["increment"]==120
+                renewals.append(handle)
+                return self.send(dict(lease_id=handle,lease_duration=120,renewable=True))
+            assert self.path.endswith("/revoke") and data["sync"]
+            live.discard(handle)
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path.startswith("/v1/leases/"):
             assert self.connection.getpeercert() and data.pop("account")=="north" and data["grant"]==grant
             if self.path.endswith("/issue"):
@@ -115,6 +135,21 @@ with tempfile.TemporaryDirectory() as tmp:
         url="https://127.0.0.1:"+str(server.server_port)
         tls=ssl.create_default_context(cafile=str(pem))
         tls.load_cert_chain(pem,key)
+        from vault_broker import VaultBroker
+        renewals=[]
+        vault_token=[token]
+        vault=VaultBroker(url,tls,"north",binding,grant,lambda:vault_token[0])
+        denied(lambda:Lease(vault,binding,"0"*64,0,lambda:None))
+        dynamic=Lease(vault,binding,grant,0,lambda:None)
+        for n in range(3):
+            vault_token[0]=token+str(n)
+            dynamic.reply["expires"]=int(time.time())+20
+            dynamic.check()
+        assert len(renewals)==3 and dynamic.reply["token"]==token
+        live.clear()
+        denied(dynamic.check)
+        dynamic.close()
+        assert not vault.pending
         broker=EnterpriseBroker(url,tls,"north",binding,grant)
         denied(lambda:Lease(broker,binding,"0"*64,0,lambda:None))
         assert not live

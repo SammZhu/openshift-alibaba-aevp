@@ -253,6 +253,10 @@ function sitePanel(p){
         '<div class="depSteps">'+p.wizard.stages.map((name,i)=>'<span class="'+(i<t.completed?'done':'')+'">'+(i<t.completed?'✓ ':i+1+'. ')+esc(name)+'</span>').join('')+'</div>'+
         (t.expires?'<p>授权截止 '+esc(new Date(t.expires*1000).toLocaleString())+'</p>':'')+
         (['Failed','Unknown','Expired'].includes(t.state)?'<p class="issue">暂停后续操作，核对资源归属、远端作业和最后确认阶段。状态不明时禁止重放。</p>':'')+
+        '<details class="fieldBaseline"><summary>首次实机验收 · '+(t.state==='Authorized'?'可复核冻结材料':'等待有效授权')+'</summary>'+
+        '<p>'+esc(t.scope.domain==='public'?'公有云 · Alibaba SDK 与实例账单':'Apsara · 原生 RPC 与签名费用清单')+'　/　'+esc(t.scope.executor==='Local'?'Local 隔离目录':'AAP 独立审批与接管审计')+'</p>'+
+        '<p>交付源码、组合锁、配置与授权链须独立验签。'+(payload?'镜像报告已关联，仍需现场复核。':'缺少完整镜像报告。')+'</p>'+
+        '<p>核对节点就绪、网络与身份、Worker 扩缩容及归属、CSI 读写与恢复、停用与卸载保护、费用与回收。离线结果均为 NOT_TESTED。</p></details>'+
         dispatchPanel(t)+
         '<details><summary>核对范围、事件链和交付摘要</summary><pre>'+esc(JSON.stringify(t,null,2))+'</pre></details>'+
         '<button data-download="receipt" data-id="'+entry.digest+'">下载签名交付回执</button></section>'
@@ -278,6 +282,6 @@ function dispatchPanel(t){
       '<progress value="'+r.completed+'" max="6"></progress><details><summary>阶段日志 · '+r.logs.length+' 条</summary>'+
       r.logs.map(l=>'<p>'+esc(new Date(l.at*1000).toLocaleTimeString())+'　阶段 '+l.stage+' · '+esc(l.operation)+' · '+
         esc(event[l.status])+(l.remote?' #'+esc(l.remote):'')+'</p>').join('')+'</details>':'')+
-    (v?.meter?'<p>现场网关 · '+esc(v.meter.domain)+' · '+esc(v.meter.cycle)+' UTC · '+v.meter.resources+' 个资源 · '+v.meter.pages+' 页 · '+esc(new Date(v.captured*1000).toLocaleString())+'</p>':'')+
+    (v?.meter?'<p>'+esc(v.meter.source||'现场网关')+' · '+esc(v.meter.domain)+' · '+esc(v.meter.cycle)+' UTC · '+v.meter.resources+' 个资源 · '+v.meter.pages+ (v.meter.source?' 份来源记录 · ':' 页 · ')+esc(new Date(v.captured*1000).toLocaleString())+'</p>':'')+
     (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'双签已释放':cost(v.monthlyFen)+(v.meter?' 本期已计费用 · ':' / 月 · ')+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
 }

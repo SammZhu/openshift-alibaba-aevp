@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "live": false,
+  "verdict": "NOT_TESTED",
+  "before": ["dedicated-account-and-network", "vendor-signatures", "budget-and-quota", "independent-approval", "recovery-owner"],
+  "accept": ["nodes-ready-and-operators-available", "dns-ingress-and-identity", "worker-scale-out-in", "foreign-ecs-preserved", "csi-read-write", "snapshot-restore-checksum", "disable-and-uninstall-guard", "usage-and-residuals", "dual-sign-release"],
+  "stop": ["authority-lost", "ambiguous-job", "ownership-drift", "missing-billing", "budget-exceeded"]
+}
