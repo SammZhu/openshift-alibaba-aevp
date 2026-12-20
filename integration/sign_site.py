@@ -15,12 +15,13 @@ from delivery import regular, require
 from probe import private
 from receipts import check_signature, digest, encode, signed
 from site_events import AUTH, validate
+from site_package import StrictLoader
 from src.evidence import unique
 
 
 def sign(folder, expected, approval, runner, secret, prior, state, count, evidence, output):
     request = json.loads(regular(Path(folder)/"request.json",16384),object_pairs_hook=unique)
-    variables = yaml.safe_load(regular(Path(folder)/"group_vars/all.yml",65536))
+    variables = yaml.load(regular(Path(folder)/"group_vars/all.yml",65536),Loader=StrictLoader)
     inventory = hashlib.sha256(regular(Path(folder)/"inventory.yml",65536)).hexdigest()
     require(request["live"] is False and request["verdict"]=="NOT_TESTED" and
             request["config"]==expected==digest([request["scope"],inventory,variables]))

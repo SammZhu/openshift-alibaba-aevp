@@ -212,6 +212,7 @@ def handle(db, account, action, data):
     if action not in ENGINEER + REVIEWER:
         raise ValueError("unknown operation")
     if action in REVIEWER:
+        capacity.lock(db)
         fields(data, "slot version")
         integer(data["version"], 0, 2147483646)
         return store.change(data["slot"], data["version"], action == "revoke-reference")

@@ -21,6 +21,7 @@ def material(bundle,trust,frozen,execution,attempt,name,placement,inventory):
     require(sha256(raw).hexdigest()==target["inventory"]==INVENTORY)
     location = json.loads(regular(placement,8192),object_pairs_hook=unique)
     variables = render(target,location)
+    require("aevp_profile" in variables)
     request = dict(scope=scope(receipt,target),config=fingerprint([scope(receipt,target),INVENTORY,variables]),
                    playbooks=target["playbooks"],source=target["source"],live=False,verdict="NOT_TESTED")
     return dict(request=request, variables=variables, inventory=INVENTORY,subject=fingerprint(request["scope"]))

@@ -1,0 +1,17 @@
+---
+- name: Validate a dedicated apsara installation stage without performing cloud operations
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Bind the stage to the inventory domain and opaque approved inputs
+      ansible.builtin.assert:
+        that:
+          - aevp_domain == 'apsara'
+          - aevp_stage is integer and 0 <= aevp_stage < 6
+          - aevp_config is match('^[a-f0-9]{64}$')
+          - aevp_intent is match('^[a-f0-9]{64}$')
+          - not ansible_check_mode
+    - name: Return only the offline result
+      ansible.builtin.debug:
+        msg: "NOT_TESTED · apsara · stage {{ aevp_stage + 1 }}/6"

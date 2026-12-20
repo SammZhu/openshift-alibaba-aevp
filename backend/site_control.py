@@ -1,6 +1,4 @@
 """Worker admission for offline transport checks, separate from signed field observations."""
-import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -15,31 +13,16 @@ import handoff
 import install_transport as transport
 import planning
 import site_events
-from delivery import regular
 from receipts import require, check_signature, digest
 from repository import Conflict
 from secret_store import SyntheticGateway, StageBroker
-from src.evidence import unique
 
 
 def reviewed(subject,target,config):
     root=Path(os.environ["AEVP_SITE_REVIEWS"])
     folder=root/subject
-    request=json.loads(regular(folder/"request.json",16384),object_pairs_hook=unique)
-    inventory=regular(folder/"inventory.yml",65536)
-    values=yaml.safe_load(regular(folder/"group_vars/all.yml",65536))
-    require(isinstance(values,dict) and isinstance(request,dict))
-    require(hashlib.sha256(inventory).hexdigest()==handoff.INVENTORY==target["inventory"])
-    require(request==dict(scope=request["scope"],source=target["source"],playbooks=target["playbooks"],
-                          config=config,live=False,verdict="NOT_TESTED"))
-    require(subject==digest(request["scope"]) and config==digest([request["scope"],handoff.INVENTORY,values]))
-    names=["base_domain","region","oss_bucket","aliyun_profile","control_plane_type"]
-    if target["domain"]=="apsara":
-        names.extend(["apsara_oss_endpoint","apsara_image_id","mirror_instance_type"])
-    placement={k:values[k] for k in names}
-    placement["zones"]=[values[k] for k in ("zone","zone2","zone3") if values[k]]
-    require(digest(handoff.render(target,placement))==digest(values))
-    return values
+    from site_package import verify_directory
+    return verify_directory(folder,subject,target,config)
 
 
 def resources(db,receipt,name):
@@ -106,7 +89,8 @@ def start(db,space,data,actor):
 def stop(db,data,actor):
     planning.fields(data,"id")
     require(isinstance(data["id"],str) and re.fullmatch("[a-f0-9]{24}",data["id"]))
-    require(db.execute("""UPDATE site_runs SET state='Stopped',claim=NULL,updated=clock_timestamp()
+    require(db.execute("""UPDATE site_runs SET stop_requested=true,
+            state=CASE WHEN state='Queued' THEN 'Stopped' ELSE state END,updated=clock_timestamp()
             WHERE id=%s AND actor=%s AND state IN ('Queued','Running')""",(data["id"],actor)).rowcount==1)
 
 
@@ -114,10 +98,10 @@ def describe(db,space,rows,actor):
     for row in rows:
         scope=row["scope"]
         ref=(scope["execution"],scope["attempt"],scope["name"])
-        run=db.execute("""SELECT id,state,completed,logs,reservation,released,grant_digest FROM site_runs
+        run=db.execute("""SELECT id,state,completed,logs,reservation,released,grant_digest,stop_requested FROM site_runs
                  WHERE execution=%s AND attempt=%s AND target=%s ORDER BY created DESC LIMIT 1""",ref).fetchone()
         if run:
-            row["run"]=dict(id=run[0],state=run[1],completed=run[2],logs=run[3],
+            row["run"]=dict(id=run[0],stopRequested=run[7],state=run[1],completed=run[2],logs=run[3],
                             heldFen=0 if run[5] else run[4]["monthlyFen"])
         row["subject"]=digest(scope)
         usage=db.execute("""SELECT packet,reservation,released FROM site_usage
@@ -132,6 +116,7 @@ def describe(db,space,rows,actor):
             ctx=check(db,space,actor,ref,preview_only=True)
             row["preview"]=ctx["preview"]
             row["estimate"]=ctx["hold"]["monthlyFen"]
+            row["parameterCount"]=len(ctx["variables"])
         except Conflict:
             row["blocked"]=True
 
@@ -157,12 +142,19 @@ def run(worker,job):
     space=worker.space
     ref=(execution,attempt,name)
 
+    def stopping():
+        with connect(space.database) as db:
+            result=db.execute("SELECT stop_requested FROM site_runs WHERE id=%s AND claim=%s",
+                              (ident,claim)).fetchone()
+            return not result or result[0]
+
     def authorize(full=False):
         require(not worker.shutdown.is_set())
         with connect(space.database) as db:
             require(db.execute("SELECT 1 FROM site_runs WHERE id=%s AND claim=%s AND state='Running'",
                                (ident,claim)).fetchone())
             if full:
+                require(not stopping())
                 capacity.lock(db)
                 ctx=check(db,space,actor,ref,True)
                 require(ctx["authorization"]==authorization and ctx["hold"]==hold)
@@ -175,7 +167,7 @@ def run(worker,job):
 
     def emit(status,operation,remote):
         authorize()
-        require(status in ("Started","Accepted","Succeeded","Checkpoint") and
+        require(status in ("Started","Accepted","Succeeded","Checkpoint","Recovered","Renewed","Cancelling","Cancelled") and
                 re.fullmatch("[a-z0-9.-]{1,70}",operation) and (remote is None or type(remote) is int))
         item=dict(stage=stage+1,status=status,operation=operation,remote=remote,at=int(time.time()))
         with connect(space.database) as db:
@@ -190,9 +182,14 @@ def run(worker,job):
         broker=StageBroker(SyntheticGateway(space.account,[binding]),space.account,binding,authorization)
         for stage in range(6):
             ctx=authorize(True)
-            lease=transport.Lease(broker,binding,authorization,stage,authorize)
+            def guard():
+                authorize()
+                if ctx["target"]["executor"]=="Local":
+                    require(not stopping())
+            lease=transport.Lease(broker,binding,authorization,stage,guard)
+            lease.on_rotate=lambda:emit("Renewed","lease",None)
             try:
-                transport.rehearse(ctx,stage,lease,emit)
+                transport.rehearse(ctx,stage,lease,emit,stopping)
                 lease.check()
             finally:
                 lease.close()
@@ -209,6 +206,7 @@ def run(worker,job):
         capacity.lock(db)
         if state=="Passed":
             try:
+                require(not stopping())
                 require(check(db,space,actor,ref,True)["authorization"]==authorization)
             except Conflict:
                 state="Stopped"
@@ -224,7 +222,8 @@ def usage(db,space,packet,actor,release):
     try:
         item=packet["body"]
         require(set(packet)==({"body","signature","approval"} if release else {"body","signature"}))
-        require(type(item) is dict and set(item)=={"format","scope","event","sequence","previous","captured",
+        extra={"meter"} if not release and "meter" in item else set()
+        require(type(item) is dict and set(item)==extra|{"format","scope","event","sequence","previous","captured",
                 "demand","workers","monthlyFen","evidence","released"})
         scope=item["scope"]
         require(type(scope) is dict and type(scope["attempt"]) is int and 0<scope["attempt"]<2**31
@@ -244,6 +243,8 @@ def usage(db,space,packet,actor,release):
         require(item["previous"]==(digest(previous[0]) if previous else None))
         require(type(item["captured"]) is int and 0<=time.time()-item["captured"]<900
                 and item["captured"]>=event["body"]["issued"] and re.fullmatch("[a-f0-9]{64}",item["evidence"]))
+        if extra:
+            handoff.validate_meter(item["meter"],scope,item["captured"],item["demand"])
         if previous:
             require(previous[0]["body"]["captured"]<=item["captured"])
         hold,_=resources(db,receipt,target["name"])

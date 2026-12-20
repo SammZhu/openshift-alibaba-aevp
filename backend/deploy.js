@@ -262,18 +262,22 @@ function sitePanel(p){
 function dispatchPanel(t){
   const r=t.run,u=t.usage,v=u?.observation
   const state={Queued:'排队中',Running:'联调中',Unknown:'状态未知 · 需对账',Failed:'失败 · 需对账',Stopped:'中断 · 需对账',Passed:'联调通过'}
-  const event={...state,Started:'开始',Accepted:'已受理',Succeeded:'通过',Checkpoint:'已记录'}
+  const event={...state,Renewed:'阶段凭据已轮换',Recovered:'失联后已匹配作业',Cancelling:'已请求取消',Cancelled:'已确认取消',Started:'开始',Accepted:'已受理',Succeeded:'通过',Checkpoint:'已记录'}
   const held=(r?.heldFen||0)+(u?.heldFen||0)
   const confirm=t.preview?'<details class="dispatchCheck"><summary>安装前最终检查</summary>'+
     '<p>已核对签名授权、配置摘要与当前可用预算。启动时重新复算冻结计划并逐阶段核对凭据。此操作仅联调执行器。</p>'+
-    '<p>预留 '+cost(t.estimate)+' · '+esc(t.scope.executor)+' · 配置 '+esc(t.config.slice(0,12))+'</p>'+
+    '<p>现场参数 '+t.parameterCount+' 项 · 按阶段签发凭据，剩余 30 秒时自动轮换</p>'+
+    '<p>预计预留 '+cost(t.estimate)+' · '+esc(t.scope.executor)+' · 配置 '+esc(t.config.slice(0,12))+'</p>'+
     depButton('verifySite','确认并启动离线联调',t.preview,true)+'</details>':''
   return '<div class="dispatch"><div class="space"><b>执行器联调 · 离线</b><span>保留预算 '+cost(held)+'</span></div>'+
     (t.blocked?'<p>暂不能启动。请核对原执行身份、审核目录、授权及剩余容量。</p>':'')+confirm+
     (r?'<p>'+esc(state[r.state])+' · '+r.completed+'/6 · '+esc(r.id.slice(0,10))+'</p>'+
-      (['Queued','Running'].includes(r.state)&&model.permissions.includes('site-check-stop')?depButton('stopSite','中止联调并保留预算',r.id):'')+
+      (r.stopRequested&&r.state==='Running'?'<p>正在中止 · 待执行器确认</p>':'')+
+      (['Unknown','Stopped','Failed'].includes(r.state)&&held?'<p class="issue">占用已保留，请核对作业、资源和账单。清零后需双签释放。</p>':'')+
+      (!r.stopRequested&&['Queued','Running'].includes(r.state)&&model.permissions.includes('site-check-stop')?depButton('stopSite','中止联调并保留预算',r.id):'')+
       '<progress value="'+r.completed+'" max="6"></progress><details><summary>阶段日志 · '+r.logs.length+' 条</summary>'+
       r.logs.map(l=>'<p>'+esc(new Date(l.at*1000).toLocaleTimeString())+'　阶段 '+l.stage+' · '+esc(l.operation)+' · '+
         esc(event[l.status])+(l.remote?' #'+esc(l.remote):'')+'</p>').join('')+'</details>':'')+
-    (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'双签已释放':cost(v.monthlyFen)+' / 月 · '+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
+    (v?.meter?'<p>现场网关 · '+esc(v.meter.domain)+' · '+esc(v.meter.cycle)+' UTC · '+v.meter.resources+' 个资源 · '+v.meter.pages+' 页 · '+esc(new Date(v.captured*1000).toLocaleString())+'</p>':'')+
+    (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'双签已释放':cost(v.monthlyFen)+(v.meter?' 本期已计费用 · ':' / 月 · ')+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
 }

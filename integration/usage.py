@@ -21,7 +21,7 @@ def read(path):
     return json.loads(regular(path,16384),object_pairs_hook=unique)
 
 
-def create(action, observation, event, previous, approval, runner, key, output):
+def create(action, observation, event, previous, approval, runner, key, output, anchor=None):
     private_key=load_pem_private_key(private(key),password=None)
     keys=[load_pem_public_key(regular(path,4096)) for path in (approval,runner)]
     require(isinstance(private_key,Ed25519PrivateKey) and all(isinstance(k,Ed25519PublicKey) for k in keys)
@@ -29,13 +29,19 @@ def create(action, observation, event, previous, approval, runner, key, output):
     packet=read(event)
     current=check_signature(keys[int(packet["body"]["state"] not in AUTH)],packet)
     data=read(observation)
+    if anchor is not None:
+        require(action=="observe" and anchor==digest([digest(packet),data]))
     if action=="approve":
         body=check_signature(keys[1],data)
         require(body["released"] is True and body["format"]=="aevp-usage/v1"
                 and body["event"]==digest(packet) and body["scope"]==current["scope"])
         result=dict(data,approval=signed(private_key,body)["signature"])
     else:
-        require(set(data)=={"captured","demand","workers","monthlyFen","evidence"})
+        fields={"captured","demand","workers","monthlyFen","evidence"}
+        require(set(data)==fields or (action=="observe" and set(data)==fields|{"meter"}))
+        if "meter" in data:
+            from handoff import validate_meter
+            validate_meter(data["meter"],current["scope"],data["captured"],data["demand"])
         prior=read(previous) if previous else None
         if prior:
             old=check_signature(keys[1],dict(body=prior["body"],signature=prior["signature"]))

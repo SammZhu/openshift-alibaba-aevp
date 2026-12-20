@@ -214,8 +214,10 @@ class EnterpriseBroker:
         return result
 
     def active(self, ident):
-        return self.exchange("active",dict(id=ident,grant=self.grant))==dict(active=True,id=ident)
+        reply=self.exchange("active",dict(id=ident,grant=self.grant))
+        return reply==dict(active=True,id=ident) and reply["active"] is True
 
     def revoke(self, ident):
-        if self.exchange("revoke",dict(id=ident,grant=self.grant))!=dict(revoked=True,id=ident):
+        reply=self.exchange("revoke",dict(id=ident,grant=self.grant))
+        if reply!=dict(revoked=True,id=ident) or reply["revoked"] is not True:
             raise Conflict()

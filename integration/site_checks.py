@@ -28,6 +28,14 @@ def exercise_site(space,page,login,request,body):
         if target["domain"]=="apsara":
             site.update(region="private-site",apsara_image_id="m-example",mirror_instance_type="ecs.g7.xlarge",
                         apsara_oss_endpoint="oss.example.net")
+        site["profile"]=dict(owner="tenant1")
+        if target["domain"]=="apsara":
+            services=["ROS","ECS","VPC","RAM","CLOUDDNS"]
+            if target["variables"]["ccm_enabled"]:
+                services.append("SLB")
+            if target["variables"]["csi_nas_enabled"]:
+                services.append("NAS")
+            site["profile"].update(organization="org1",group="group1",endpoints={k:k.lower()+".example.net" for k in services})
         values=handoff.render(target,site)
         folder=root/digest(wanted)
         (folder/"group_vars").mkdir(parents=True)
@@ -140,8 +148,19 @@ def exercise_site(space,page,login,request,body):
         second=request(role="engineer")["planning"]["site"]["targets"][1]
         launch.update(name=wanted["name"],preview=second["preview"])
         # A complete AAP rehearsal does not advance the independent field chain.
-        request("site-check-start","engineer",launch)
-        passed=wait(1,"Passed")
+        original_call=install_transport.LabController.call
+        posted=[]
+        def lose_response(client,path,body=None):
+            result=original_call(client,path,body)
+            if path.endswith("launch/"):
+                posted.append(path)
+                if len(posted)==1:
+                    raise ConnectionResetError()
+            return result
+        with patch.object(install_transport.LabController,"call",lose_response):
+            request("site-check-start","engineer",launch)
+            passed=wait(1,"Passed")
+        assert len(posted)==6 and any(e["status"]=="Recovered" for e in passed["logs"])
         jobs=[e["remote"] for e in passed["logs"] if e["status"]=="Accepted"]
         assert len(set(jobs))==6 and all(jobs)
         for state in ("Unknown","Reconciled","Authorized"):
@@ -160,10 +179,16 @@ def exercise_site(space,page,login,request,body):
         usage=dict(format="aevp-usage/v1",scope=wanted,event=digest(previous),captured=now,
                    monthlyFen=9900000,demand=[4,16,64,500,1,0],workers=[1]*body["handoff"][1]["variables"]["worker_zone_count"],
                    sequence=1,previous=None,evidence="a"*64,released=False)
+        usage["meter"]=dict(domain="apsara",cycle=time.strftime("%Y-%m",time.gmtime(now)),resources=6,pages=3)
+        request("site-usage","engineer",signed(runner,dict(usage,meter=dict(usage["meter"],domain="public"))),409)
         observed=signed(runner,usage)
         request("site-usage","engineer",signed(approval,usage),409)
         response=request("site-usage","engineer",observed)
         assert response["planning"]["reserved"]["monthlyFen"]==9900000
+        login("engineer")
+        page.locator('[data-deploy=site]').click()
+        page.get_by_text("现场网关 · apsara",exact=False).first.wait_for(timeout=4000)
+        page.locator("#logout").click()
         from ledger import connect
         from receipts import history
         with connect(space.database) as db:
@@ -171,6 +196,7 @@ def exercise_site(space,page,login,request,body):
         request("site-usage","engineer",observed,409)
         release=dict(usage,monthlyFen=0,demand=[0]*6,workers=[0]*len(usage["workers"]),sequence=2,
                      previous=digest(observed),released=True)
+        del release["meter"]
         record=signed(runner,release)
         request("site-release","reviewer",record,409)
         record["approval"]=signed(approval,release)["signature"]

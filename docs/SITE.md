@@ -28,16 +28,18 @@ ansible-playbook -i localhost, portal.yml
 2. 在受控工作机上按[独立复核](OPERATIONS.md#从界面部署-openshift-集群)准备 BUNDLE、TRUST、FROZEN、EXECUTION、ATTEMPT。TRUST 为该项目的回执公钥。TARGET 为一个已签名的集群名。INVENTORY 指向锁定提交 a88301c806e1f3fc21fd3d132b3f039624a9ec9a 的 alibaba-openshift/ansible/inventory.yml。PARENT 必须是当前用户拥有的现存 0700 目录。
 3. PLACEMENT 指向下列格式的现场 JSON，每个目标一份。使用客户审核过的可用区名、规格、OSS 桶和本机配置档名称。配置档只允许名称。公有云地域必须与冻结计划一致。专有云将演练槽位 apsara-lab 映射到实际地域。基础域名和现场映射须额外审核，原演练预算和库存未按现场值复算。
 
+新版草案必须填写 profile，owner 为现场云账号标识。Apsara 另填组织、资源集与服务主机名，不带协议和路径。必填 ROS、ECS、VPC、RAM、CLOUDDNS，仅在启用 CCM 时增加 SLB，仅在启用 NAS 时增加 NAS。旧草案仅保留历史对账用途。下例使用 CCM 开启、专有云 NAS 关闭的默认组合。
+
 公有云示例
 
 ```json
-{"base_domain":"example.net","region":"cn-wulanchabu","zones":["cn-wulanchabu-a","cn-wulanchabu-b","cn-wulanchabu-c"],"oss_bucket":"example-iso","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge"}
+{"base_domain":"example.net","region":"cn-wulanchabu","zones":["cn-wulanchabu-a","cn-wulanchabu-b","cn-wulanchabu-c"],"oss_bucket":"example-iso","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","profile":{"owner":"tenant1"}}
 ```
 
 Apsara 示例
 
 ```json
-{"base_domain":"example.net","region":"private-site","zones":["zone-a","zone-b"],"oss_bucket":"example-private","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","mirror_instance_type":"ecs.g7.xlarge","apsara_image_id":"m-example","apsara_oss_endpoint":"oss.example.net"}
+{"base_domain":"example.net","region":"private-site","zones":["zone-a","zone-b"],"oss_bucket":"example-private","aliyun_profile":"site","control_plane_type":"ecs.g7.xlarge","mirror_instance_type":"ecs.g7.xlarge","apsara_image_id":"m-example","apsara_oss_endpoint":"oss.example.net","profile":{"owner":"tenant1","organization":"org1","group":"group1","endpoints":{"ROS":"ros.example.net","ECS":"ecs.example.net","VPC":"vpc.example.net","RAM":"ram.example.net","CLOUDDNS":"dns.example.net","SLB":"slb.example.net"}}}
 ```
 
 ## 生成受控草案
@@ -49,7 +51,7 @@ ansible-playbook -i localhost, site-handoff.yml -e "bundle_file=$BUNDLE" -e "tru
 记录输出中 NOT_TESTED 后的 REVIEW_DIR、CONFIG 和 SUBJECT，分别为新目录路径、配置摘要和目标索引。由独立审查人核对以下内容并从受控记录交接摘要。每次分配新目录，失败时废弃本次未完成目录。
 
 - inventory.yml 逐字节保留上游静态定义、平台默认值和阶段选择规则。跳板机由未来的安装过程动态发现。
-- group_vars/all.yml 只包含受控覆盖项，包括 OCP 版本、安装方式、三控制节点、镜像参数、子网、VIP、Worker 池、CSI、CCM 及禁用销毁。使用 ansible-inventory 解析 local 主机确认覆盖生效。它不包含 SSH、拉取凭据、Apsara 云端点全集或完整现场配置。禁止直接运行安装或覆盖已有 group_vars。
+- group_vars/all.yml 覆盖两套锁定模板各自的全部顶层字段，包括 OCP 版本、安装方式、三控制节点、镜像参数、子网、VIP、Worker 池、CSI、CCM 及禁用销毁。使用 ansible-inventory 解析 local 主机确认覆盖生效。SSH、拉取凭据和云身份只使用 lease:// 引用。固定工作目录与 CLI 位置是隔离运行约定，现场仍须实现凭据插件、验证依赖和可达性。禁止直接运行安装或覆盖已有 group_vars。
 - request.json 包含签名回执范围、配置摘要、上游提交、建议入口和 NOT_TESTED。公有云按 Assisted 或 Agent-based 选择 site.yml 或 site-agent.yml，再接 site-post.yml。专有云对应 site-apsara.yml。以上仅用于核对映射。现场覆盖项、库存和回执范围共同进入摘要。配置变更后不得续用旧授权，应重新评估、冻结、演练并交接。
 
 ## 登记授权和阶段事件
@@ -60,7 +62,7 @@ ansible-playbook -i localhost, site-handoff.yml -e "bundle_file=$BUNDLE" -e "tru
 ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "expected_config=$CONFIG" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$APPROVAL_KEY" -e site_event=Authorized -e completed=0 -e "evidence_digest=$EVIDENCE" -e "event_output=$OUTPUT"
 ```
 
-由批准原计划的 reviewer 在「实机安装」导入这个 JSON。签发起一小时有效。之后每次以 PREVIOUS 指向上一条已登记的事件原件，对照界面显示的序号和摘要。EVENT、COUNT、SITE_KEY 按表设置，每次更换 OUTPUT 与 EVIDENCE。在对应签名机运行，不能把两把私钥放到同一台操作机。
+由批准原计划的 reviewer 在「实机安装」导入这个 JSON。用[现场授权包复核](FIELD.md#独立复核授权包)独立核对回执、配置和事件链。签发起一小时有效。之后每次以 PREVIOUS 指向上一条已登记的事件原件，对照界面显示的序号和摘要。EVENT、COUNT、SITE_KEY 按表设置，每次更换 OUTPUT 与 EVIDENCE。在对应签名机运行，不能把两把私钥放到同一台操作机。
 
 ```sh
 ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "expected_config=$CONFIG" -e "approval_trust=$APPROVAL_TRUST" -e "runner_trust=$RUNNER_TRUST" -e "site_key=$SITE_KEY" -e "site_event=$EVENT" -e "completed=$COUNT" -e "previous_event=$PREVIOUS" -e "evidence_digest=$EVIDENCE" -e "event_output=$OUTPUT"
