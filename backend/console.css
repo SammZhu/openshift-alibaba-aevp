@@ -34,7 +34,7 @@ small{color:var(--muted)}
 .depGate{margin:14px 0}
 .depGate .depGrid>div{display:grid;gap:6px;padding:12px;background:#f2f6fa;border-radius:6px}
 .depGate .space{flex-wrap:wrap}
-.depGate pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.siteTarget pre,.depGate pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .deployHero{background:linear-gradient(110deg,#102d4b,#164a70);color:white}
 .deployHero small,.deployHero p{color:#cee3f9}
 .deployHero h2,.deployForm h2{margin:12px 0 4px}
@@ -56,3 +56,11 @@ small{color:var(--muted)}
 .depRun details,.deployForm details{margin:10px 0}
 .depRun,.deployForm{overflow-wrap:anywhere}
 @media(max-width:650px){.deployPath{grid-template-columns:1fr 1fr}}
+.siteView{display:grid;gap:14px;margin-top:14px;grid-template-columns:minmax(0,1fr)}
+.siteView .deployHero button:disabled{opacity:1;color:#f3f8ff;background:#183955;border-color:#85acc9;margin-top:12px}
+.siteView .row,.siteView .space{flex-wrap:wrap;gap:10px}
+.siteView p{margin:7px 0 10px}
+.siteTarget details{margin:12px 0}
+.siteTarget .depSteps{margin:14px 0}
+.siteTarget .depSteps span{font-weight:500}
+.siteTarget h2{overflow-wrap:anywhere}

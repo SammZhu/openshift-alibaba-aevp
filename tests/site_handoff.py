@@ -1,0 +1,96 @@
+"""Exercise the documented projection against the upstream inventory at the pinned Git object."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import yaml
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT),str(ROOT/"backend"),str(ROOT/"persistence")]
+from delivery import LOCK
+from handoff import project,render,scope
+import deploy_plan
+import planning
+import receipts
+
+
+class Store:
+    def describe(self,slot):
+        return dict(slot=slot,state="Active")
+
+
+os.umask(0o077)
+pins=json.loads(LOCK.read_bytes())
+samples=deploy_plan.capabilities()["defaults"]
+form=dict(hubMode="isolated",clusters=samples[:2])
+plan=deploy_plan.compile_plan(form)
+result=planning.calculate(plan,json.loads(Path("fixtures/inventory.json").read_bytes()),Store())
+targets=project(dict(account="north",request=plan,result=result))
+body=dict(format="aevp-receipt/v1",mode="Simulation",verdict="NOT_TESTED",outcome="Succeeded",
+          author="a",reviewer="b",actor="a",execution="a"*24,attempt=1,frozen="b"*64,handoff=targets,
+          deployment=[dict(name=t["name"],state="Succeeded",completed=6,provider="Local",workflow=None,jobs=[]) for t in targets])
+signer=Ed25519PrivateKey.generate()
+with tempfile.TemporaryDirectory() as tmp:
+    parent=Path(tmp).resolve()
+    inventory=parent/"upstream.yml"
+    inventory.write_bytes(subprocess.check_output(["git","-C",str(Path(sys.argv[1])/"alibaba-openshift"),
+        "show",pins["source"]+":ansible/inventory.yml"]))
+    bundle=parent/"receipt.json"
+    bundle.write_text(json.dumps(dict(receipt=body,digest=receipts.digest(body),proof=receipts.signed(signer,body)["signature"])))
+    trust=parent/"public.pem"
+    trust.write_bytes(signer.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
+    placement=parent/"placement.json"
+    for target in targets:
+        site=dict(region=target["variables"]["region"],base_domain="example.net",oss_bucket="test-bucket",
+                  zones=["zone-a","zone-b","zone-c"],control_plane_type="ecs.g7.xlarge",aliyun_profile="site")
+        if target["domain"]=="apsara":
+            site.update(region="private-test",apsara_image_id="m-site",apsara_oss_endpoint="oss.example.net",
+                        mirror_instance_type="ecs.g7.xlarge")
+        for bad in (dict(extra_vars={}),dict(aliyun_profile="{{lookup}}"),dict(zones=["a","a"]),dict(ssh_priv_key_file="x")):
+            try:
+                render(target,dict(site,**bad))
+            except ValueError:
+                continue
+            raise AssertionError("unsafe placement accepted")
+        placement.write_text(json.dumps(site))
+        args=dict(bundle_file=str(bundle),trust_file=str(trust),expected_execution=body["execution"],expected_attempt=1,
+                  expected_frozen=body["frozen"],target_name=target["name"],site_placement=str(placement),
+                  site_inventory=str(inventory),site_parent=str(parent))
+        cmd=[str(Path(sys.executable).with_name("ansible-playbook")),"-i","localhost,","site-handoff.yml","-e",json.dumps(args)]
+        result=subprocess.run(cmd,capture_output=True,text=True)
+        assert result.returncode==0 and "NOT_TESTED" in result.stdout,result.stdout[-1400:]
+        directory,=parent.glob(target["name"]+"-*")
+        assert inventory.read_bytes()==(directory/"inventory.yml").read_bytes()
+        variables=yaml.safe_load((directory/"group_vars/all.yml").read_bytes())
+        request=json.loads((directory/"request.json").read_bytes())
+        assert request["scope"]==scope(body,target) and not request["live"]
+        assert request["config"]==receipts.digest([request["scope"],target["inventory"],variables])
+        assert variables==render(target,site) and not variables["teardown_confirmed"]
+    for name in ("approval","runner"):
+        key=Ed25519PrivateKey.generate()
+        (parent/name).write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+        (parent/(name+".pem")).write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
+    event_args=dict(review_dir=str(directory),expected_config=request["config"],approval_trust=str(parent/"approval.pem"),
+                    runner_trust=str(parent/"runner.pem"),site_key=str(parent/"approval"),site_event="Authorized",
+                    completed=0,evidence_digest="c"*64,event_output=str(parent/"auth.json"))
+    def sign(ok):
+        run=subprocess.run(cmd[:3]+["site-event.yml","-e",json.dumps(event_args)],capture_output=True,text=True)
+        assert (run.returncode==0)==ok,run.stdout[-700:]
+    sign(True)
+    sign(False)
+    event_args.update(site_key=str(parent/"runner"),previous_event=str(parent/"auth.json"),
+                      completed=1,site_event="Running",event_output=str(parent/"running.json"))
+    sign(True)
+    packet=json.loads((parent/"running.json").read_bytes())
+    assert packet["body"]["previous"]==receipts.digest(json.loads((parent/"auth.json").read_bytes()))
+    event_args.update(previous_event=str(parent/"running.json"),site_event="Unknown",event_output=str(parent/"unknown.json"))
+    (directory/"group_vars/all.yml").write_text("changed: true")
+    sign(False)
+    inventory.write_bytes(b"forged")
+    assert subprocess.run(cmd,capture_output=True).returncode
+print("PASS: receipt to both upstream inventories and per-site overlays, mutations denied")

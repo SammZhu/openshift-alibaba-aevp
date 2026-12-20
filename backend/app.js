@@ -223,6 +223,7 @@ async function request(action='workspace',data,nextTab,probe=false){
     const response=await fetch('/api/v1/'+action,{method:data?'POST':'GET',cache:'no-store',
       headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:typeof data==='string'?data:JSON.stringify(data)})
     if(response.status===401){clearLogin();if(probe){$('notice').textContent='';return}return notify('令牌无效或已过期，请重新登录。')}
+    if(response.status===409&&action.startsWith('site-'))return notify('请核对角色、公钥、签名、授权窗口、事件顺序和生成配置摘要。')
     if(response.status===409&&action==='link-evidence')return notify('报告与回执不匹配、身份冲突或已经签名。')
     if(response.status===409&&action==='plan-deployment')return notify('请核对采集时间与所选目标的实验授权。')
     if(response.status===400&&action==='plan-deployment')return notify('请核对名称、区域、网络与组件组合。')

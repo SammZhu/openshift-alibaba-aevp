@@ -19,7 +19,7 @@ def read(name, limit):
     return raw
 
 
-def verify_deployment(bundle, trust, frozen, execution, attempt):
+def verify_deployment(bundle, trust, frozen, execution, attempt, return_receipt=False):
     key = serialization.load_pem_public_key(read(trust, 4096))
     require(isinstance(key, Ed25519PublicKey))
     entry = json.loads(read(bundle, 524288), object_pairs_hook=unique)
@@ -40,7 +40,7 @@ def verify_deployment(bundle, trust, frozen, execution, attempt):
             require(target["workflow"] is None and not target["jobs"])
         else:
             require(target["provider"] == "AAP" and target["workflow"] > 0 and len(target["jobs"]) == 6)
-    return entry["digest"]
+    return receipt if return_receipt else entry["digest"]
 
 
 def verify(bundle, trust, frozen, execution, attempt):

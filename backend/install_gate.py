@@ -9,13 +9,14 @@ import cloud_read
 import capacity
 import confirmation
 import receipts
+import site_events
 import native
 import planning as p
 from repository import Conflict
 from secret_store import ProjectStore, SecretReader, SyntheticGateway
 
-ENGINEER = ["confirm-deployment", "freeze-install", "run-install", "run-deployment"]
-REVIEWER = ["set-budget", "approve-install", "reject-install"]
+ENGINEER = ["site-progress", "confirm-deployment", "freeze-install", "run-install", "run-deployment"]
+REVIEWER = ["site-authorization", "set-budget", "approve-install", "reject-install"]
 PLAY = native.ROOT / "backend/installation-check.yml"
 
 
@@ -70,6 +71,8 @@ def recheck(db, space, frozen, decision):
 
 def handle(db, space, action, data, actor):
     capacity.lock(db)
+    if action in ("site-progress","site-authorization"):
+        return site_events.ingest(db,space,data,actor,action=="site-authorization")
     if action == "set-budget":
         p.fields(data, "version monthlyFen")
         p.integer(data["version"], 0, 2147483646)
@@ -171,6 +174,7 @@ def decorate(db, space, view, actor=None):
     cap = view["budget"] = budget(db)
     view["reviews"] = []
     view["receipts"] = receipts.history(db)
+    view["site"] = site_events.view(db,space,view["receipts"])
     from deployment import history
     view["deployments"] = history(db)
     view["reserved"] = capacity.totals(capacity.active(db))[0]
