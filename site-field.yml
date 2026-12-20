@@ -1,0 +1,66 @@
+---
+- name: Independently validate a field authorization or collect scoped usage from a read-only adapter
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    field_args:
+      - "{{ bundle_file }}"
+      - "{{ trust_file }}"
+      - "{{ expected_frozen }}"
+      - "{{ expected_execution }}"
+      - "{{ expected_attempt | string }}"
+      - "{{ target_name }}"
+      - "{{ review_dir }}"
+      - "{{ expected_config }}"
+      - "{{ approval_trust }}"
+      - "{{ runner_trust }}"
+      - "{{ event_chain | to_json }}"
+      - "{{ latest_digest }}"
+  tasks:
+    - name: Require an independent anchor for the latest registered event
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - field_action in ['verify','collect']
+          - event_chain is sequence and event_chain is not string and event_chain | length > 0
+          - latest_digest is match('^[a-f0-9]{64}$')
+          - expected_config is match('^[a-f0-9]{64}$')
+          - expected_frozen is match('^[a-f0-9]{64}$')
+          - expected_execution is match('^[a-f0-9]{24}$')
+          - target_name is match('^[a-z][a-z0-9-]{0,22}[a-z0-9]$')
+    - name: Verify the active authorization, full parameters and event chain
+      when: field_action == 'verify'
+      block:
+        - ansible.builtin.command:
+            argv: "{{ [ansible_playbook_python,'integration/field.py'] + field_args }}"
+            chdir: "{{ playbook_dir }}"
+          changed_when: false
+          register: checked
+        - ansible.builtin.debug:
+            msg: "{{ checked.stdout | from_json }}"
+    - name: Collect and sign usage without authorizing installation or release
+      when: field_action == 'collect'
+      block:
+        - ansible.builtin.assert:
+            that:
+              - usage_gateway is match('^https://')
+              - gateway_ca is match('^/')
+              - gateway_token_file is match('^/')
+              - observation_output is match('^/')
+              - usage_output is match('^/')
+              - site_key is match('^/')
+        - name: Verify package and fetch paginated inventory and fees for the same snapshot
+          ansible.builtin.command:
+            argv: "{{ [ansible_playbook_python,'integration/meter.py'] + field_args + [usage_gateway,gateway_ca,gateway_token_file,observation_output] }}"
+            chdir: "{{ playbook_dir }}"
+          no_log: true
+          register: collected
+        - name: Sign the normalized observation for import by the original engineer
+          ansible.builtin.command:
+            argv: "{{ [ansible_playbook_python,'integration/usage.py','observe',observation_output,event_chain[-1],previous_usage | default(''),approval_trust,runner_trust,site_key,usage_output,collected.stdout] }}"
+            chdir: "{{ playbook_dir }}"
+          no_log: true
+          register: observed
+        - ansible.builtin.debug:
+            msg: "NOT_TESTED · {{ observed.stdout }}"

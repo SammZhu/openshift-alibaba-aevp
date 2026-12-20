@@ -1,0 +1,41 @@
+---
+- name: Exercise long tasks, loss of authority and remote reconciliation without any field operations
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Exercise both dedicated workflow entry points and deny a mismatched inventory
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+          - -i
+          - localhost,
+          - "ansible/playbooks/aevp-{{ item.template }}.yml"
+          - -e
+          - "{{ {'aevp_stage': 0, 'aevp_domain': item.domain, 'aevp_intent': 'a' * 64, 'aevp_config': 'b' * 64} | to_json }}"
+        chdir: "{{ playbook_dir }}"
+      loop:
+        - {template: public, domain: public}
+        - {template: apsara, domain: apsara}
+        - {template: public, domain: apsara}
+      register: template_check
+      changed_when: false
+      failed_when: >-
+        (template_check.rc != 0 or 'NOT_TESTED' not in template_check.stdout)
+        if item.template == item.domain else
+        (template_check.rc == 0 or 'aevp_domain' not in template_check.stdout)
+    - name: Simulate twelve lease replacements, wrong audience, expiry and revocation
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/site_faults.py, leases]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Inject loss of launch, poll and cancel replies and reject ambiguous workflow matches
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/site_faults.py, workflows]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Check the dedicated workflow, cancellation and scoped lease over loopback HTTPS
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/transports.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false

@@ -33,27 +33,32 @@ class Endpoint(BaseHTTPRequestHandler):
             assert self.connection.getpeercert() and data.pop("account")=="north" and data["grant"]==grant
             if self.path.endswith("/issue"):
                 assert data==dict(grant=grant,stage=0,slot="public-lab/lab",version=2)
-                live.add(ident)
-                return self.send(dict(id=ident,audience=fingerprint(data),expires=int(time.time())+90,token=token))
+                key=ident if not live else "b"*32
+                live.add(key)
+                return self.send(dict(id=key,audience=fingerprint(data),expires=int(time.time())+90,token=token+key))
             assert data["id"] in live
             if self.path.endswith("/active"):
-                return self.send(dict(id=ident,active=True))
+                return self.send(dict(id=data["id"],active=True))
             assert self.path.endswith("/revoke")
-            live.remove(ident)
-            return self.send(dict(id=ident,revoked=True))
+            live.remove(data["id"])
+            return self.send(dict(id=data["id"],revoked=True))
+        if self.path==prefix+"workflow_jobs/45/cancel/":
+            assert self.headers["Authorization"]=="Bearer "+token+"b"*32 and not data
+            cancelled.append(45)
+            return self.send({},202)
         assert self.path==prefix+"workflow_job_templates/11/launch/"
-        assert self.headers["Authorization"]=="Bearer "+token and data==dict(extra_vars=variables)
+        assert self.headers["Authorization"]=="Bearer "+token+"b"*32 and data==dict(extra_vars=variables)
         launches.append(data)
         self.send(dict(id=45),201)
 
     def do_GET(self):
-        assert self.headers["Authorization"]=="Bearer "+token
-        if self.path==prefix+"workflow_job_templates/11/":
-            return self.send(dict(id=11,inventory=21,allow_simultaneous=False,ask_variables_on_launch=True,
-                                  ask_inventory_on_launch=False,survey_enabled=False))
-        assert self.path==prefix+"workflow_jobs/45/"
+        assert self.headers["Authorization"]=="Bearer "+token+"b"*32
+        path=self.path.removeprefix(prefix)
+        if path in discovery:
+            return self.send(discovery[path])
+        assert path=="workflow_jobs/45/"
         self.send(dict(id=45,inventory=inventory_id,workflow_job_template=11,extra_vars=json.dumps(variables),
-                       status="successful"))
+                       status="canceled" if cancelled else status))
 
 
 def denied(fn):
@@ -70,6 +75,25 @@ binding=dict(slot="public-lab/lab",version=2,state="Active")
 variables=dict(aevp_intent="b"*64,aevp_stage=0,aevp_config="c"*64)
 prefix="/api/controller/v2/"
 inventory_id=21
+status="successful"
+cancelled=[]
+policy=dict(domain="public",organization=19,revision="a"*40,template=dict(workflow=11,job=12,inventory=21,credential=6,
+            group=7,project=8,ee=9,image="example.test/ee@sha256:"+"a"*64,playbook="ansible/playbooks/aevp-public.yml"))
+flags=dict(inventory=21,allow_simultaneous=False,survey_enabled=False,
+           ask_variables_on_launch=False,ask_inventory_on_launch=False)
+wf,jt="workflow_job_templates/11/","job_templates/12/"
+def page(*rows):
+    return dict(count=len(rows),next=None,previous=None,results=rows)
+node=dict(failure_nodes=[],always_nodes=[])
+approval=dict(node,id=1,success_nodes=[2],summary_fields=dict(unified_job_template=dict(type="workflow_approval_template")))
+job=dict(node,id=2,success_nodes=[],unified_job_template=12,summary_fields=dict(unified_job_template=dict(type="job_template")))
+discovery={"inventories/21/":dict(id=21,organization=19),"inventories/21/variable_data/":dict(aevp_domain="public"),
+           wf:dict(flags,id=11,ask_variables_on_launch=True),wf+"schedules/":page(),wf+"workflow_nodes/":page(approval,job),
+           jt:dict(flags,id=12,execution_environment=9,project=8,job_slice_count=1,playbook=policy["template"]["playbook"],
+                   prevent_instance_group_fallback=True),
+           jt+"credentials/":page(dict(id=6)),jt+"instance_groups/":page(dict(id=7)),jt+"schedules/":page(),
+           "projects/8/":dict(id=8,scm_revision=policy["revision"],scm_update_on_launch=False),
+           "execution_environments/9/":dict(id=9,image=policy["template"]["image"])}
 
 
 def emit(*args):
@@ -95,7 +119,10 @@ with tempfile.TemporaryDirectory() as tmp:
         denied(lambda:Lease(broker,binding,"0"*64,0,lambda:None))
         assert not live
         lease=Lease(broker,binding,grant,0,lambda:None)
-        api=Controller(url,pem.read_text(),"gateway",11,21,lease)
+        lease.reply["expires"]=int(time.time())+25
+        lease.check()
+        assert live=={"b"*32}
+        api=Controller(url,pem.read_text(),"gateway",11,21,lease,policy)
         def remote():
             api.run(variables["aevp_intent"],0,variables["aevp_config"],emit)
         denied(lambda:api.run(variables["aevp_intent"],1,variables["aevp_config"],emit))
@@ -104,6 +131,16 @@ with tempfile.TemporaryDirectory() as tmp:
         inventory_id=22
         denied(remote)
         assert len(launches)==2
+        inventory_id=21
+        discovery["inventories/21/variable_data/"]["aevp_domain"]="apsara"
+        denied(remote)
+        discovery["inventories/21/variable_data/"]["aevp_domain"]="public"
+        discovery[jt]["project"]=19
+        denied(remote)
+        discovery[jt]["project"]=8
+        status="running"
+        denied(lambda:api.run(variables["aevp_intent"],0,variables["aevp_config"],emit,lambda:len(launches)>2))
+        assert cancelled==[45] and events[-1]==("Cancelled","workflow",45)
         play=root/"ansible/playbooks/00-preflight.yml"
         play.parent.mkdir(parents=True)
         play.write_text("""---
@@ -130,7 +167,7 @@ with tempfile.TemporaryDirectory() as tmp:
         denied(local)
         lease.close()
         denied(remote)
-        assert not live and len(launches)==2
+        assert not live and len(launches)==3
     finally:
         server.shutdown()
         server.server_close()

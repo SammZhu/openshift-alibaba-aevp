@@ -16,7 +16,7 @@
     - name: Require a known tenant, database and synthetic archive
       ansible.builtin.assert:
         that:
-          - portal_lab in ['web', 'web-test', 'web-test-standalone', 'web-test-operator']
+          - portal_lab in ['web', 'web-test', 'web-test-standalone', 'web-test-operator'] or portal_lab is match('^web-test-(standalone|operator)-[a-z0-9_]{8}$')
           - account in ['north','south']
           - request_key is match('^[a-f0-9]{24}$')
           - metadata_action in ['backup','restore']

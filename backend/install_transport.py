@@ -12,6 +12,7 @@ import time
 from urllib.parse import urlsplit
 
 from delivery import require
+from repository import Conflict
 from readiness import fingerprint
 
 # Keep the split public playbook order, including ISO import before the mirror for Assisted.
@@ -53,12 +54,49 @@ class Lease:
             self.close()
             raise
 
-    def check(self):
+    on_rotate = None
+    credential = None
+
+    def validate(self, reply):
         self.guard()
-        r = self.reply
-        require(r and fingerprint(self.request)==r["audience"] and type(r["expires"]) is int and
-                time.time()<r["expires"]<=time.time()+300 and self.gateway.active(r["id"]) and
-                re.fullmatch("[A-Za-z0-9._~-]{16,4096}",r["token"]))
+        now=time.time()
+        require(reply and fingerprint(self.request)==reply["audience"] and type(reply["expires"]) is int
+                and now<reply["expires"]<=now+300 and self.gateway.active(reply["id"])
+                and re.fullmatch("[A-Za-z0-9._~-]{16,4096}",reply["token"]))
+        self.guard()
+        require(time.time()<reply["expires"])
+
+    def publish(self, path):
+        self.credential=path
+        with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as stream:
+            stream.write(self.reply["token"].encode())
+        os.replace(stream.name,path)
+
+    def check(self):
+        old=self.reply
+        self.validate(old)
+        if old["expires"]-time.time()>30:
+            return
+        # Reissue within the same grant, never extend a revoked/expired lease.
+        new=self.gateway.issue(self.request)
+        try:
+            self.validate(new)
+            require(new["expires"]>time.time()+30 and new["id"]!=old["id"] and new["token"]!=old["token"])
+            self.validate(old)
+        except Exception:
+            self.gateway.revoke(new["id"])
+            raise
+        self.reply=new
+        try:
+            self.gateway.revoke(old["id"])
+            self.validate(new)
+            if self.credential:
+                self.publish(self.credential)
+            if self.on_rotate:
+                self.on_rotate()
+        except Exception:
+            self.close()
+            raise
 
     def close(self):
         old,self.reply=self.reply,None
@@ -68,10 +106,17 @@ class Lease:
 
 def _local(runner, root, inventory, commands, lease, emit):
     """Run only compiled playbooks in the supplied trusted project; keep raw output private."""
+    try:
+        _isolated_local(runner,root,inventory,commands,lease,emit)
+    finally:
+        lease.credential=None
+
+
+def _isolated_local(runner,root,inventory,commands,lease,emit):
     with tempfile.TemporaryDirectory() as home:
         credential = Path(home)/"lease"
-        with os.fdopen(os.open(credential,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),"w") as f:
-            f.write(lease.reply["token"])
+        lease.check()
+        lease.publish(credential)
         env = dict(HOME=home,TMPDIR=home,PATH=str(Path(runner).parent)+":/usr/bin:/bin",
                    LANG="en_US.UTF-8" if os.uname().sysname=="Darwin" else "C.UTF-8",
                    AEVP_LEASE_FILE=str(credential),ANSIBLE_LOCAL_TEMP=home+"/tmp",ANSIBLE_REMOTE_TEMP=home+"/remote",
@@ -87,7 +132,7 @@ def _local(runner, root, inventory, commands, lease, emit):
             try:
                 while proc.poll() is None:
                     lease.check()
-                    require(time.monotonic()-start<300)
+                    require(time.monotonic()-start<3600)
                     time.sleep(.4)
                 lease.check()
                 require(proc.returncode==0)
@@ -113,10 +158,11 @@ def local_stage(runner, project, inventory, target, stage, lease, emit, hashes):
 
 class Controller:
     """Workflow launch and observation. A lost POST response is never retried."""
-    def __init__(self, origin, ca, platform, template, inventory, lease):
+    def __init__(self, origin, ca, platform, template, inventory, lease, policy):
         url = urlsplit(origin)
         require(url.scheme=="https" and re.fullmatch(r"[a-zA-Z0-9.-]+(:[0-9]+)?",url.netloc)
                 and url.path in ("","/") and not url.query and not url.fragment)
+        self.policy=policy
         self.host,self.port=url.hostname,url.port
         self.context=ssl.create_default_context(cadata=ca)
         self.prefix={"gateway":"/api/controller/v2/","controller":"/api/v2/"}[platform]
@@ -131,6 +177,8 @@ class Controller:
                            body=None if body is None else json.dumps(body).encode(),
                            headers={"Authorization":"Bearer "+self.lease.reply["token"],"Content-Type":"application/json"})
             reply=client.getresponse()
+            if path.endswith("/cancel/") and body is not None and reply.status==202:
+                return {}
             require(reply.status in ((200,) if body is None else (201,202)) and reply.headers.get_content_type()=="application/json")
             data=reply.read(1048577)
             require(len(data)<=1048576)
@@ -138,31 +186,83 @@ class Controller:
         finally:
             client.close()
 
-    def run(self, intent, stage, config, emit):
+    def validate_template(self):
+        from aap_contract import verify
+        domain=self.policy["domain"]
+        contract=self.policy["template"]
+        require(domain in ("public","apsara") and contract["workflow"]==self.template
+                and contract["inventory"]==self.inventory and contract["playbook"]=="ansible/playbooks/aevp-"+domain+".yml"
+                and re.fullmatch("[0-9a-f]{40}",self.policy["revision"]))
+        verify(self.call,{domain:contract},dict(source=self.policy["revision"]),dispatch=True)
+        inventory=self.call(f"inventories/{self.inventory}/")
+        require(inventory["id"]==self.inventory and inventory["organization"]==self.policy["organization"])
+        require(self.call(f"inventories/{self.inventory}/variable_data/").get("aevp_domain")==domain)
+
+    def matches(self,row,variables):
+        extra=row["extra_vars"]
+        if isinstance(extra,str):
+            extra=json.loads(extra)
+        return (row["workflow_job_template"]==self.template and row["inventory"]==self.inventory
+                and fingerprint(extra)==fingerprint(variables))
+
+    def reconcile(self,variables):
+        page=self.call(f"workflow_job_templates/{self.template}/workflow_jobs/?page_size=100&order_by=-id")
+        if page["next"] is not None or page["previous"] is not None or page["count"]!=len(page["results"]):
+            raise TimeoutError()
+        found=[r["id"] for r in page["results"] if self.matches(r,variables)]
+        if len(found)!=1:
+            raise TimeoutError()
+        return found[0]
+
+    def observe(self,job,variables):
+        require(type(job) is int and job>0)
+        row=self.call(f"workflow_jobs/{job}/")
+        require(row["id"]==job and self.matches(row,variables))
+        return row["status"]
+
+    def run(self, intent, stage, config, emit, stopping=lambda:False):
         require(type(stage) is int and stage==self.lease.request["stage"] and
                 all(re.fullmatch("[a-f0-9]{64}",field) for field in (intent,config)))
+        self.validate_template()
         path=f"workflow_job_templates/{self.template}/"
-        template=self.call(path)
-        require(template["id"]==self.template and template["inventory"]==self.inventory
-                and template["allow_simultaneous"] is False and template["ask_variables_on_launch"] is True
-                and template["ask_inventory_on_launch"] is False and template["survey_enabled"] is False)
         variables=dict(aevp_intent=intent,aevp_stage=stage,aevp_config=config)
-        response=self.call(path+"launch/",dict(extra_vars=variables))
-        job=response["id"]
-        require(type(job) is int and job>0 and not response.get("ignored_fields"))
+        require(not stopping())
+        try:
+            response=self.call(path+"launch/",dict(extra_vars=variables))
+        except (OSError,http.client.HTTPException):
+            job=self.reconcile(variables)
+            require(type(job) is int and job>0)
+            emit("Recovered","workflow",job)
+        else:
+            job=response["id"]
+            require(type(job) is int and job>0 and not response.get("ignored_fields"))
         emit("Accepted","workflow",job)
-        for _ in range(120):
-            row=self.call(f"workflow_jobs/{job}/")
-            extra = row["extra_vars"]
-            if isinstance(extra,str):
-                extra=json.loads(extra)
-            require(row["id"]==job and row["workflow_job_template"]==self.template and
-                    row["inventory"]==self.inventory and fingerprint(extra)==fingerprint(variables))
-            status=row["status"]
+        end=time.monotonic()+3600
+        cancel_sent=False
+        while time.monotonic()<end:
+            try:
+                status=self.observe(job,variables)
+            except (OSError,http.client.HTTPException):
+                if self.reconcile(variables)!=job:
+                    raise TimeoutError()
+                status=self.observe(job,variables)
+                emit("Recovered","workflow",job)
+            if status=="canceled":
+                emit("Cancelled","workflow",job)
+                raise Conflict()
             if status=="successful":
+                require(not stopping() and not cancel_sent)
                 emit("Succeeded","workflow",job)
                 return
             require(status in ("new","pending","waiting","running"))
+            if stopping() and not cancel_sent:
+                cancel_sent=True
+                end=min(end,time.monotonic()+60)
+                try:
+                    self.call(f"workflow_jobs/{job}/cancel/",{})
+                except (OSError,http.client.HTTPException):
+                    pass  # A lost cancellation response is also reconciled by GET only.
+                emit("Cancelling","workflow",job)
             time.sleep(.5)
         raise TimeoutError()
 
@@ -172,6 +272,13 @@ class LabController(Controller):
     def __init__(self, template, lease):
         self.template,self.inventory,self.lease=template,template+100,lease
         self.job=None
+
+    def validate_template(self):
+        require(self.template in (41,42) and self.inventory==self.template+100)
+        row=self.call(f"workflow_job_templates/{self.template}/")
+        require(row["id"]==self.template and row["inventory"]==self.inventory
+                and not row["allow_simultaneous"] and row["ask_variables_on_launch"]
+                and not row["ask_inventory_on_launch"] and not row["survey_enabled"])
 
     def call(self,path,body=None):
         self.lease.check()
@@ -185,11 +292,16 @@ class LabController(Controller):
                           workflow_job_template=self.template,inventory=self.inventory,
                           extra_vars=body["extra_vars"],status="successful")
             return dict(id=self.job["id"])
+        if path==base+"workflow_jobs/?page_size=100&order_by=-id":
+            return dict(count=int(bool(self.job)),next=None,previous=None,results=[self.job] if self.job else [])
+        if self.job and path=="workflow_jobs/%d/cancel/"%self.job["id"]:
+            self.job["status"]="canceled"
+            return {}
         require(self.job and path=="workflow_jobs/%d/"%self.job["id"])
         return self.job
 
 
-def rehearse(context,stage,lease,emit):
+def rehearse(context,stage,lease,emit,stopping):
     import hashlib
     import native
     target=context["target"]
@@ -198,7 +310,7 @@ def rehearse(context,stage,lease,emit):
         template=42 if target["domain"]=="apsara" else 41
         intent=fingerprint([context["authorization"],stage,calls])
         emit("Started","workflow",None)
-        LabController(template,lease).run(intent,stage,context["config"],emit)
+        LabController(template,lease).run(intent,stage,context["config"],emit,stopping)
         return
     require(target["executor"]=="Local")
     with tempfile.TemporaryDirectory() as directory:

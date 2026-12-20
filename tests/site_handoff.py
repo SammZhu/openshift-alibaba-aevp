@@ -57,6 +57,14 @@ with tempfile.TemporaryDirectory() as tmp:
             except ValueError:
                 continue
             raise AssertionError("unsafe placement accepted")
+        site["profile"]=dict(owner="tenant1")
+        if target["domain"]=="apsara":
+            services=["ROS","ECS","VPC","RAM","CLOUDDNS"]
+            if target["variables"]["ccm_enabled"]:
+                services.append("SLB")
+            if target["variables"]["csi_nas_enabled"]:
+                services.append("NAS")
+            site["profile"].update(organization="org1",group="group1",endpoints={k:k.lower()+".example.net" for k in services})
         placement.write_text(json.dumps(site))
         args=dict(bundle_file=str(bundle),trust_file=str(trust),expected_execution=body["execution"],expected_attempt=1,
                   expected_frozen=body["frozen"],target_name=target["name"],site_placement=str(placement),
@@ -73,6 +81,10 @@ with tempfile.TemporaryDirectory() as tmp:
             assert (indexed/name).read_bytes()==(directory/name).read_bytes()
         assert request["scope"]==scope(body,target) and not request["live"]
         assert request["config"]==receipts.digest([request["scope"],target["inventory"],variables])
+        sample="all.yml.apsara.example" if target["domain"]=="apsara" else "all.yml.example"
+        schema=yaml.safe_load(subprocess.check_output(["git","-C",str(Path(sys.argv[1])/"alibaba-openshift"),
+              "show",pins["source"]+":ansible/group_vars/"+sample]))
+        assert not set(schema)-variables.keys() and not set(schema["cloud_env"])-variables["cloud_env"].keys()
         assert variables==render(target,site) and not variables["teardown_confirmed"]
     for name in ("approval","runner"):
         key=Ed25519PrivateKey.generate()
@@ -86,6 +98,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (run.returncode==0)==ok,run.stdout[-700:]
     sign(True)
     sign(False)
+    from field_checks import exercise
+    field=dict(args,field_action="verify",review_dir=str(directory),expected_config=request["config"],
+               approval_trust=event_args["approval_trust"],runner_trust=event_args["runner_trust"],
+               event_chain=[str(parent/"auth.json")],latest_digest=receipts.digest(json.loads((parent/"auth.json").read_bytes())))
+    exercise(cmd,parent,field)
     event_args.update(site_key=str(parent/"runner"),previous_event=str(parent/"auth.json"),
                       completed=1,site_event="Running",event_output=str(parent/"running.json"))
     sign(True)

@@ -35,6 +35,21 @@
       ansible.builtin.assert:
         that: lab_name == ('web' if metadata_action == 'portal' else 'web-test-' ~ (portal_runtime | default('Standalone') | lower))
       when: metadata_action in ['portal','api-test']
+    - name: Allocate a fresh regression database even after an interrupted run
+      when: metadata_action == 'api-test'
+      block:
+        - ansible.builtin.file:
+            path: "{{ playbook_dir }}/artifacts"
+            state: directory
+        - ansible.builtin.tempfile:
+            state: directory
+            path: "{{ playbook_dir }}/artifacts"
+            prefix: "{{ lab_name }}-"
+          register: regression_dir
+        - ansible.builtin.set_fact:
+            lab: "{{ regression_dir.path }}"
+        - ansible.builtin.assert:
+            that: lab == regression_dir.path
     - name: Prepare a private data directory
       ansible.builtin.file:
         path: "{{ lab }}"
@@ -134,3 +149,8 @@
             path: "{{ socket_dir.path }}"
             state: absent
           when: not sidecar
+        - name: Discard only the stopped regression lab allocated by this invocation
+          ansible.builtin.file:
+            path: "{{ regression_dir.path }}"
+            state: absent
+          when: metadata_action == 'api-test' and regression_dir.path is defined
