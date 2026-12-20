@@ -109,6 +109,7 @@ class SyntheticGateway:
         self.account = account
         self.versions = {f"aevp/{account}/" + b["slot"]: b["version"] for b in bindings}
         self.issued = {}
+        self.tokens = set()
 
     def get_secret_value(self, SecretName, VersionStage):
         import secrets
@@ -123,3 +124,98 @@ class SyntheticGateway:
     def check_identity(self, name, value):
         import secrets
         return secrets.compare_digest(self.issued.pop(name), value)
+
+
+    def exchange(self, ident, audience):
+        import secrets
+        import time
+        self.tokens.add(ident)
+        return dict(id=ident,audience=audience,expires=int(time.time())+120,token=secrets.token_urlsafe(32))
+
+    def active(self, ident):
+        return ident in self.tokens
+
+    def revoke(self, ident):
+        self.tokens.discard(ident)
+
+
+class StageBroker:
+    """Exchange a checked provider value for an audience-bound, revocable stage token."""
+    def __init__(self, gateway, account, binding, authorization):
+        self.gateway,self.account,self.binding,self.authorization=gateway,account,binding,authorization
+        self.leases={}
+
+    def issue(self, request):
+        import secrets
+        import time
+        from readiness import fingerprint
+        if (set(request)!={"grant","slot","version","stage"} or request["grant"]!=self.authorization
+                or request["slot"]!=self.binding["slot"] or request["version"]!=self.binding["version"]
+                or type(request["stage"]) is not int or not 0<=request["stage"]<6):
+            raise Conflict()
+        SecretReader(self.gateway,self.account).probe(self.binding)
+        ident=secrets.token_hex(16)
+        audience=fingerprint(request)
+        result=self.gateway.exchange(ident,audience)
+        if result["id"]!=ident or result["audience"]!=audience:
+            self.gateway.revoke(ident)
+            raise Conflict()
+        self.leases[ident]=min(result["expires"],time.time()+300)
+        return result
+
+    def active(self, ident):
+        import time
+        return self.leases.get(ident,0)>time.time() and self.gateway.active(ident)
+
+    def revoke(self, ident):
+        self.leases.pop(ident,None)
+        self.gateway.revoke(ident)
+
+
+class EnterpriseBroker:
+    """mTLS protocol for a site-managed credential exchange. Never configured by a Portal request."""
+    def __init__(self, origin, context, account, binding, grant):
+        import ssl
+        from urllib.parse import urlsplit
+        url=urlsplit(origin)
+        if (url.scheme!="https" or not re.fullmatch(r"[a-zA-Z0-9.-]+(:[0-9]+)?",url.netloc)
+                or url.path not in ("","/") or url.query or url.fragment or context.verify_mode!=ssl.CERT_REQUIRED
+                or not context.check_hostname or binding["state"]!="Active"):
+            raise Conflict()
+        self.host,self.port,self.context=url.hostname,url.port,context
+        self.account,self.binding,self.grant=account,binding,grant
+
+    def exchange(self,action,data):
+        import http.client
+        if action not in ("issue","active","revoke"):
+            raise Conflict()
+        client=http.client.HTTPSConnection(self.host,self.port,context=self.context,timeout=5)
+        try:
+            client.request("POST","/v1/leases/"+action,json.dumps(dict(account=self.account,**data)),
+                           {"Content-Type":"application/json"})
+            response=client.getresponse()
+            raw=response.read(16385)
+            if response.status!=200 or len(raw)>16384 or response.headers.get_content_type()!="application/json":
+                raise Conflict()
+            return json.loads(raw)
+        except Exception:
+            raise Conflict() from None
+        finally:
+            client.close()
+
+    def issue(self, request):
+        if request!=dict(slot=self.binding["slot"],version=self.binding["version"],grant=self.grant,stage=request["stage"]):
+            raise Conflict()
+        if type(request["stage"]) is not int or not 0<=request["stage"]<6:
+            raise Conflict()
+        result=self.exchange("issue",request)
+        if not re.fullmatch("[a-f0-9]{32}",result["id"]):
+            raise Conflict()
+        return result
+
+    def active(self, ident):
+        return self.exchange("active",dict(id=ident,grant=self.grant))==dict(active=True,id=ident)
+
+    def revoke(self, ident):
+        if self.exchange("revoke",dict(id=ident,grant=self.grant))!=dict(revoked=True,id=ident):
+            raise Conflict()

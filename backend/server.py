@@ -283,13 +283,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self.path.startswith("/api/v1/") or action not in PERMISSIONS[role]:
                 return self.reply(403, {"error": "permission"})
             size = int(self.headers.get("Content-Length", "0"))
-            check(0 < size <= (262144 if action == "link-evidence" else 16384 if action in planning.ENGINEER or action in ("site-progress","site-authorization") else 1024) and self.headers.get_content_type() == "application/json")
+            check(0 < size <= (262144 if action == "link-evidence" else 16384 if action in planning.ENGINEER or action in ("site-progress","site-authorization","site-usage","site-release") else 1024) and self.headers.get_content_type() == "application/json")
             data = json.loads(self.rfile.read(size), object_pairs_hook=planning.unique)
             check(isinstance(data, dict))
             with workspace.worker.lock:
                 if action == "backup":
                     with connect(workspace.database) as db:
-                        if db.execute("SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone():
+                        if db.execute("""SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')
+                                UNION ALL SELECT 1 FROM site_runs WHERE state IN ('Queued','Running')""").fetchone():
                             raise Conflict()
                 workspace.handle(action, data, server.validators, actor)
             workspace.worker.wake.set()

@@ -147,7 +147,7 @@ def fingerprint(db):
     tables = TABLES
     for name in ("bootstrap", "registrations", "executions", "inventories", "credential_versions", "assessments",
                  "spending_limits", "frozen_plans", "installation_attempts", "linked_evidence",
-                 "deployment_targets", "mock_workflows", "deployment_confirmations", "site_events"):
+                 "deployment_targets", "mock_workflows", "deployment_confirmations", "site_events", "site_runs", "site_usage"):
         if db.execute("SELECT to_regclass(%s)", ("public."+name,)).fetchone()[0]:
             tables += (name,)
     for table in tables:

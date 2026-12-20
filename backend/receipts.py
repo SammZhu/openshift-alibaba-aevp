@@ -150,8 +150,17 @@ def link(db, space, data, actor):
                (ident, attempt, Jsonb(signed(space.signer, body))))
 
 
-def history(db):
+def history(db, limit=40):
+    # Keep recovery controls reachable even when the simulation falls out of the recent list.
     return [dict(frozen=frozen, receipt=receipt, digest=digest(receipt), proof=proof, bundle=bundle)
             for frozen, receipt, proof, bundle in db.execute("""
-              SELECT frozen,receipt,proof,bundle FROM installation_attempts LEFT JOIN linked_evidence USING(execution,attempt)
-              WHERE released IS NOT NULL ORDER BY released DESC LIMIT 40""")]
+              WITH visible AS (
+                (SELECT execution,attempt FROM installation_attempts WHERE released IS NOT NULL
+                 ORDER BY released DESC LIMIT %s)
+                UNION SELECT execution,attempt FROM site_runs WHERE released IS NULL
+                UNION SELECT packet#>>'{body,scope,execution}',(packet#>>'{body,scope,attempt}')::integer
+                      FROM site_usage WHERE released IS NULL
+              )
+              SELECT frozen,receipt,proof,bundle FROM installation_attempts JOIN visible USING(execution,attempt)
+              LEFT JOIN linked_evidence USING(execution,attempt)
+              WHERE released IS NOT NULL ORDER BY released DESC""",(limit,))]

@@ -10,6 +10,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from handoff import scope
+import handoff
+import install_transport
 from receipts import digest, signed
 
 
@@ -19,9 +21,36 @@ def exercise_site(space,page,login,request,body):
     now = int(time.time())
     previous = None
 
+    def setup(index,root):
+        target=body["handoff"][index]
+        site=dict(base_domain="example.net",region=target["variables"]["region"],zones=["zone-a","zone-b","zone-c"],
+                  oss_bucket="example-iso",aliyun_profile="site",control_plane_type="ecs.g7.xlarge")
+        if target["domain"]=="apsara":
+            site.update(region="private-site",apsara_image_id="m-example",mirror_instance_type="ecs.g7.xlarge",
+                        apsara_oss_endpoint="oss.example.net")
+        values=handoff.render(target,site)
+        folder=root/digest(wanted)
+        (folder/"group_vars").mkdir(parents=True)
+        (folder/"inventory.yml").write_bytes(b"fixture")
+        config=digest([wanted,handoff.INVENTORY,values])
+        (folder/"group_vars/all.yml").write_text(json.dumps(values))
+        (folder/"request.json").write_text(json.dumps(dict(scope=wanted,config=config,live=False,verdict="NOT_TESTED",
+                                                            playbooks=target["playbooks"],source=target["source"])))
+        return config
+
+    def wait(index,expected):
+        for _ in range(160):
+            p=request()["planning"]
+            run=p["site"]["targets"][index].get("run")
+            if run and run["state"] not in ("Running","Queued"):
+                assert run["state"]==expected,run
+                return run
+            time.sleep(.25)
+        raise AssertionError("site worker did not stop")
+
     def packet(state,n,**changes):
         data = dict(format="aevp-site/v1",scope=wanted,state=state,completed=n,issued=now,expires=now+600,
-                    config="a"*64,evidence="b"*64,sequence=previous["body"]["sequence"]+1 if previous else 1,
+                    config=config,evidence="b"*64,sequence=previous["body"]["sequence"]+1 if previous else 1,
                     previous=digest(previous) if previous else None)
         data.update(changes)
         return signed(approval if state in ("Authorized","Revoked") else runner,data)
@@ -35,7 +64,13 @@ def exercise_site(space,page,login,request,body):
         assert result["planning"]["site"]["targets"][0]["state"]==state
         assert result["planning"]["reserved"]["active"]==0
 
-    with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ):
+    import hashlib
+    with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ),patch.object(
+            handoff,"INVENTORY",hashlib.sha256(b"fixture").hexdigest()):
+        root=Path(directory).resolve()
+        os.environ["AEVP_SITE_REVIEWS"]=str(root)
+        # Stage a synthetic target without modifying the real deployment receipt.
+        config=setup(0,root)
         token=packet("Authorized",0)
         request("site-authorization","engineer",token,403)
         request("site-authorization","reviewer",token,409)
@@ -52,6 +87,26 @@ def exercise_site(space,page,login,request,body):
         for bad in (packet("Running",2),packet("Running",1,config="b"*64),packet("Running",1,previous=None),
                     packet("Running",1,scope=dict(wanted,name="other"))):
             request("site-progress","engineer",bad,409)
+        preview=request(role="engineer")["planning"]["site"]["targets"][0]["preview"]
+        launch=dict(execution=wanted["execution"],attempt=wanted["attempt"],name=wanted["name"],preview=preview)
+        request("site-check-start","reviewer",launch,403)
+        request("site-check-start","engineer",dict(launch,live=True),400)
+        request("site-check-start","engineer",dict(launch,preview="0"*64),409)
+        original=(root/digest(wanted)/"inventory.yml")
+        original.write_bytes(b"changed")
+        request("site-check-start","engineer",launch,409)
+        original.write_bytes(b"fixture")
+        login("engineer")
+        page.locator('[data-deploy=site]').click()
+        page.locator(".dispatchCheck summary").first.click()
+        with page.expect_response("**/site-check-start") as response:
+            page.locator('[data-deploy=verifySite]').first.click()
+        assert response.value.ok
+        request("site-check-start","engineer",launch,409)
+        run=wait(0,"Passed")
+        assert run["completed"]==6 and len(run["logs"])==19 and run["logs"][-1]["status"]=="Passed" and not run["heldFen"]
+        page.wait_for_function("!busy")
+        page.locator("#logout").click()
         add("Running",1)
         add("Unknown",1)
         request("site-progress","engineer",packet("Running",2),409)
@@ -78,9 +133,60 @@ def exercise_site(space,page,login,request,body):
         request("site-progress","engineer",packet("Running",6),409)
         wanted=scope(body,body["handoff"][1])
         previous=None
+        config=setup(1,root)
         add_second=packet("Authorized",0)
         request("site-authorization","reviewer",add_second)
         previous=add_second
-        request("site-authorization","reviewer",packet("Revoked",0))
+        second=request(role="engineer")["planning"]["site"]["targets"][1]
+        launch.update(name=wanted["name"],preview=second["preview"])
+        # A complete AAP rehearsal does not advance the independent field chain.
+        request("site-check-start","engineer",launch)
+        passed=wait(1,"Passed")
+        jobs=[e["remote"] for e in passed["logs"] if e["status"]=="Accepted"]
+        assert len(set(jobs))==6 and all(jobs)
+        for state in ("Unknown","Reconciled","Authorized"):
+            previous=packet(state,0)
+            approval_event=state=="Authorized"
+            result=request("site-authorization" if approval_event else "site-progress",
+                           "reviewer" if approval_event else "engineer",previous)
+        launch.update(preview=request(role="engineer")["planning"]["site"]["targets"][1]["preview"])
+        with patch.object(install_transport.LabController,"call",side_effect=TimeoutError()):
+            request("site-check-start","engineer",launch)
+            assert wait(1,"Unknown")["heldFen"]>0
+        assert request()["planning"]["reserved"]["active"]==1
+        request("site-check-start","engineer",launch,409)
+        previous=packet("Revoked",0)
+        request("site-authorization","reviewer",previous)
+        usage=dict(format="aevp-usage/v1",scope=wanted,event=digest(previous),captured=now,
+                   monthlyFen=9900000,demand=[4,16,64,500,1,0],workers=[1]*body["handoff"][1]["variables"]["worker_zone_count"],
+                   sequence=1,previous=None,evidence="a"*64,released=False)
+        observed=signed(runner,usage)
+        request("site-usage","engineer",signed(approval,usage),409)
+        response=request("site-usage","engineer",observed)
+        assert response["planning"]["reserved"]["monthlyFen"]==9900000
+        from ledger import connect
+        from receipts import history
+        with connect(space.database) as db:
+            assert history(db,limit=0)[0]["receipt"]["execution"]==wanted["execution"]
+        request("site-usage","engineer",observed,409)
+        release=dict(usage,monthlyFen=0,demand=[0]*6,workers=[0]*len(usage["workers"]),sequence=2,
+                     previous=digest(observed),released=True)
+        record=signed(runner,release)
+        request("site-release","reviewer",record,409)
+        record["approval"]=signed(approval,release)["signature"]
+        request("site-release","reviewer",record)
+        assert request()["planning"]["reserved"]["active"]==0
         assert request()["planning"]["site"]["targets"][1]["state"]=="Revoked"
+        # Test crash recovery and stop ownership in a rolled-back transaction.
+        import site_control
+        with connect(space.database) as db:
+            ident=passed["id"]
+            db.execute("UPDATE site_runs SET state='Running',released=NULL,claim='test' WHERE id=%s",(ident,))
+            assert history(db,limit=0)[0]["receipt"]["execution"]==wanted["execution"]
+            site_control.recover(db)
+            assert db.execute("SELECT state,claim,released FROM site_runs WHERE id=%s",(ident,)).fetchone()==("Unknown",None,None)
+            db.execute("UPDATE site_runs SET state='Queued' WHERE id=%s",(ident,))
+            site_control.stop(db,dict(id=ident),body["actor"])
+            assert db.execute("SELECT state,released FROM site_runs WHERE id=%s",(ident,)).fetchone()==("Stopped",None)
+            db.rollback()
     print("PASS: independent site roles, sequence, progress, recovery, terminal states and browser import")

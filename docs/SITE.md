@@ -1,6 +1,6 @@
 # 实机安装模式与现场交接
 
-当前交付范围是离线生成参数草案、现场签名授权登记与六阶段进度回传。Portal 没有调用云 API 或启动上游安装的权限。「已报告完成」只表示六个阶段都有签名记录，未独立验收。授权事件不会解锁实机写入，也不能替代客户变更审批。
+本页介绍离线生成参数草案、现场签名授权登记与六阶段进度回传。要启用[最终检查、联调及用量对账](DISPATCH.md)，在启动服务前配置审核根目录，并使用带 review_root 的草案生成命令。Portal 没有调用云 API 或启动上游安装的权限。「已报告完成」只表示六个阶段都有签名记录，未独立验收。授权事件不会解锁实机写入，也不能替代客户变更审批。
 
 ## 先跑离线验证
 
@@ -46,7 +46,7 @@ Apsara 示例
 ansible-playbook -i localhost, site-handoff.yml -e "bundle_file=$BUNDLE" -e "trust_file=$TRUST" -e "expected_frozen=$FROZEN" -e "expected_execution=$EXECUTION" -e "expected_attempt=$ATTEMPT" -e "target_name=$TARGET" -e "site_inventory=$INVENTORY" -e "site_placement=$PLACEMENT" -e "site_parent=$PARENT"
 ```
 
-记录输出中 NOT_TESTED 后的 REVIEW_DIR 和 CONFIG，分别为新目录路径与配置摘要。由独立审查人核对以下内容并从受控记录交接摘要。每次分配新目录，失败时废弃本次未完成目录。
+记录输出中 NOT_TESTED 后的 REVIEW_DIR、CONFIG 和 SUBJECT，分别为新目录路径、配置摘要和目标索引。由独立审查人核对以下内容并从受控记录交接摘要。每次分配新目录，失败时废弃本次未完成目录。
 
 - inventory.yml 逐字节保留上游静态定义、平台默认值和阶段选择规则。跳板机由未来的安装过程动态发现。
 - group_vars/all.yml 只包含受控覆盖项，包括 OCP 版本、安装方式、三控制节点、镜像参数、子网、VIP、Worker 池、CSI、CCM 及禁用销毁。使用 ansible-inventory 解析 local 主机确认覆盖生效。它不包含 SSH、拉取凭据、Apsara 云端点全集或完整现场配置。禁止直接运行安装或覆盖已有 group_vars。
@@ -81,4 +81,4 @@ ansible-playbook -i localhost, site-event.yml -e "review_dir=$REVIEW_DIR" -e "ex
 
 - 先停止外部调度。按租户、冻结摘要、目标、云域、执行器、尝试和配置摘要定位记录，核对远端作业、资源所有者、账单和最近完成阶段。撤销事件不会取消外部任务。
 - 超时或结果未知时记录 Unknown，禁止盲目重新派单。只在现场确认无重复写入风险后登记 Reconciled，再由原复核人重新签发 Authorized。无法确认时保留阻断，或经授权后记录 Abandoned。恢复从下一阶段开始。Portal 不会执行续跑、回滚、资源清理或扣减现场额度。
-- 保留原事件链和两把公钥。重启后从 PostgreSQL 重验。更换公钥、链断裂或验签失败时显示未验签，先恢复受信材料再核对。当前仅展示最近 40 条已结束尝试中的新版成功目标。长期归档、历史密钥轮换及跨站恢复仍待现场接入。
+- 保留原事件链和两把公钥。重启后从 PostgreSQL 重验。更换公钥、链断裂或验签失败时显示未验签，先恢复受信材料再核对。页面展示最近 40 条已结束尝试中的新版成功目标，并保留仍有联调或用量预留的历史目标。长期归档、历史密钥轮换及跨站恢复仍待现场接入。

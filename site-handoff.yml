@@ -101,10 +101,39 @@
               由 site-handoff.yml 生成。仅供审核，NOT_TESTED。禁止直接执行或覆盖现场配置。
               inventory.yml 保留上游静态定义，group_vars/all.yml 是有限覆盖项。
               请核对项目、域、网络、凭据引用、镜像、审批窗口与 request.json 摘要。
-              修改后应重新生成并重新授权。参见 AEVP docs/SITE.md。
+              修改后应重新生成并重新授权。参见 AEVP docs/SITE.md 和 docs/DISPATCH.md。
+              审核索引 {{ compiled.subject }} 仅允许离线联调，签名进度和用量需要独立导入。
+        - name: Optionally index the review for the local Portal
+          when: review_root is defined
+          block:
+            - ansible.builtin.stat:
+                path: "{{ review_root }}"
+                follow: false
+              register: reviews
+            - ansible.builtin.assert:
+                that:
+                  - review_root is match('^/') and review_root | realpath == review_root
+                  - reviews.stat.isdir and not reviews.stat.islnk and reviews.stat.mode == '0700'
+                  - reviews.stat.uid == parent.stat.uid
+                  - compiled.subject is match('^[a-f0-9]{64}$')
+            - name: Reserve a fresh subject directory and never replace an earlier review
+              ansible.builtin.command:
+                argv: [mkdir, -m, '0700', "{{ review_root }}/{{ compiled.subject }}"]
+              register: reserved
+            - ansible.builtin.copy:
+                src: "{{ review.path }}/"
+                dest: "{{ review_root }}/{{ compiled.subject }}/"
+                mode: '0600'
+                directory_mode: '0700'
+              no_log: true
         - ansible.builtin.debug:
-            msg: "NOT_TESTED {{ review.path }} {{ compiled.request.config }}"
+            msg: "NOT_TESTED {{ review.path }} {{ compiled.request.config }} {{ compiled.subject }}"
       rescue:
+        - name: Discard only an incomplete index allocated here
+          ansible.builtin.file:
+            path: "{{ review_root }}/{{ (projection.stdout | from_json).subject }}"
+            state: absent
+          when: reserved is defined and reserved is changed and reserved is succeeded
         - name: Discard only the newly allocated incomplete review
           ansible.builtin.file:
             path: "{{ review.path }}"

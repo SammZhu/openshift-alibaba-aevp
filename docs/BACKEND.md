@@ -29,6 +29,8 @@
 | POST approve-install / reject-install | reviewer | digest 为冻结摘要。复核人不能是提交人，每条只允许一次决定 |
 | POST plan-deployment | engineer | inventory 为已采集库存摘要，wizard 含 hubMode 与 clusters，按 GET workspace 的 planning.wizard.defaults 填写。后端独立生成六阶段、组件字段与固定路由。成功后按评估摘要 freeze-install，再由 reviewer 复核 |
 | POST site-authorization | 原 reviewer | 导入 Authorized 或 Revoked 的完整现场签名事件。只追加记录，无派单权限 |
+| POST site-check-start / site-check-stop | 原 engineer | 启动只接收 execution、attempt、name、preview，停止只接收 id。仅离线联调，状态及阶段日志见 planning.site.targets[].run |
+| POST site-usage / site-release | 原 engineer / 原 reviewer | 分别导入执行方签名观测或双签清零证明，16 KiB 上限，见[用量和双签释放](DISPATCH.md#用量和双签释放) |
 | POST site-progress | 原 engineer | 导入执行端签署的阶段、故障或对账事件。16 KiB 上限，按回执及每目标事件链校验。planning.site 返回独立进度，详见[授权与恢复](SITE.md) |
 | POST confirm-deployment | engineer | 仅提交 digest 和 preview，分别为已批准冻结摘要和 planning.reviews 条目中的 preview.digest。服务端重算并绑定操作身份与尝试序号，五分钟内有效。仅适用于部署演练，启动和每次 retry 均须单独确认 |
 | POST run-deployment | engineer | 仅接受 digest，必须对应已批准的部署冻结计划。复用 Installation 原子预留与幂等键，禁止与 run-install 互换。planning.deployments 返回最近 20 批，活动优先。cancel 和 retry 只接收执行 id |

@@ -15,8 +15,8 @@ import planning as p
 from repository import Conflict
 from secret_store import ProjectStore, SecretReader, SyntheticGateway
 
-ENGINEER = ["site-progress", "confirm-deployment", "freeze-install", "run-install", "run-deployment"]
-REVIEWER = ["site-authorization", "set-budget", "approve-install", "reject-install"]
+ENGINEER = ["site-check-stop", "site-check-start", "site-usage", "site-progress", "confirm-deployment", "freeze-install", "run-install", "run-deployment"]
+REVIEWER = ["site-release", "site-authorization", "set-budget", "approve-install", "reject-install"]
 PLAY = native.ROOT / "backend/installation-check.yml"
 
 
@@ -54,15 +54,15 @@ def manifest(db, space, key, now):
                 identities={t["name"]:targets[t["binding"]["slot"].split("/")[0]]["uid"] for t in result["targets"]})
 
 
-def read(db, frozen):
+def read(db, frozen, lock=True):
     row = db.execute("""SELECT manifest,author,decision,submitted_at FROM frozen_plans
-                        WHERE digest=%s FOR UPDATE""", (frozen,)).fetchone()
+                        WHERE digest=%s""" + (" FOR UPDATE" if lock else ""), (frozen,)).fetchone()
     check(row and digest([row[0], row[1]]) == frozen)
     return row
 
 
-def recheck(db, space, frozen, decision):
-    doc, author, status, submitted = read(db, frozen)
+def recheck(db, space, frozen, decision, lock=True):
+    doc, author, status, submitted = read(db, frozen, lock)
     now = db.execute("SELECT clock_timestamp()").fetchone()[0]
     check(status == decision and submitted <= now < submitted + timedelta(hours=1))
     check(digest(manifest(db, space, doc["assessment"], now)) == digest(doc))
@@ -71,6 +71,13 @@ def recheck(db, space, frozen, decision):
 
 def handle(db, space, action, data, actor):
     capacity.lock(db)
+    if action in ("site-check-stop","site-check-start","site-usage","site-release"):
+        import site_control
+        if action=="site-check-stop":
+            return site_control.stop(db,data,actor)
+        if action=="site-check-start":
+            return site_control.start(db,space,data,actor)
+        return site_control.usage(db,space,data,actor,action=="site-release")
     if action in ("site-progress","site-authorization"):
         return site_events.ingest(db,space,data,actor,action=="site-authorization")
     if action == "set-budget":
@@ -175,6 +182,8 @@ def decorate(db, space, view, actor=None):
     view["reviews"] = []
     view["receipts"] = receipts.history(db)
     view["site"] = site_events.view(db,space,view["receipts"])
+    import site_control
+    site_control.describe(db,space,view["site"]["targets"],actor)
     from deployment import history
     view["deployments"] = history(db)
     view["reserved"] = capacity.totals(capacity.active(db))[0]

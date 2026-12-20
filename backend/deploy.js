@@ -44,6 +44,13 @@ function deploy(){
   const mode='<section class="panel space"><div class="row">'+depButton('simulation','离线演练','',!siteMode)+
     depButton('site','实机安装','',siteMode)+'</div>'+badge('云端写入已锁定',false)+'</section>'
   if(siteMode){
+    if(p.site.targets.some(t=>['Queued','Running'].includes(t.run?.state))){
+      setTimeout(function pollSite(){
+        if(model?.planning!==p||!siteMode||tab!=='deploy')return
+        if(busy||$('siteFile')?.files?.length||document.querySelector('article details[open]'))return setTimeout(pollSite,1700)
+        request()
+      },1700)
+    }
     const ends=p.site.targets.filter(t=>['Authorized','Running'].includes(t.state)).map(t=>t.expires*1000)
     if(ends.length)setTimeout(()=>{
       if(model?.planning===p&&siteMode&&tab==='deploy'&&!busy)request()
@@ -174,12 +181,21 @@ document.addEventListener('change',e=>{
 async function deploymentAction(b){
   const cmd=b.dataset.deploy,id=b.dataset.id,p=model.planning
   if(cmd==='site'||cmd==='simulation'){siteMode=cmd==='site';return render()}
-  if(cmd==='siteImport'){
+  if(cmd==='stopSite')return request('site-check-stop',{id})
+  if(cmd==='verifySite'){
+    const t=p.site.targets.find(x=>x.preview===id)
+    if(!t)return notify('请刷新并核对授权和预算。')
+    const {execution,attempt,name}=t.scope
+    return request('site-check-start',{execution,attempt,name,preview:id})
+  }
+  if(cmd==='siteImport'||cmd==='usage'){
     const file=$('siteFile').files[0]
     if(!file||file.size>16384)return notify('请选择 16 KiB 以内的签名事件 JSON。')
     const before=model
     const raw=await file.text()
-    if(model===before&&siteMode&&tab==='deploy')return request(model.role==='reviewer'?'site-authorization':'site-progress',raw)
+    const reviewer=model?.role==='reviewer'
+    const action=cmd==='usage'?(reviewer?'site-release':'site-usage'):(reviewer?'site-authorization':'site-progress')
+    if(model===before&&siteMode&&tab==='deploy')return request(action,raw)
     return
   }
   if(cmd==='new')newDraft()
@@ -222,12 +238,12 @@ function sitePanel(p){
     Revoked:'授权已撤销',Unverified:'未验签'}
   const canImport=site.trusted&&model.permissions.some(a=>a.startsWith('site-'))
   return '<section class="panel deployHero"><small>OPENSHIFT　/　实机安装</small>'+
-    '<h2>现场授权与安装进度</h2><p>只展示从现场导入的签名记录。不会派单、重试或删除云资源。完成记录仍需独立验收。</p>'+
+    '<h2>现场授权与安装进度</h2><p>现场进度由签名记录更新。执行器联调只检查本地交付材料，独立记录进度，不会创建云资源。</p>'+
     '<button disabled>启动实机安装 · 尚未开放</button></section>'+
     '<section class="panel"><h2>交付与回传</h2><p>下载成功演练的签名回执，用 Ansible 在受控目录生成每个集群的 Inventory 和配置草案。复核员导入授权或撤销，原执行人导入进度或对账记录。</p>'+
     (site.trusted?'':'<p class="issue">请管理员配置独立的授权与执行公钥。</p>')+
     (canImport?'<div class="row"><input type="file" aria-label="签名事件" id="siteFile" accept=".json">'+
-      depButton('siteImport',model.role==='reviewer'?'导入签名授权或撤销':'导入签名进度或对账','',true)+'</div>':'')+'</section>'+
+      depButton('siteImport',model.role==='reviewer'?'导入签名授权或撤销':'导入签名进度或对账','',true)+depButton('usage',model.role==='reviewer'?'导入双签释放证明':'导入签名用量')+'</div>':'')+'</section>'+
     (site.targets.map(t=>{
       const s=t.scope, entry=p.receipts.find(e=>e.digest===s.receipt)
       const payload=entry.receipt.gate.reports?.payload?.summary?.[s.domain]
@@ -237,7 +253,27 @@ function sitePanel(p){
         '<div class="depSteps">'+p.wizard.stages.map((name,i)=>'<span class="'+(i<t.completed?'done':'')+'">'+(i<t.completed?'✓ ':i+1+'. ')+esc(name)+'</span>').join('')+'</div>'+
         (t.expires?'<p>授权截止 '+esc(new Date(t.expires*1000).toLocaleString())+'</p>':'')+
         (['Failed','Unknown','Expired'].includes(t.state)?'<p class="issue">暂停后续操作，核对资源归属、远端作业和最后确认阶段。状态不明时禁止重放。</p>':'')+
+        dispatchPanel(t)+
         '<details><summary>核对范围、事件链和交付摘要</summary><pre>'+esc(JSON.stringify(t,null,2))+'</pre></details>'+
         '<button data-download="receipt" data-id="'+entry.digest+'">下载签名交付回执</button></section>'
     }).join('')||'<section class="panel">暂无交付目标。请先完成一次新版部署演练。</section>')
+}
+
+function dispatchPanel(t){
+  const r=t.run,u=t.usage,v=u?.observation
+  const state={Queued:'排队中',Running:'联调中',Unknown:'状态未知 · 需对账',Failed:'失败 · 需对账',Stopped:'中断 · 需对账',Passed:'联调通过'}
+  const event={...state,Started:'开始',Accepted:'已受理',Succeeded:'通过',Checkpoint:'已记录'}
+  const held=(r?.heldFen||0)+(u?.heldFen||0)
+  const confirm=t.preview?'<details class="dispatchCheck"><summary>安装前最终检查</summary>'+
+    '<p>已核对签名授权、配置摘要与当前可用预算。启动时重新复算冻结计划并逐阶段核对凭据。此操作仅联调执行器。</p>'+
+    '<p>预留 '+cost(t.estimate)+' · '+esc(t.scope.executor)+' · 配置 '+esc(t.config.slice(0,12))+'</p>'+
+    depButton('verifySite','确认并启动离线联调',t.preview,true)+'</details>':''
+  return '<div class="dispatch"><div class="space"><b>执行器联调 · 离线</b><span>保留预算 '+cost(held)+'</span></div>'+
+    (t.blocked?'<p>暂不能启动。请核对原执行身份、审核目录、授权及剩余容量。</p>':'')+confirm+
+    (r?'<p>'+esc(state[r.state])+' · '+r.completed+'/6 · '+esc(r.id.slice(0,10))+'</p>'+
+      (['Queued','Running'].includes(r.state)&&model.permissions.includes('site-check-stop')?depButton('stopSite','中止联调并保留预算',r.id):'')+
+      '<progress value="'+r.completed+'" max="6"></progress><details><summary>阶段日志 · '+r.logs.length+' 条</summary>'+
+      r.logs.map(l=>'<p>'+esc(new Date(l.at*1000).toLocaleTimeString())+'　阶段 '+l.stage+' · '+esc(l.operation)+' · '+
+        esc(event[l.status])+(l.remote?' #'+esc(l.remote):'')+'</p>').join('')+'</details>':'')+
+    (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'双签已释放':cost(v.monthlyFen)+' / 月 · '+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
 }

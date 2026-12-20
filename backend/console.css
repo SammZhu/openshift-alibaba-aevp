@@ -64,3 +64,6 @@ small{color:var(--muted)}
 .siteTarget .depSteps{margin:14px 0}
 .siteTarget .depSteps span{font-weight:500}
 .siteTarget h2{overflow-wrap:anywhere}
+.dispatch{padding:14px;border:1px solid #d8e4ef;border-radius:8px;background:#f6f9fc;margin:12px 0}
+.dispatch progress{display:block;width:100%;accent-color:#1166ba;height:9px}
+.dispatch small{display:block;margin-top:8px}
