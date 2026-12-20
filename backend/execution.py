@@ -151,6 +151,9 @@ def run_local(item, intent, count, stopped, update, work, gate, expected_play):
         (work/src.name).write_text(text)
     fields = dict(simulation=True, intent=intent, cluster=item, checkpoint=count,
                   runtime_digest=gate["environment"]["digest"])
+    if "appliance" in gate["environment"]:
+        import appliance
+        return appliance.dispatch(dict(fields, play=expected_play), stopped, update, gate["environment"]["appliance"])
     if gate["environment"]["image"]:
         import ee
         env = gate["environment"]

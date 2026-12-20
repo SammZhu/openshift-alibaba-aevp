@@ -6,7 +6,9 @@
 
 源码模式下，[portal.yml](../portal.yml) 复用 PostgreSQL 管理任务，按工作区建库、执行迁移并运行一个只绑定 127.0.0.1 的 HTTP 服务。浏览器通过同源 API 查询作业、发布版本和事件，后端调用相同的 Operator 协调器。原来的单文件页面仍独立运行，可手动导入版本化输入，见[安装评估](OPERATIONS.md#安装评估与凭据授权)。
 
-[Podman 双容器部署](STANDALONE.md)通过私有 Unix 套接字访问独立的 Red Hat PostgreSQL 16，Portal 仅保留客户端。数据库不发布端口，宿主机仅在回环地址发布 Portal。
+[Lite 四容器模式](LITE.md) 在已认证的 workspace 响应中提供 management 字段，包含引擎绑定、临时主机概要、数据库版本及工作区余量。主机摘要由本机受限导入，API 不接受任意命令。会话每小时轮换，管理服务持续运行。
+
+[旧版 Podman 双容器部署](STANDALONE.md)通过私有 Unix 套接字访问独立的 Red Hat PostgreSQL 16，Portal 仅保留客户端。数据库不发布端口，宿主机仅在回环地址发布 Portal。
 
 服务为 north、south 两个固定演练租户各创建一个数据库、一个 Git 仓库和独立备份目录。每个租户都在自己的副本内重放 retail / retail-demo 样例。相同的集群名、命名空间或请求键不能用于跨库选择目标。服务端从令牌确定工作区，只返回该库的摘要，禁止客户端指定数据库名、仓库路径、命令、租户或归档位置。HTTP 入口串行处理请求，每租户有一个后台线程执行本地任务。默认无外部访问。管理员可预置[只读 mTLS 连接](STANDALONE.md#可选只读连接)。容器内监听应用端口，仅向主机回环地址发布。
 

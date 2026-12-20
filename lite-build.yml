@@ -1,0 +1,84 @@
+---
+- name: Assemble Lite from native UBI images and locked Git objects
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    output: "{{ playbook_dir }}/artifacts/lite"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - projects_root is match('^/')
+          - not ansible_check_mode
+          - output == playbook_dir ~ '/artifacts/lite'
+    - name: Build the Portal on the preparation machine
+      ansible.builtin.command:
+        argv: [podman, build, --layers, -t, localhost/aevp-lite:ubi10-dev, .]
+        chdir: "{{ playbook_dir }}"
+    - name: Build the dedicated offline execution image
+      ansible.builtin.command:
+        argv: [podman, build, --layers, -t, localhost/aevp-install-ee:dev, -f, backend/Containerfile.ee, .]
+        chdir: "{{ playbook_dir }}"
+    - ansible.builtin.file:
+        path: "{{ playbook_dir }}/.ansible"
+        state: directory
+        mode: '0700'
+    - name: Allocate a clean engine build context
+      ansible.builtin.tempfile:
+        state: directory
+        path: "{{ playbook_dir }}/.ansible"
+      register: build
+    - block:
+        - name: Verify three pinned trees and file modes against the delivery index
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/material.py, build, "{{ projects_root }}", "{{ build.path }}/source.tar"]
+            chdir: "{{ playbook_dir }}"
+        - ansible.builtin.file:
+            path: "{{ build.path }}/source.tar"
+            mode: '0644'
+        - ansible.builtin.copy:
+            src: lite/Containerfile
+            dest: "{{ build.path }}/Containerfile"
+            mode: '0644'
+        - name: Embed the exact pack without credentials or working trees
+          ansible.builtin.command:
+            argv: [podman, build, --pull=never, -t, localhost/aevp-automation:dev, "{{ build.path }}"]
+      always:
+        - ansible.builtin.file:
+            state: absent
+            path: "{{ build.path }}"
+    - name: Produce a transferable same-architecture kit without redistributing the database
+      when: export_lite | default(false) | bool
+      block:
+        - ansible.builtin.stat:
+            path: "{{ output }}"
+          register: previous
+        - ansible.builtin.assert:
+            that: not previous.stat.exists
+            fail_msg: "Archive the previous artifacts/lite first."
+        - ansible.builtin.file:
+            path: "{{ output }}"
+            state: directory
+            mode: '0700'
+        - ansible.builtin.copy:
+            src: "lite/{{ item }}"
+            dest: "{{ output }}/{{ item }}"
+            mode: '0644'
+          loop: [aevp-lite.yaml, README.md]
+        - name: Export the three local application images together
+          ansible.builtin.command:
+            argv: [podman, save, --multi-image-archive, --format, docker-archive, -o, "{{ output }}/lite.tar",
+                   localhost/aevp-lite:ubi10-dev, localhost/aevp-automation:dev, localhost/aevp-install-ee:dev]
+        - name: Record checksums for an independently trusted transfer
+          ansible.builtin.stat:
+            path: "{{ output }}/{{ item }}"
+            checksum_algorithm: sha256
+          loop: [aevp-lite.yaml, README.md, lite.tar]
+          register: exported
+        - ansible.builtin.copy:
+            dest: "{{ output }}/SHA256SUMS"
+            mode: '0644'
+            content: |
+              {% for entry in exported.results %}
+              {{ entry.stat.checksum }}  {{ entry.item }}
+              {% endfor %}

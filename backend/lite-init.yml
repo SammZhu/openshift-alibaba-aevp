@@ -1,0 +1,29 @@
+---
+- name: Initialize only the isolated Lite management workspace
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Verify the runtime and reject external dispatch
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'AEVP_CONTAINER') == '1'
+          - lookup('env', 'AEVP_APPLIANCE') == '1'
+          - lookup('env', 'PGHOST') == '/tmp/aevp-db/pg16'
+          - not lookup('env','AEVP_EE_IMAGE')
+          - ansible_version.full == '2.18.20'
+    - name: Prepare private local directories without touching the host
+      ansible.builtin.file:
+        path: "/opt/aevp/artifacts/{{ item }}"
+        state: directory
+        mode: '0700'
+      loop: [web, web/north, web/south]
+    - name: Wait for the dedicated database socket and check PostgreSQL 16
+      ansible.builtin.command:
+        argv: [psql, -XAt, -c, SHOW server_version_num]
+      changed_when: false
+      register: db
+      retries: 45
+      delay: 2
+      until: db.rc == 0 and db.stdout is match('^16[0-9]{4}$')
+- import_playbook: ../portal.yml

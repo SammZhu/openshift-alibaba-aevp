@@ -40,6 +40,12 @@ def runtime():
     if image is not None:
         import ee
         ee.inspect(image,arch)
+    if os.environ.get("AEVP_APPLIANCE") == "1":
+        import appliance
+        check(not image)
+        linked = appliance.probe()
+        return dict(image=None, arch=arch, core=packages["ansible-core"][0], python=platform.python_version(),
+                    appliance=linked, digest=digest([packages, arch, linked, sys.version]))
     return dict(image=image, arch=arch, core=packages["ansible-core"][0], python=platform.python_version(),
                 launcher=digest(LAUNCHER.read_text()), digest=digest([packages, arch, image, sys.version, LAUNCHER.read_text()]))
 

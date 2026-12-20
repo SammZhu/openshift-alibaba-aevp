@@ -2,11 +2,13 @@
 
 **先确认部署对象。** 本指南可安装 AEVP 管理服务。使用[集群部署向导](#从界面部署-openshift-集群)演练新建 OpenShift 集群，或通过「安装评估」导入已有计划做预检。两个入口都不会写入云环境。实机交付条件见[开发路线](ROADMAP.md#从-portal-部署-openshift-集群)。
 
-独立主机参阅 [RHEL 与 Podman 部署及离线交付](STANDALONE.md)。从源码运行 Lite 请按下一节操作。若只体验单文件安装原型，解压后打开仓库根目录的 [index.html](../index.html) 即可使用。页面自带脚本、样式和目录快照，无需服务器、网络、账号或安装依赖。请用支持 JavaScript 的浏览器打开。刷新会重置样例与历史，保留记录请先导出 JSON 或打印。
+新管理机从 [Lite 一体化交付](LITE.md) 开始。镜像就绪后，在交付目录用 `podman kube play aevp-lite.yaml` 启动。运行机无需 Ansible。按[随包说明](../lite/README.md)登录，在「环境就绪中心」检查三仓索引、引擎、执行容器工具缺口与主机摘要，下载报告后进入「快速开始」。详见[就绪中心验收](LITE.md#环境就绪中心)。
+
+从源码运行 Lite 请按下一节操作。若只体验单文件安装原型，解压后打开仓库根目录的 [index.html](../index.html) 即可使用。页面自带脚本、样式和目录快照，无需服务器、网络、账号或安装依赖。请用支持 JavaScript 的浏览器打开。刷新会重置样例与历史，保留记录请先导出 JSON 或打印。
 
 管理机推荐 AMD64（x86_64），同时适配 ARM64（aarch64）。项目控制台「快速开始」展示 Portal 服务端架构，单文件安装向导只展示规划建议。Standalone 的数据库由 Podman 按宿主机自动选择，详见[双架构专项验证](STANDALONE.md#双架构专项验证)。下文临时 API Server 的工具缓存支持范围单独列出。
 
-隔离交付时先按[镜像导入步骤](STANDALONE.md#隔离环境交付)执行 `standalone_action=verify-transfer`，通过后再导入。无实机时在仓库根目录运行下列离线检查，覆盖官方目录快照、合成镜像包损坏与双架构报告的错误组合。需要 ansible-core 2.18.20 和 Python 3.11–3.13，无需 Podman、云账号或 Red Hat 凭据。实际验收按[双架构报告汇总](STANDALONE.md#双架构报告汇总)区分公开测试与官方结果。
+仅在旧版双容器专项验证中，隔离交付时先按[镜像导入步骤](STANDALONE.md#隔离环境交付)执行 `standalone_action=verify-transfer`，通过后再导入。无实机时在仓库根目录运行下列离线检查，覆盖官方目录快照、合成镜像包损坏与双架构报告的错误组合。需要 ansible-core 2.18.20 和 Python 3.11–3.13，无需 Podman、云账号或 Red Hat 凭据。实际验收按[双架构报告汇总](STANDALONE.md#双架构报告汇总)区分公开测试与官方结果。
 
 ```sh
 ansible-playbook -i localhost, verify-postgresql.yml
@@ -203,7 +205,7 @@ ansible-playbook -i localhost, portal.yml
 
 ### 运行形态切换
 
-部署配置和运行形态可独立选择。Standalone 是默认值，直接运行本机进程，用 PostgreSQL 保存状态，不启动 Kubernetes。Operator 复用同一服务并在本机启动临时 etcd 与 kube-apiserver，按请求协调平台 CR 和 status。临时实例不连接用户集群。Podman 使用 [UBI 10 Portal 与 Red Hat PostgreSQL 16 双容器部署及离线检查](STANDALONE.md#镜像基线与认证准备)。另有[独立常驻控制器](OPERATOR-DELIVERY.md)，处理 11 类模拟资源，使用独立审批和 Lease 选主。生产部署和自动迁移仍待交付。
+以下切换仅适用于源码实验室。部署配置和运行形态可独立选择。Standalone 是默认值，直接运行本机进程，用 PostgreSQL 保存状态，不启动 Kubernetes。Operator 复用同一服务并在本机启动临时 etcd 与 kube-apiserver，按请求协调平台 CR 和 status。临时实例不连接用户集群。Podman 使用 [UBI 10 Portal 与 Red Hat PostgreSQL 16 双容器部署及离线检查](STANDALONE.md#镜像基线与认证准备)。另有[独立常驻控制器](OPERATOR-DELIVERY.md)，处理 11 类模拟资源，使用独立审批和 Lease 选主。生产部署和自动迁移仍待交付。
 
 先按上节停止服务，确认原终端已结束。使用相同的 Python 环境和 AEVP_PG_BIN。按[临时 Kubernetes API Server](#临时-kubernetes-api-server)准备固定版本的 envtest 包、OpenSSL 3 和 tar。已缓存时不用联网。以下命令只选一种运行，切换前正常停止。
 

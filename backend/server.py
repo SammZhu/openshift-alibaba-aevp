@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import appliance
 import receipts
 from repository import Conflict, Repository
 import bootstrap
@@ -85,6 +86,7 @@ class Workspace:
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
             install_gate.decorate(db, self, assessment, actor)
+            management = appliance.readiness(db, assessment["wizard"]["gate"])
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -107,7 +109,7 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
@@ -361,11 +363,16 @@ def create(lab, port, mirror=None, oidc_config=None, sso=False, tls=None):
     if verifier or sso:
         (lab / "sessions.json").unlink(missing_ok=True)
         return server
+    rotate(server, lab)
+    return server
+
+
+def rotate(server, lab):
+    server.expires = time.monotonic() + 3600
     keys = {name: {role: secrets.token_urlsafe(32) for role in PERMISSIONS} for name in DATABASES}
     server.identities = {"Bearer "+value: (name, role)
                          for name, group in keys.items() for role, value in group.items()}
     write(lab / "sessions.json", keys)
-    return server
 
 
 if __name__ == "__main__":
@@ -378,7 +385,11 @@ if __name__ == "__main__":
             None if mode == "--sso" else mode, sso=mode == "--sso",
             tls=Path(sys.argv[5]) if len(sys.argv) == 6 else None) as server:
         try:
-            while not sentinel.exists() and time.monotonic() < server.expires:
+            while not sentinel.exists():
+                if time.monotonic() >= server.expires:
+                    if os.environ.get("AEVP_APPLIANCE") != "1" or server.oidc or server.sso:
+                        break
+                    rotate(server, lab)
                 server.handle_request()
         finally:
             (lab / "sessions.json").unlink(missing_ok=True)

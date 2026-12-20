@@ -2,6 +2,15 @@
 
 [设计方案](DESIGN.md) · [操作指南](OPERATIONS.md)
 
+## Lite 交付与现场准备
+
+| 阶段 | 当前范围与下一步验收 |
+| --- | --- |
+| P0-N · [Lite 一体化交付](LITE.md) | 保留原首装复核目标。新增同架构应用归档、Podman 一键启动、引擎与 EE 分离、三仓索引、管理目录初始化和就绪报告。公开 PG16 测试覆盖两域、执行中断及重启。 |
+| P0-O · 管理机现场准备 | 在干净 RHEL 上核对红帽数据库镜像、SELinux、rootless 卷和隔离导入，补齐现场 CLI 与签名介质。宿主机变更另行授权。 |
+| P0-P · RHDP 重建 | 验证过期前移交、脱敏状态导出与在新主机上接管。生产数据模式、外部数据库及正式镜像发行独立验收。 |
+| P0-Q · 公有云试点 | 在乌兰察布先验收只读发现，再单独授权创建、验证和清理。ACM、GitOps 与 AAP 可选，Operator 安装完整平台待后续验收。 |
+
 ## 从 Portal 部署 OpenShift 集群
 
 **首要交付目标**是让授权工程师在界面中选择云环境、规划一个或多个新集群、提交审批、启动安装、跟踪任务并移交可用的 OpenShift 集群。用户无需在操作机逐条执行 Playbook。公有云和 Apsara 均须能独立交付，也支持同一项目分域部署。界面以阶段、目标、结果和下一步操作为主，技术详情可追溯到对应版本的 Ansible 任务。
@@ -50,7 +59,7 @@
 | [Operator 离线模拟](OPERATOR.md) | 6 类业务 CRD、双域样例、审批与撤销、重启对账、模拟作业与报告。离线检查对象结构和状态转换 |
 | [持久化与 GitOps](PERSISTENCE.md) | PostgreSQL 作业与事件记录、跨进程恢复、模拟 ApplicationSet、发布状态、备份恢复及 Portal 导入 |
 | [项目控制台](BACKEND.md) | 两套本机租户与角色隔离、Git 差异与复核、回退提案、备份申请与独立库验证 |
-| [Standalone](STANDALONE.md) | UBI 10 Portal 与独立 Red Hat PostgreSQL 16 镜像锁、rootless 双容器、离线导入前逐层核验、同批次双架构报告汇总、可选只读注册、本地队列、取消、超时和重启恢复 |
+| [双容器专项验证](STANDALONE.md) | UBI 10 Portal 与独立 Red Hat PostgreSQL 16 镜像锁、rootless 双容器、离线导入前逐层核验、同批次双架构报告汇总、可选只读注册、本地队列、取消、超时和重启恢复 |
 | Lite 默认入口 | Standalone 和 Operator 两种离线形态。直接清单、手动交付、本机 Ansible 检查、27 种提供方组合及失败阻断 |
 | [平台初始化](PLATFORM.md) | 5 类平台 CRD、企业版与社区版混合选择、回环 HTTP 探测、审批、归属及断点重试 |
 | 临时控制面 | 创建 11 类资源并验证 CEL、状态隔离、409、403 与 Apsara 协调回写 |
