@@ -61,6 +61,10 @@ small{color:var(--muted)}
 .siteView .row,.siteView .space{flex-wrap:wrap;gap:10px}
 .siteView p{margin:7px 0 10px}
 .siteTarget details{margin:12px 0}
+.siteTarget .intake{padding:4px 16px 16px;margin-top:12px;border:1px solid #c8daed;border-radius:9px;background:#fafcff}
+.siteTarget .intake h3{font-size:16px;margin:12px 0}
+.siteTarget .intake .space{margin-top:12px;flex-wrap:wrap}
+.siteTarget .agentResult{color:#086750}
 .siteTarget .depSteps{margin:14px 0}
 .siteTarget .depSteps span{font-weight:500}
 .siteTarget h2{overflow-wrap:anywhere}

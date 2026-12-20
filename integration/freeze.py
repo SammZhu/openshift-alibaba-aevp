@@ -44,7 +44,7 @@ def freeze(args,archive,signature,release,media,authority,trust,path,key):
             stream.write(encode(packet))
     packet=json.loads(regular(path,65536),object_pairs_hook=unique)
     require(digest(check_signature(signer,packet))==digest(report))
-    return dict(freeze=digest(packet),subject=report["subject"],expires=report["expires"],live=False,verdict="NOT_TESTED")
+    return dict(freeze=digest(packet),executor=scope['executor'],subject=report["subject"],expires=report["expires"],live=False,verdict="NOT_TESTED")
 
 
 if __name__=="__main__":

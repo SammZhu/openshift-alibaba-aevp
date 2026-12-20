@@ -2,6 +2,8 @@
 
 适用于 AEVP 源码版 Standalone 和 Operator。无客户环境时只运行下方离线验证。后文列出现场接入合同，不提供实机启动开关。禁止直接执行审核目录里的占位变量。
 
+按[接入向导](CLOSURE.md)串联本页步骤。现场接入请逐段阅读，create-flow 会创建控制器资源，不能在未授权环境运行。
+
 ## 离线验证
 
 在仓库根目录以普通用户运行。按[首次准备](PILOT.md)安装 requirements-native.txt、准备三个上游仓库和 PROJECTS_ROOT。按[企业演练](ENTERPRISE.md)准备 PostgreSQL、Chrome、Bundle 与控制面缓存。
@@ -49,9 +51,9 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 
 ## AAP 安装流程
 
-仅适用于演练回执中 executor 为 AAP 的目标。P0-H 的 site-workflow.yml 仍仅初始化断言任务。以下入口使用 alibaba-openshift 固定提交中的安装任务。编译在本地完成，检查通过只读 API 对照客户已配置的工作流。现场需自行配置工作流、执行目录、Inventory 主机及组、凭据解析、RBAC 和批准人，不可将生成清单直接交给 launch。
+仅适用于演练回执中 executor 为 AAP 的目标。P0-H 的 site-workflow.yml 仍仅初始化断言任务。以下入口使用 alibaba-openshift 固定提交中的安装任务。编译在本地完成，检查通过只读 API 对照客户已配置的工作流。工作流可按[自动配置](CLOSURE.md#专用工作流)创建，也可对照清单手动配置。现场负责执行目录、Inventory 主机及组、凭据解析、RBAC 和批准人，不可将生成清单直接交给 launch。
 
-在 FIELD_VARS 增加 install_flow 指向新文件，再执行第一条。对照节点 identifier 顺序配置控制器后增加 controller_policy 指向 0600 JSON，执行第二条。示例中的 ID、地址与摘要都要替换。
+在 FIELD_VARS 增加 install_flow 指向新文件，再执行第一条。使用[自动配置](CLOSURE.md#专用工作流)或按节点 identifier 顺序手动配置控制器。之后增加 controller_policy 指向 0600 JSON，执行第二条。示例中的 ID、地址与摘要都要替换。
 
 ```json
 {"origin":"https://aap.example.net","platform":"gateway","ca":"/srv/trust/aap.pem","token":"/srv/private/reader",
@@ -116,4 +118,4 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=countersign
 ```
 
-签名验证表示证据一致且经过双人确认。系统不能仅从摘要判断文件内容的真实性。离线结果保持 NOT_TESTED。
+按[验收归档](CLOSURE.md#验收归档)打包、传递及复核签名记录。签名验证表示证据一致且经过双人确认。系统不能仅从摘要判断文件内容的真实性。离线结果保持 NOT_TESTED。

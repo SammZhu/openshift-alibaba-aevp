@@ -23,9 +23,15 @@ def validate(packet,trust,scope,terminal,usage):
     event=terminal["body"]
     require(event["state"]=="Completed" and event["completed"]==6 and digest(event["scope"])==digest(scope))
     release=usage["body"]
+    require(set(usage)=={"body","signature","approval"} and
+            set(release)=={"format","scope","event","sequence","previous","captured","demand","workers","monthlyFen","evidence","released"})
+    require(type(release["sequence"]) is int and release["sequence"]>=2 and type(release["captured"]) is int
+            and all(re.fullmatch("[a-f0-9]{64}",release[k]) for k in ("previous","evidence"))
+            and type(release["demand"]) is list and len(release["demand"])==6
+            and type(release["workers"]) is list and 1<=len(release["workers"])<=3
+            and all(type(n) is int and n==0 for n in release["demand"]+release["workers"]+[release["monthlyFen"]]))
     require(release["format"]=="aevp-usage/v1" and release["released"] is True
-            and digest(release["scope"])==digest(scope) and release["event"]==body["event"]
-            and release["previous"] and not any(release["demand"]+release["workers"]+[release["monthlyFen"]]))
+            and digest(release["scope"])==digest(scope) and release["event"]==body["event"])
     for key,role in zip(trust,("approval","signature"),strict=True):
         check_signature(key,dict(body=release,signature=usage[role]))
     require(type(body["issued"]) is int and event["issued"]<=release["captured"]<=body["issued"]<=time.time())

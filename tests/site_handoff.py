@@ -27,13 +27,14 @@ class Store:
 os.umask(0o077)
 pins=json.loads(LOCK.read_bytes())
 samples=deploy_plan.capabilities()["defaults"]
-form=dict(hubMode="isolated",clusters=[dict(t,executor="AAP") for t in samples[:2]])
+form=dict(hubMode="isolated",clusters=[dict(samples[0],executor="Local"),dict(samples[1],executor="AAP")])
 plan=deploy_plan.compile_plan(form)
 result=planning.calculate(plan,json.loads(Path("fixtures/inventory.json").read_bytes()),Store())
 targets=project(dict(account="north",request=plan,result=result))
 body=dict(format="aevp-receipt/v1",mode="Simulation",verdict="NOT_TESTED",outcome="Succeeded",
           author="a",reviewer="b",actor="a",execution="a"*24,attempt=1,frozen="b"*64,handoff=targets,
-          deployment=[dict(name=t["name"],state="Succeeded",completed=6,provider="AAP",workflow=41,jobs=list(range(1,7))) for t in targets])
+          deployment=[dict(name=t["name"],state="Succeeded",completed=6,provider=t["executor"],
+                           workflow=41 if t["executor"]=="AAP" else None,jobs=list(range(1,7)) if t["executor"]=="AAP" else []) for t in targets])
 signer=Ed25519PrivateKey.generate()
 with tempfile.TemporaryDirectory() as tmp:
     parent=Path(tmp).resolve()
@@ -42,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "show",pins["source"]+":ansible/inventory.yml"]))
     sys.path.insert(0,str(ROOT/"integration"))
     import material,delivery,readiness
-    for name in ("release","media","freeze"):
+    for name in ("release","media","freeze","assetsigner"):
         key=Ed25519PrivateKey.generate()
         (parent/name).write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
         (parent/(name+".pem")).write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
@@ -61,6 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
     trust=parent/"public.pem"
     trust.write_bytes(signer.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
     placement=parent/"placement.json"
+    prepared=[]
     for target in targets:
         site=dict(region=target["variables"]["region"],base_domain="example.net",oss_bucket="test-bucket",
                   zones=["zone-a","zone-b","zone-c"],control_plane_type="ecs.g7.xlarge",aliyun_profile="site")
@@ -90,9 +92,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode==0 and "NOT_TESTED" in result.stdout,result.stdout[-1400:]
         directory,=parent.glob(target["name"]+"-*")
         assert inventory.read_bytes()==(directory/"inventory.yml").read_bytes()
-        assert all(word in (directory/"README.md").read_text() for word in ("docs/PILOT.md","docs/ACCESS.md","field_action=evidence"))
+        assert all(word in (directory/"README.md").read_text() for word in ("docs/PILOT.md","docs/ACCESS.md","docs/CLOSURE.md","verify-pack","field_action=evidence"))
         variables=yaml.safe_load((directory/"group_vars/all.yml").read_bytes())
         request=json.loads((directory/"request.json").read_bytes())
+        prepared.append((args,directory,request))
         indexed=parent/receipts.digest(request["scope"])
         for name in ("request.json","inventory.yml","group_vars/all.yml","README.md"):
             assert (indexed/name).read_bytes()==(directory/name).read_bytes()
@@ -119,6 +122,8 @@ with tempfile.TemporaryDirectory() as tmp:
     field=dict(args,field_action="verify",review_dir=str(directory),expected_config=request["config"],
                approval_trust=event_args["approval_trust"],runner_trust=event_args["runner_trust"],
                event_chain=[str(parent/"auth.json")],latest_digest=receipts.digest(json.loads((parent/"auth.json").read_bytes())))
+    from closure_checks import local_agent
+    local_agent(cmd,parent,prepared[0],event_args)
     exercise(cmd,parent,field)
     event_args.update(site_key=str(parent/"runner"),previous_event=str(parent/"auth.json"),
                       completed=1,site_event="Running",event_output=str(parent/"running.json"))

@@ -141,7 +141,16 @@ def exercise_acceptance(parent,field,invoke):
     invoke(review,False)
     review.update(site_key=str(parent/"approval"))
     invoke(review,True)
+    archive=parent/"evidence.tar"
+    pack=dict(review,field_action="pack",acceptance_pack=str(archive),acceptance_file=review["acceptance_output"])
+    invoke(pack,True)
+    assert b"fixture worker" not in archive.read_bytes() and b"docs/CLOSURE.md" in archive.read_bytes()
+    verify_pack=dict(pack,field_action="verify-pack")
+    invoke(verify_pack,True)
+    archive.write_bytes(archive.read_bytes()+b"tamper")
+    invoke(verify_pack,False)
     (parent/(CHECKS[0]+".evidence")).write_text("changed")
+    invoke(dict(pack,acceptance_pack=str(parent/"tampered.tar")),False)
     invoke(dict(review,acceptance_output=str(parent/"tampered.json")),False)
 
 
@@ -187,6 +196,9 @@ def exercise(cmd,parent,field):
         config_file.chmod(0o600)
         inspect=dict(compile_flow,field_action="check-flow",controller_policy=str(config_file))
         invoke(inspect,True)
+        from closure_checks import exercise_agent,provision_lab
+        exercise_agent(parent,inspect,invoke)
+        provision_lab(parent,compiled,compile_flow,invoke,adapter,Handler,TOKEN)
         rows[0]["success_nodes"]=[]
         invoke(inspect,False)
     Handler.do_GET=original_get
