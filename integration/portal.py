@@ -238,6 +238,14 @@ def tests():
         page.goto(server.origin)
         page.locator("#key").fill(keys["south"]["reviewer"])
         page.locator("#login").click()
+        page.locator("nav [data-tab=management]").click()
+        assert "未接入" in page.locator("article").inner_text()
+        with page.expect_download() as download:
+            page.locator("[data-host-report]").click()
+        summary = json.loads(download.value.path().read_text())
+        assert summary["mode"] == "Development" and summary["engine"] is None
+        assert summary["live"] is False and summary["verdict"] == "NOT_TESTED"
+        assert "references" not in summary and "account" not in summary
         page.locator("nav [data-tab=planning]").click()
         for slot in ("public-lab/lab", "apsara-lab/lab"):
             with page.expect_response("**/issue-reference") as response:

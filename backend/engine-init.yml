@@ -1,0 +1,15 @@
+---
+- name: Initialize the private engine workspace
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Verify bundled three-project content and required toolchain
+      ansible.builtin.command:
+        argv: ["/opt/venv/bin/python", "-E", "-B", "-c", "from engine import content; content()"]
+        chdir: /opt/aevp/backend
+      changed_when: false
+    - name: Start the bounded Local dispatcher
+      ansible.builtin.command:
+        argv: ["/opt/venv/bin/python", "-E", "-B", "backend/engine.py", "engine"]
+        chdir: /opt/aevp

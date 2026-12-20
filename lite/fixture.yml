@@ -1,0 +1,14 @@
+---
+- name: Render an isolated regression instance only
+  ansible.builtin.copy:
+    dest: "{{ scratch.path }}/fixture.yaml"
+    mode: '0600'
+    content: >-
+      {{ lookup('file', playbook_dir ~ '/lite/aevp-lite.yaml')
+         | replace('name: aevp-lite', 'name: ' ~ instance)
+         | replace(db.repository ~ '@' ~ db.index, fixture_image)
+         | replace('runAsUser: 26', 'runAsUser: 999')
+         | replace('runAsGroup: 26', 'runAsGroup: 999')
+         | replace('/usr/bin/initdb', '/usr/lib/postgresql/16/bin/initdb')
+         | replace('/usr/bin/postgres', '/usr/lib/postgresql/16/bin/postgres')
+         | replace('hostPort: 8765', 'hostPort: 18765') }}

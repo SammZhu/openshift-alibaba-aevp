@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: aevp-lite
+spec:
+  restartPolicy: Never
+  volumes:
+    - {name: aevp-lite-database, emptyDir: {}}
+    - {name: aevp-lite-pg-socket, emptyDir: {}}
+    - {name: aevp-lite-portal-data, emptyDir: {}}
+    - {name: aevp-lite-engine-socket, emptyDir: {}}
+    - {name: aevp-lite-ee-socket, emptyDir: {}}
+  containers:
+    - name: ee
+      image: localhost/aevp-install-ee:dev
+      imagePullPolicy: Never
+      securityContext:
+        runAsUser: 1001
+        runAsGroup: 1001
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      command: [/opt/ee/bin/python, -E, -B, /opt/check/engine.py, ee]
+      volumeMounts:
+        - {name: aevp-lite-ee-socket, mountPath: /run/aevp-ee}
+    - name: engine
+      image: localhost/aevp-automation:dev
+      imagePullPolicy: Never
+      securityContext:
+        runAsUser: 1001
+        runAsGroup: 1001
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: aevp-lite-engine-socket, mountPath: /run/aevp-engine}
+        - {name: aevp-lite-ee-socket, mountPath: /run/aevp-ee, readOnly: true}
+    - name: portal
+      image: localhost/aevp-lite:ubi10-dev
+      imagePullPolicy: Never
+      securityContext:
+        runAsUser: 1001
+        runAsGroup: 1001
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      command: [ansible-playbook, -i, "localhost,", backend/lite-init.yml]
+      env:
+        - {name: AEVP_APPLIANCE, value: "1"}
+      ports:
+        - {hostIP: 127.0.0.1, hostPort: 8765, containerPort: 8765}
+      volumeMounts:
+        - {name: aevp-lite-pg-socket, mountPath: /tmp/aevp-db, readOnly: true}
+        - {name: aevp-lite-engine-socket, mountPath: /run/aevp-engine, readOnly: true}
+        - {name: aevp-lite-portal-data, mountPath: /opt/aevp/artifacts}
+    - name: pg16
+      image: registry.redhat.io/rhel9/postgresql-16@sha256:3a347e55347ee31237675769c6dc2c4fd0a5b9c9272146055378eb5a7c37b75b
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        runAsUser: 26
+        runAsGroup: 26
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: aevp-lite-database, mountPath: /var/lib/pgsql/data}
+        - {name: aevp-lite-pg-socket, mountPath: /tmp/aevp-db}
+      command: [/bin/sh, -ec]
+      args:
+        - |
+          data=/var/lib/pgsql/data/pgdata
+          if [ ! -e "$data/PG_VERSION" ]; then
+            /usr/bin/initdb -D "$data" -U aevp --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C
+          fi
+          test "$(cat "$data/PG_VERSION")" = 16
+          exec /usr/bin/postgres -D "$data" -c listen_addresses= -k /tmp/aevp-db -c unix_socket_permissions=0777

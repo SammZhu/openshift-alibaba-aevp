@@ -27,8 +27,8 @@ function readiness(g, historical=false){
   }
   const status={Fixture:'随包样例 · 未提供安装包',Verified:'已验签 · '+source.files+' 个源码文件',Rejected:'安装包校验失败'}
   return '<section class="panel depGate"><div class="space"><h2>'+(historical?'冻结时的检查记录':'部署前检查')+'</h2>'+badge('实机执行已锁定',false)+'</div>'+
-    '<div class="depGrid"><div><small>交付包</small><b>'+status[source.status]+'</b></div>'+
-    '<div><small>Local 独立环境</small><b>'+(env?(env.image?'UBI 容器 · ':'进程 · ')+'Ansible '+esc(env.core)+' · '+esc(env.arch):'不可用')+'</b></div>'+
+    '<div class="depGrid"><div><small>交付包</small><b>'+(env?.appliance?'三仓内容已核对 · 未验签':status[source.status])+'</b></div>'+
+    '<div><small>Local 独立环境</small><b>'+(env?(env.appliance?'独立引擎 / EE · ':env.image?'UBI 容器 · ':'进程 · ')+'Ansible '+esc(env.core)+' · '+esc(env.arch):'不可用')+'</b></div>'+
     '<div><small>作业目录</small><b>按租户、云域和集群隔离</b></div>'+
     '<div><small>基础镜像报告（六项）</small><b>'+report('images')+'</b></div>'+
     '<div><small>Release Payload 与配套镜像</small><b>'+report('payload')+'</b>'+

@@ -2,7 +2,7 @@
 let key='', model=null, tab='overview', busy=false, timer
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const tabs={overview:'项目概览',quick:'快速开始',deploy:'集群部署',planning:'安装评估',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
+const tabs={overview:'项目概览',quick:'快速开始',management:'环境就绪中心',deploy:'集群部署',planning:'安装评估',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
 const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
 const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
 function notify(message){
@@ -45,6 +45,33 @@ function button(action,label,extra='',primary=false){
 function badge(label,ok){
   return '<span class="chip '+(ok?'ok':'hold')+'">'+esc(label)+'</span>'
 }
+function management(){
+  const m=model.management, w=model.planning.wizard, env=w.gate.environment, host=m.host
+  const item=(name,detail,status,ok=false)=>'<div class="entry"><div><b>'+esc(name)+'</b><small>'+esc(detail)+'</small></div>'+badge(status,ok)+'</div>'
+  const panel=(title,body)=>'<section class="panel"><h2>'+title+'</h2>'+body+'</section>'
+  const connected=!!m.engine, pod=m.mode==='Podman'
+  const stamp=m.observed?new Date(m.observed*1000).toLocaleString():'开发模式'
+  const healthy=connected&&w.gate.rehearsal
+  return '<section class="panel deployHero"><div class="space"><h2>Lite · '+(pod?'一体化容器':'开发环境')+'</h2>'+badge(healthy?'离线演练就绪':'未确认容器就绪',healthy)+'</div>'+
+    '<p>'+esc(stamp)+' · 数据来自当前 Portal、数据库与执行链路，未连接云端。</p>'+
+    '<button data-host-report>导出就绪报告</button></section><div class="splitview">'+
+    panel('01　管理机初始化',
+      item('管理机概要',host?host.arch+' · '+host.cpus+' vCPU · '+host.memoryMiB+' MiB · Podman '+host.version:'使用交付指南中的 podman info 命令提交最小摘要。',host?'操作员提供':'待提供')+
+      (pod?item('工作目录',m.workspaceMiB+' MiB 可用 · 当前文件系统，未核对镜像缓存容量','已读取',true):'')+
+      item('PostgreSQL',Math.floor(m.postgres/10000)+' · 项目数据库查询成功','已连接',true)+
+      item('介质与宿主机权限','按安装方式检查磁盘、KVM、代理和工具，未修改宿主机。','待现场核对'))+
+    panel('02　自动化与工程内容',
+      item('自动化引擎 → 执行环境',connected?'Ansible '+env.core+' · '+env.arch+' · 任务摘要一致':pod?'检查 engine 和 ee 状态，恢复后刷新。':'源码或双容器模式使用原有执行路径。',connected?'可达':pod?'不可用':'未接入',connected)+
+      (connected?item('执行容器工具清单','已检测到 '+Object.keys(m.engine.tools).filter(k=>m.engine.tools[k]).join('、'),'仅检查路径',true)+
+      item('按安装方式补齐','未检测到 '+(Object.keys(m.engine.tools).filter(k=>!m.engine.tools[k]).join('、')||'无')+'。版本和授权需另行核对。','现场复核'):'')+
+      item('三仓交付包',connected?m.engine.index.files+' 个文件 · 内容与版本锁一致，未验签':'查看下方目标版本，未确认包内容。',connected?'已核对':'待检查',connected)+
+      item('安装工程 / CAPI / CSI',w.pins.source.slice(0,8)+' / '+w.pins.capa.tag+' / '+w.pins.csi.tag,'目标版本')+
+      item('现场执行','云凭据、网络、配额、介质和现场授权尚未验证。','已锁定'))+
+    '</div><section class="panel depResult"><div class="space"><h2>03　下一步</h2><div class="row"><button data-tab="quick">初始化 Lite</button><button data-tab="planning">凭据与库存演练</button><button data-tab="platform">可选集成</button>'+
+    (w.gate.rehearsal?'<button class="primary" data-tab="deploy">集群部署 →</button>':'')+'</div></div>'+
+    '<p>现场结论为 NOT_TESTED。ACM、GitOps 与 AAP 均可选。刷新数据会重新探测执行链路。</p></section>'
+}
+
 function overview(){
   const fields=[['Git 主分支',model.repository.head.slice(0,8)],['发布作业',model.jobs.length],
     ['备份数',model.backups.length],['等待恢复复核',model.backups.filter(b=>b.state==='Requested').length]]
@@ -212,7 +239,7 @@ function render(){
     '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
     '<div class="row">'+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>'+({overview,quick,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
+    '<button data-refresh>刷新数据</button></div>'+({overview,quick,management,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
 async function request(action='workspace',data,nextTab,probe=false){
   if(busy)return
@@ -258,6 +285,15 @@ $('console').onclick=e=>{
     return
   }
   if(!b)return
+  if(b.hasAttribute('data-host-report')){
+    const report={format:'aevp-lite-readiness/v1',...model.management,pins:model.planning.wizard.pins}
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
+    a.download='aevp-lite-readiness.json'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+    return
+  }
   if(b.dataset.deploy)return deploymentAction(b)
   if(b.id==='logout')return logout()
   if(b.hasAttribute('data-refresh'))return request()

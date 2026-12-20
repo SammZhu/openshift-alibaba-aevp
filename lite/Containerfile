@@ -1,0 +1,4 @@
+FROM localhost/aevp-lite:ubi10-dev
+LABEL name="aevp/automation-engine" summary="AEVP fixed offline automation dispatcher"
+COPY source.tar /opt/lite/source.tar
+ENTRYPOINT ["ansible-playbook","-i","localhost,","backend/engine-init.yml"]

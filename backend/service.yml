@@ -23,7 +23,7 @@
     msg:
       - "Open {{ 'https' if https_lab | default(false) | bool else 'http' }}://127.0.0.1:{{ portal_port | default(8765) }}/ after the service starts."
       - "{{ 'SSO lab only. Use browser login.' if sso_lab | default(false) | bool else 'OIDC lab only. No local sessions.' if oidc_config is defined else 'Use the one-hour sessions in ' ~ lab ~ '/sessions.json.' }}"
-      - "From another terminal run ansible-playbook -i localhost, portal.yml -e portal_action=stop"
+      - "{{ 'Use podman pod stop aevp-lite on the management host' if lookup('env','AEVP_APPLIANCE') == '1' else 'From another terminal run ansible-playbook -i localhost, portal.yml -e portal_action=stop' }}"
   when: metadata_action == 'portal'
 - name: Serve on loopback or exercise the HTTP and browser contracts
   ansible.builtin.command:

@@ -1,0 +1,97 @@
+---
+- name: Check the Lite Podman distribution with an isolated PG16 fixture
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars_files: [standalone/fixture.yml]
+  vars:
+    db: "{{ lookup('file', playbook_dir ~ '/standalone/postgresql.yml') | from_yaml }}"
+    manifest: "{{ lookup('file', playbook_dir ~ '/lite/aevp-lite.yaml') | from_yaml }}"
+    instance: "aevp-n-{{ scratch.path | hash('sha256') | truncate(12, true, '') }}"
+  tasks:
+    - name: Require the production lock, non-root identities and loopback-only exposure
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - expected_arch in ['amd64', 'arm64']
+          - manifest.metadata.name == 'aevp-lite'
+          - manifest.spec.containers | map(attribute='name') | list == ['ee','engine','portal','pg16']
+          - manifest.spec.containers[-1].image == db.repository ~ '@' ~ db.index
+          - manifest.spec.containers | map(attribute='securityContext.runAsUser') | list == [1001,1001,1001,26]
+          - manifest.spec.containers | selectattr('ports','defined') | map(attribute='ports') | flatten == [{'hostIP':'127.0.0.1','hostPort':8765,'containerPort':8765}]
+          - manifest.spec.volumes | selectattr('emptyDir','defined') | length == 5
+          - manifest.spec.volumes | length == 5
+          - manifest.spec.containers | selectattr('securityContext.allowPrivilegeEscalation') | list | length == 0
+          - "'podman.sock' not in manifest | string"
+    - name: Exercise integrity, invalid host reports, transport limits and cancellation
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/lite_contract.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Always use a fresh unique test instance
+      ansible.builtin.tempfile:
+        state: directory
+      register: scratch
+    - block:
+        - ansible.builtin.include_tasks: lite/fixture.yml
+        - ansible.builtin.assert:
+            that:
+              - instance is match('^aevp-n-[0-9a-f]{12}$')
+              - fixture_image in lookup('file',scratch.path ~ '/fixture.yaml')
+              - "'registry.redhat.io' not in lookup('file',scratch.path ~ '/fixture.yaml')"
+        - name: Run the user entry point
+          ansible.builtin.command:
+            argv: [podman, kube, play, "{{ scratch.path }}/fixture.yaml"]
+          register: created
+        - name: Run the actual Portal API and complete both domains
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", tests/lite.py, "{{ instance }}", run, "{{ scratch.path }}"]
+            chdir: "{{ playbook_dir }}"
+        - name: Import only an allowlisted synthetic rootless summary
+          ansible.builtin.command:
+            argv: [podman, exec, -i, "{{ instance }}-portal", python, backend/appliance.py]
+            stdin: "linux {{ expected_arch }} 4 8589934592 true 5.4.2"
+        - name: Stop the execution environment only
+          ansible.builtin.command:
+            argv: [podman, stop, -t, "3", "{{ instance }}-ee"]
+        - name: Block deployments while the Portal remains available
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", tests/lite.py, "{{ instance }}", down, "{{ scratch.path }}"]
+            chdir: "{{ playbook_dir }}"
+        - name: Stop the Pod for a cold start
+          ansible.builtin.command:
+            argv: [podman, pod, stop, -t, "10", "{{ instance }}"]
+        - name: Start all containers again
+          ansible.builtin.command:
+            argv: [podman, pod, start, "{{ instance }}"]
+        - name: Verify the same completed job and management summary after restart
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", tests/lite.py, "{{ instance }}", restart, "{{ scratch.path }}"]
+            chdir: "{{ playbook_dir }}"
+      rescue:
+        - name: Locate failed containers without collecting any sessions
+          ansible.builtin.command:
+            argv: [podman, ps, -a, --filter, "name={{ instance }}"]
+          register: status
+        - ansible.builtin.debug:
+            var: status.stdout_lines
+        - ansible.builtin.command:
+            argv: [podman, logs, --tail, "12", "{{ instance }}-{{ item }}"]
+          loop: [pg16, ee, engine, portal]
+          register: diagnostics
+          failed_when: false
+        - ansible.builtin.debug:
+            msg: "{{ [item.stdout_lines, item.stderr_lines] }}"
+          loop: "{{ diagnostics.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+        - ansible.builtin.fail:
+            msg: "The four-container simulation did not pass"
+      always:
+        - name: Remove only the Pod created by this test
+          ansible.builtin.command:
+            argv: [podman, kube, down, "{{ scratch.path }}/fixture.yaml"]
+          when: created is defined and created.rc | default(1) == 0
+        - ansible.builtin.file:
+            path: "{{ scratch.path }}"
+            state: absent

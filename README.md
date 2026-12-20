@@ -4,7 +4,17 @@
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。默认使用 Lite，公有云与 Apsara 的本地演练无需 ACM、GitOps、AAP 或它们的社区版本。
 
-**[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动下方 Lite 项目控制台，进入「集群部署」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算、独立审批、确认本次变更后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。下方 Standalone 部署安装的是 AEVP 管理服务。
+## Lite 快速启动
+
+新管理机优先使用[四容器交付包](docs/LITE.md)。在可信准备机[构建和导出](docs/LITE.md#准备机和-ci)，在运行机按[随包说明](lite/README.md)加载三个应用镜像并准备已授权的红帽 PostgreSQL 16 镜像。暂未发布正式镜像。运行机无需预装 Ansible。进入交付目录执行以下命令。
+
+```sh
+podman kube play aevp-lite.yaml
+```
+
+使用[临时令牌](lite/README.md#启动)登录本机项目控制台，先打开「环境就绪中心」，查看应用初始化、主机概要、工具缺口和三仓内容，再进入「快速开始」。仅限临时演练，删除 Pod 视为丢弃全部数据。
+
+**[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动 Lite 项目控制台，进入「集群部署」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算、独立审批、确认本次变更后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。
 
 [架构与执行边界](docs/DESIGN.md#集群部署与调度) · [开发路线](docs/ROADMAP.md#从-portal-部署-openshift-集群) · [组合锁](fixtures/deployment-lock.json) · [试点候选源码](fixtures/pilot-sources.json)
 
@@ -34,13 +44,13 @@ ansible-playbook -i localhost, verify-site-recovery.yml
 
 **P0-C · [安装交付包与执行门禁](docs/OPERATIONS.md#安装交付包与执行门禁)**　默认无需下载上游仓库。源码服务可独立验签三个工程的源码包。部署页显示来源、运行环境及实机阻断原因。Local 按集群隔离作业目录与依赖，AAP 在派单及等待期间复查模板。任何签名或调度约束不符均停止演练。实机路径保持关闭。
 
-## Standalone 独立部署
+## Standalone 双容器开发与数据库专项验证
 
 **管理机默认推荐 AMD64（x86_64，需 x86-64-v3），同时适配 ARM64（aarch64）。** [架构基线](src/architecture.json)适用于 Linux Standalone、Operator 和 Bundle。Podman 根据引擎所在主机选择原生镜像，ARM64 无需切换参数。红帽目录页面可能展示其他架构，部署以[双架构锁](standalone/postgresql.yml)为准。
 
-Standalone 使用两个非 root 容器。Portal 采用 UBI 10 和 PostgreSQL 16 客户端，数据库使用 [Red Hat 官方 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142) 独立镜像，按架构锁定摘要。该开发镜像用于[认证前准备](docs/STANDALONE.md#镜像基线与认证准备)，尚未获得 Operator 认证。
+旧版双容器入口保留给开发和数据库专项验证。Portal 采用 UBI 10 和 PostgreSQL 16 客户端，数据库使用 [Red Hat 官方 PostgreSQL 16](https://catalog.redhat.com/en/software/containers/rhel9/postgresql-16/657b03866783e1b1fb87e142) 独立镜像，按架构锁定摘要。该开发镜像用于[认证前准备](docs/STANDALONE.md#镜像基线与认证准备)，尚未获得 Operator 认证。
 
-RHEL 管理机可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。联网准备机需有 Red Hat 仓库访问权限。隔离主机先按[隔离环境交付](docs/STANDALONE.md#隔离环境交付)用 `verify-transfer` 只读检查两份镜像，导入后从 `verify` 开始。
+双容器测试可用 [rootless Podman 部署指南](docs/STANDALONE.md)。普通用户准备好 Podman 和 Ansible 后，从仓库根目录执行以下命令。联网准备机需有 Red Hat 仓库访问权限。隔离主机先按[隔离环境交付](docs/STANDALONE.md#隔离环境交付)用 `verify-transfer` 只读检查两份镜像，导入后从 `verify` 开始。
 
 ```sh
 podman login registry.redhat.io
