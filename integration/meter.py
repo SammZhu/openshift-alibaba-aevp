@@ -1,4 +1,4 @@
-"""Read-only field gateway protocol. No vendor credentials, cloud mutations or automatic release."""
+"""Read-only field metering. Gateway by default, native SDK only with local operator inputs."""
 from datetime import datetime,timezone
 from decimal import Decimal
 import http.client
@@ -127,12 +127,18 @@ def collect(fetch,scope,values,event):
 
 if __name__=="__main__":
     try:
-        scope,values,event=verify(*sys.argv[1:-4])
+        args=sys.argv[1:13]
+        scope,values,event=verify(*args)
         output=Path(sys.argv[-1])
         require(output.is_absolute() and output.parent.resolve(strict=True)==output.parent)
-        report=collect(reader(*sys.argv[-4:-1]),scope,values,event)
+        if len(sys.argv)==18 and sys.argv[13]=="native":
+            from native import read_native
+            report=read_native(scope,values,event,args,*sys.argv[-4:-1])
+        else:
+            require(len(sys.argv)==17)
+            report=collect(reader(*sys.argv[-4:-1]),scope,values,event)
         with os.fdopen(os.open(output,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),"wb") as stream:
             stream.write(encode(report))
-        print(digest([sys.argv[-5],report]))
+        print(digest([args[-1],report]))
     except Exception:
         sys.exit("Usage collection rejected")

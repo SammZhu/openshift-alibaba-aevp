@@ -15,6 +15,8 @@ ansible-playbook -i localhost, verify-enterprise.yml -e download_assets=true
 
 若 pg_config 来自精简客户端，改用包含 initdb、pg_ctl、createdb、pg_basebackup 和 psql 的绝对目录。第一条 Playbook 准备 Bundle，第二条启动隔离的 PostgreSQL、回环 HTTP 和 envtest。工具与控制面已缓存时可去掉两处 `-e download_assets=true`。无需 Podman 或集群。检查最后的 PASS 列表和 `failed=0`，失败时保留终端报错，勿上传令牌、私钥或原始日志。正常结束会移除临时数据库、原始事件和测试私钥。
 
+[接管与验收记录](PILOT.md#接管与验收记录)说明逻辑双主机的代次检查、旧写入拒绝和独立签名目录。
+
 ## 浏览器 SSO
 
 沿用上述虚拟环境及 AEVP_PG_BIN。源码服务共用 artifacts/web，切换模式前先停止原服务，在普通用户的隔离终端运行。

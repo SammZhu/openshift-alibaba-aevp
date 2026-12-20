@@ -51,6 +51,26 @@ def page(path,fault=None):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert self.headers["X-Vault-Token"]==TOKEN
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        handle="aevp/creds/stage/probe"
+        if self.path=="/v1/aevp/creds/stage":
+            data=dict(lease_id=handle,lease_duration=100,renewable=True,
+                      data=dict(account=body["account"],audience=body["audience"],token=TOKEN))
+        elif self.path=="/v1/sys/leases/lookup":
+            assert body["lease_id"]==handle
+            data=dict(data=dict(id=handle,ttl=100,renewable=True))
+        else:
+            assert self.path=="/v1/sys/leases/revoke" and body["lease_id"]==handle
+            self.send_response(204)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+
     def do_GET(self):
         assert self.headers["Authorization"]=="Bearer "+TOKEN
         self.send_response(200)
@@ -89,12 +109,44 @@ def exercise(cmd,parent,field):
         assert TOKEN not in out.stdout+out.stderr
         assert (not out.returncode)==ok,out.stdout[-1100:]
     invoke(field,True)
+    paths=dict(delivery_tar="source.tar",delivery_sig="source.sig",delivery_trust="release.pem",
+               payload_report="payload",payload_trust="media.pem",freeze_file="frozen.json",freeze_trust="freeze.pem")
+    review=dict(field,field_action="inspect",**{k:str(parent/v) for k,v in paths.items()})
+    freeze=dict(review,field_action="freeze",freeze_key=str(parent/"freeze"))
+    invoke(freeze,True)
+    invoke(freeze,False)
+    invoke(review,True)
+    invoke(dict(review,payload_trust=review["delivery_trust"]),False)
+    frozen=parent/"frozen.json"
+    doc=json.loads(frozen.read_bytes())
+    assert doc["body"]["verdict"]=="NOT_TESTED" and "foreign-ecs-preserved" in doc["body"]["acceptance"]["accept"]
+    doc["body"]["live"]=True
+    frozen.write_text(json.dumps(doc))
+    invoke(review,False)
     invoke(dict(field,latest_digest="a"*64),False)
     invoke(dict(field,event_chain=field["event_chain"]*2),False)
     with gateway(parent) as adapter:
+        latest=parent/"grant"
+        latest.write_text(field["latest_digest"])
+        latest.chmod(0o600)
+        scope=json.loads(Path(field["event_chain"][0]).read_bytes())["body"]["scope"]
+        config=parent/"vault.json"
+        config.write_text(json.dumps(dict(origin=adapter["usage_gateway"],ca=adapter["gateway_ca"],
+            client_key=str(parent/"tls.key"),client_cert=adapter["gateway_ca"],token=adapter["gateway_token_file"],
+            account=scope["account"],domain=scope["domain"],binding=dict(slot="lab",state="Active",version=2),
+            current=str(latest),grant=field["latest_digest"])))
+        config.chmod(0o600)
+        (parent/"tls.key").chmod(0o600)
+        probe=dict(field,field_action="lease-check",vault_config=str(config),lease_confirm="PROBE_AND_REVOKE")
+        invoke(probe,True)
+        latest.write_text("revoked")
+        invoke(probe,False)
         output=parent/"auto.json"
         request=dict(field,field_action="collect",**adapter,site_key=str(parent/"runner"),
                      observation_output=str(parent/"meter.json"),usage_output=str(output))
+        invoke(dict(request,collector="native",asset_manifest=str(parent/"auth.json"),
+                    asset_trust=str(parent/"approval.pem"),sts_file=str(config)),False)
+        assert not output.exists()
         invoke(request,True)
         assert json.loads(output.read_bytes())["body"]["monthlyFen"]==500
         invoke(request,False)

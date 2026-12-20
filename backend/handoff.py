@@ -126,7 +126,11 @@ def scope(receipt, target):
 
 def validate_meter(meter,scope,captured,demand):
     from datetime import datetime,timezone
-    require(isinstance(meter,dict) and set(meter)=={"domain","cycle","resources","pages"})
+    require(isinstance(meter,dict) and set(meter)-{"source"}=={"domain","cycle","resources","pages"})
+    if "source" in meter:
+        require(meter["source"]=={"public":"AlibabaSDK","apsara":"ApsaraRPC"}[scope["domain"]]
+                and 1<=meter["resources"]<=60
+                and meter["pages"]==1+meter["resources"]*(2 if scope["domain"]=="public" else 1))
     require(meter["domain"]==scope["domain"] and type(captured) is int
             and meter["cycle"]==datetime.fromtimestamp(captured,timezone.utc).strftime("%Y-%m"))
     require(type(demand) is list and len(demand)==6 and all(type(n) is int and n>=0 for n in demand))

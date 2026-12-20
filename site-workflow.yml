@@ -1,0 +1,42 @@
+---
+- name: Plan or provision a dedicated AAP validation workflow without launching it
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    workflow_mode: "{{ workflow_action | default('plan') }}"
+  tasks:
+    - name: Require a protected configuration and explicit initialization
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - workflow_mode in ['plan','initialize','verify']
+          - workflow_config is match('^/')
+          - workflow_mode != 'initialize' or workflow_confirm | default('') == 'CREATE_VALIDATION_ONLY'
+    - name: Check organization, inventory, source, EE and dedicated dependencies
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/workflow.py, "{{ workflow_config }}", plan, dependencies]
+        chdir: "{{ playbook_dir }}"
+      register: checked
+      changed_when: false
+    - ansible.builtin.debug:
+        msg: "{{ checked.stdout | from_json }}"
+    - name: Provision only missing owned validation objects in dependency order
+      when: workflow_mode == 'initialize'
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/workflow.py, "{{ workflow_config }}", initialize, "{{ item }}"]
+        chdir: "{{ playbook_dir }}"
+      loop: [job, bindings, workflow, approval, stage, edge]
+      register: provision
+      changed_when: (provision.stdout | from_json).changed
+      failed_when: provision.rc != 0
+    - name: Verify the resulting graph with the execution adapter and return its pinned policy
+      when: workflow_mode != 'plan'
+      block:
+        - ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", integration/workflow.py, "{{ workflow_config }}", verify, policy]
+            chdir: "{{ playbook_dir }}"
+          register: policy
+          changed_when: false
+        - ansible.builtin.debug:
+            msg: "{{ policy.stdout | from_json }}"

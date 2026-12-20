@@ -48,3 +48,26 @@ def writable_pair(hosts, *, tls=None, lab=False):
     return psycopg.connect(host=",".join(hosts), port=5432, dbname="postgres", user="aap_worker",
                            target_session_attrs="read-write", connect_timeout=3,
                            options="-c search_path=public", **options)
+
+
+
+class Worker(Shared):
+    """One worker incarnation per job. After losing a lease this object must be discarded."""
+    def __init__(self, connect, key, actor, ttl=60):
+        super().__init__(connect)
+        self.key,self.actor,self.ttl = key,actor,ttl
+        self.epoch = None
+
+    @contextmanager
+    def transaction(self, key):
+        if key != self.key:
+            raise ValueError("wrong job")
+        with super().transaction(key) as execute:
+            epoch, = execute("SELECT dispatch_lease(?,?,?,?)",
+                             (key,self.actor,self.epoch,self.ttl)).fetchone()
+            yield execute
+        self.epoch = epoch
+
+    def heartbeat(self):
+        with self.transaction(self.key):
+            pass

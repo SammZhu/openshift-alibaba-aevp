@@ -10,7 +10,7 @@ function notify(message){
   $('notice').textContent=message
   timer=setTimeout(()=>$('notice').textContent='',4500)
 }
-let sso=false
+let sso=false,pendingLogout=false
 $('authorize').onclick=()=>location.assign('/sso/start')
 fetch('/auth-mode').then(r=>r.json()).then(mode=>{
   if(!mode.sso)return
@@ -236,7 +236,13 @@ async function request(action='workspace',data,nextTab,probe=false){
     render()
     $('notice').textContent=''
   }catch{notify('连接失败，请确认本机演练服务正在运行。')}
-  finally{busy=false}
+  finally{
+    busy=false
+    if(pendingLogout){
+      pendingLogout=false
+      if(model)logout()
+    }
+  }
 }
 $('login').onclick=()=>{
   key=$('key').value.trim()
@@ -244,8 +250,11 @@ $('login').onclick=()=>{
   request()
 }
 $('console').onclick=e=>{
-  if(busy)return
   const b=e.target.closest('button')
+  if(busy){
+    if(b?.id==='logout')pendingLogout=true
+    return
+  }
   if(!b)return
   if(b.dataset.deploy)return deploymentAction(b)
   if(b.id==='logout')return logout()

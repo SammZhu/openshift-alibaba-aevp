@@ -93,6 +93,31 @@
       until: reconciled.finished | bool
       retries: 12
       delay: 1
+    - name: Export the takeover trail independently with the read-only audit role
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -XAt, -h, "{{ lab_dir.path }}/secondary", -U, audit_reader, -d, postgres, -c,
+               "SELECT row_to_json(h) FROM dispatch_history h ORDER BY seq"]
+      register: trail
+      changed_when: false
+      failed_when: trail.rc != 0 or 'Takeover' not in trail.stdout or 'Succeeded' not in trail.stdout
+    - name: Create a separate directory for the takeover signature and key
+      ansible.builtin.file:
+        path: "{{ audit_dir.path }}/takeover"
+        state: directory
+        mode: '0700'
+    - name: Retain a separate audit snapshot outside the disposable database
+      ansible.builtin.copy:
+        content: "{{ {'events': trail.stdout_lines | map('from_json') | list} | to_json }}\n"
+        dest: "{{ audit_dir.path }}/takeover/audit.json"
+        mode: '0600'
+        force: false
+    - name: Separate the operator stream and takeover evidence
+      ansible.builtin.set_fact:
+        takeover_archive: "{{ {'path': audit_dir.path ~ '/takeover'} }}"
+    - name: Independently sign the ledger audit and reject changed records
+      ansible.builtin.include_tasks: ../packaging/archive.yml
+      vars:
+        audit_dir: "{{ takeover_archive }}"
     - ansible.builtin.debug:
         msg: "{{ reconciled.stdout }}"
   always:

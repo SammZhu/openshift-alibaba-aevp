@@ -133,6 +133,9 @@ def exercise_site(space,page,login,request,body):
         assert response.value.ok
         previous=event
         page.wait_for_function("!busy")
+        first=page.locator(".fieldBaseline").first
+        first.locator("summary").click()
+        assert "NOT_TESTED" in first.inner_text() and "CSI" in first.inner_text()
         assert page.locator(".siteTarget").first.locator(".done").count()==2
         page.locator("#logout").click()
         for n in range(3,6):
@@ -181,13 +184,15 @@ def exercise_site(space,page,login,request,body):
                    sequence=1,previous=None,evidence="a"*64,released=False)
         usage["meter"]=dict(domain="apsara",cycle=time.strftime("%Y-%m",time.gmtime(now)),resources=6,pages=3)
         request("site-usage","engineer",signed(runner,dict(usage,meter=dict(usage["meter"],domain="public"))),409)
+        request("site-usage","engineer",signed(runner,dict(usage,meter=dict(usage["meter"],source="AlibabaSDK"))),409)
+        usage["meter"].update(source="ApsaraRPC",pages=7)
         observed=signed(runner,usage)
         request("site-usage","engineer",signed(approval,usage),409)
         response=request("site-usage","engineer",observed)
         assert response["planning"]["reserved"]["monthlyFen"]==9900000
         login("engineer")
         page.locator('[data-deploy=site]').click()
-        page.get_by_text("现场网关 · apsara",exact=False).first.wait_for(timeout=4000)
+        page.get_by_text("ApsaraRPC · apsara",exact=False).first.wait_for(timeout=4000)
         page.locator("#logout").click()
         from ledger import connect
         from receipts import history
