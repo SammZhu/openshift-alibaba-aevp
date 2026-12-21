@@ -1,0 +1,99 @@
+"""Run the real playbook in a disposable checkout with synthetic public pins only."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from release_checks import test, image, r, probe
+import images
+
+repo = Path.cwd()
+
+
+def exercise(media, report, graph):
+    lab = media.parent
+    # Public release digests cannot be derived from artificial blobs. Change only
+    # the isolated copy's pins, never expose a test switch in product code.
+    for name in ("backend","persistence","fixtures","operator"):
+        shutil.copytree(repo/name,lab/name,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+    shutil.copyfile(repo/"media-handoff.yml",lab/"media-handoff.yml")
+    policy = json.loads((lab/"policy").read_text())
+    public = dict(policy["domains"]["apsara"])
+    policy["domains"]["public"] = public
+    shutil.copytree(media/"apsara",media/"public",ignore=shutil.ignore_patterns("provenance","ccm","csi","capa"))
+    for name in ("capa","csi","ccm"):
+        ref = image(media/"public"/name,[(name+"-public").encode()])
+        public[name] = dict(public[name],digest=ref)
+    lock = lab/"fixtures/deployment-lock.json"
+    data = json.loads(lock.read_bytes())
+    for name in ("capa","csi"):
+        data[name]["image"] = public[name]["digest"]
+    lock.write_bytes(r.encode(data))
+    module = lab/"backend/readiness.py"
+    ccm = public["ccm"]["digest"]
+    module.write_text(module.read_text().replace(r.CCM_IMAGE,ccm))
+    (lab/"dual").write_bytes(r.encode(policy))
+    with patch.object(r,"LOCK",lock),patch.object(probe,"LOCK",lock),patch.object(images,"CCM_IMAGE",ccm):
+        probe.run("payload",str(lab/"dual"),str(lab/"receipt"),str(lab/"private"),"","",str(media),
+                  str(lab/"report"),str(lab/"build"),"lab-builder",str(lab/"index"))
+    signer = Ed25519PrivateKey.generate()
+    key,trust = lab/"key",lab/"trust"
+    key.write_bytes(signer.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,
+                                         serialization.NoEncryption()))
+    key.chmod(0o600)
+    trust.write_bytes(signer.public_key().public_bytes(serialization.Encoding.PEM,
+                                                      serialization.PublicFormat.SubjectPublicKeyInfo))
+    config = dict(media_tenant="north",public_replica=str(lab/"one"),apsara_replica=str(lab/"two"),
+                handoff_trust=str(trust),handoff_destination=str(lab/"rebuilt"))
+    env = dict(os.environ,AEVP_PAYLOAD_REPORT=str(lab/"receipt"),AEVP_MEDIA_INDEX=str(lab/"index"),
+               AEVP_READINESS_TRUST=str(lab/"report"),LC_ALL="C.UTF-8")
+    def play(action,success=True,**options):
+        args = dict(config,handoff_action=action,**options)
+        if action=="export":
+            args.update(image_media=str(media),handoff_key=str(key))
+        cli = Path(sys.executable).with_name("ansible-playbook")
+        run = subprocess.run([cli,"-i","localhost,","media-handoff.yml","-e",json.dumps(args)],
+                             env=env,cwd=lab,text=True,capture_output=True,timeout=110)
+        assert (run.returncode==0)==success,run.stdout[-1300:]+run.stderr[-400:]
+    play("export")
+    key.unlink()
+    media.rename(lab/"disconnected")
+    play("verify")
+    if os.getenv("PGHOST","").startswith("/tmp/aevp-"):
+        subprocess.run([sys.executable,"-E","-B","backend/media_handoff.py","attest","north",
+                        str(lab/"one"),str(lab/"two"),str(trust)],cwd=lab,env=env,check=True,timeout=60)
+        import media_worker
+        from ledger import connect
+        from media_service import summary
+        with connect(media_worker.DATABASES["north"]) as db:
+            assert [x["domain"] for x in summary(db)["handoff"]["domains"]]==["public","apsara"]
+        with connect(media_worker.DATABASES["south"]) as db:
+            assert summary(db)["handoff"] is None
+    play("verify",False,media_tenant="south")
+    play("verify",False,public_replica=str(lab/"two"),apsara_replica=str(lab/"one"))
+    play("verify",False,handoff_trust=str(lab/"report"))
+    obj = next((lab/"two"/"objects").iterdir())
+    old = obj.read_bytes()
+    obj.chmod(0o600)
+    obj.write_bytes(b"corrupt")
+    play("rebuild",False)
+    assert not (lab/"rebuilt").exists()
+    obj.write_bytes(old)
+    play("rebuild")
+    play("rebuild",False)
+    (lab/"disconnected").rename(media)
+    for src in media.rglob("*"):
+        if src.is_file():
+            dest = lab/"rebuilt"/src.relative_to(media)
+            assert dest.read_bytes()==src.read_bytes() and not src.samefile(dest)
+    print("PASS: signed dual replicas, offline recovery, tenant and domain isolation, wrong trust, tamper and replay")
+
+
+with tempfile.TemporaryDirectory() as folder:
+    test(Path(folder).resolve(),exercise)

@@ -415,7 +415,20 @@ function poolPanel(p){
   const rate=p.hits+p.fills?(100*p.hits/(p.hits+p.fills)).toFixed(1)+'%':'暂无样本'
   let html='<section class="panel" id="media-pool"><div class="space"><h2>共享容量与清理</h2><button data-refresh>刷新水位</button></div>'+
     '<p>本租户命中率 '+rate+' · 复用 '+p.hits+' 次，入库 '+p.fills+' 次 · 节省传输 '+size(p.saved)+' · 不含巡检</p>'
+  const svc=p.service
+  const labels={Queued:'等待校验',Verifying:'后台校验中',Committing:'正在复核',Completed:'已完成',Interrupted:'中断待核实',Failed:'校验未通过',
+    Normal:'水位正常',Warning:'容量预警',Critical:'容量危险',Unavailable:'暂时不可用',Released:'已回收',Recheck:'核实文件与授权',Revoked:'授权已失效',
+    CheckMissing:'提交中断 · 文件缺失，须对账',CheckPresent:'提交中断 · 保留文件，须复核'}
+  html+='<div id="media-activity"><h3>近 24 小时 · 增量统计</h3>'+
+    '<p>维护依赖 '+svc.current+' 项 · 回滚依赖 '+svc.rollback+' 项 · 另保留冻结计划与人工清单</p>'+
+    (svc.windows.length?'<details><summary>查看 '+svc.windows.length+' 个活跃时段</summary>'+
+      svc.windows.map(w=>'<p>'+esc(w.hour)+' · 复用 '+w.hits+' · 入库 '+w.fills+' · 节省 '+size(w.saved)+'</p>').join('')+'</details>':'<small>暂无访问记录</small>')+
+    '<h3>告警与恢复事件</h3>'+(svc.alerts.map(e=>'<p>'+esc(labels[e.detail]||e.detail)+' · '+esc(e.at)+'</p>').join('')||'<small>暂无事件</small>')+
+    '<h3>双域交接回执</h3>'+(svc.handoff?'<p>上次验签 '+esc(svc.handoff.verified)+' · 仅代表当时的副本</p>'+
+      svc.handoff.domains.map(d=>'<p>'+(d.domain==='public'?'阿里云公有云':'Apsara 专有云')+' · '+esc(d.version)+' / '+esc(d.arch)+' · '+d.objects+' 项 · '+size(d.bytes)+' · '+esc(d.inventory.slice(0,16))+'</p>').join(''):
+      '<small>未登记双域副本。由管理员通过 Ansible 验签，无需上传文件。</small>')+'</div>'
   if(p.status==='Ready'){
+    html+='<small>'+(p.measured?'容量采样 '+esc(p.measured):'当前目录统计')+' · 审批时重新核算</small>'
     const m=p.limits,c=m.parts,b=p.preview,i=b.item
     const state={Critical:'危险 · 暂停新增并核查空间',Warning:'预警 · 检查配额',Normal:'正常'}[m.water]
     const pending=p.tasks.some(t=>['Requested','Approved'].includes(t.phase))
@@ -430,12 +443,13 @@ function poolPanel(p){
   }else html+='<p>'+(p.status==='Disabled'?'未配置共享池策略，回收关闭':'策略、存储或库存异常，请先对账。禁止回收。')+'</p>'
   const phases={Requested:'等待复核',Approved:'已批准',Rejected:'已驳回',Expired:'已过期',Cancelled:'已撤回',Released:'已回收'}
   return html+p.tasks.map(t=>{
-    const valid=p.enabled&&p.preview?.item?.revision===t.item.revision
-    return '<div class="panel" data-cleanup="'+t.phase+'"><b>'+phases[t.phase]+' · '+size(t.item.size)+'</b><p><code>'+esc(t.item.digest)+'</code></p>'+
+    const job=svc.checks[t.id], valid=p.enabled&&p.preview?.item?.revision===t.item.revision
+    const progress=job?'<p data-verification="'+job.state+'">'+esc(labels[job.state])+' · 第 '+job.epoch+' 次领取 · '+size(job.verified)+' / '+size(t.item.size)+'</p><progress value="'+job.verified+'" max="'+t.item.size+'"></progress>':''
+    return '<div class="panel" data-cleanup="'+t.phase+'"><b>'+phases[t.phase]+' · '+size(t.item.size)+'</b>'+progress+'<p><code>'+esc(t.item.digest)+'</code></p>'+
       '<small>申请 '+esc(t.id)+' · 授权截止 '+esc(t.expires)+(t.eligible?' · 可执行时间 '+esc(t.eligible):'')+'</small><div class="row">'+
       (t.phase==='Requested'&&!t.mine?((valid?button('approve-storage','批准回收',t.id):'')+button('reject-storage','驳回',t.id)):'')+
       (t.mine&&['Approved','Requested'].includes(t.phase)?button('cancel-storage','撤回申请',t.id):'')+
-      (valid&&t.mine&&t.phase==='Approved'&&t.due?button('release-storage','复核并永久回收',t.id):'')+'</div></div>'
+      (!job&&valid&&t.mine&&t.phase==='Approved'&&t.due?button('release-storage','复核并永久回收',t.id):'')+'</div></div>'
   }).join('')+'</section>'
 }
 
@@ -448,7 +462,8 @@ function batchPanel(batch){
     '<button data-action="'+key+'" data-value="'+esc(value)+'">'+name+'</button>':''
   const list=s=>s.targets.map(t=>esc(t.name)+' · '+esc(t.domain)+' · '+esc(t.version)+' / '+esc(t.arch)+' · 工具 '+esc(t.executionArch)).join('<br>')
   const running=batch.tasks.some(t=>['Running','Queued','Cancelling'].includes(t.phase))
-  if(running)mediaPoll=setTimeout(()=>{if(model&&tab==='media'&&!busy)request()},3000)
+  const hashing=Object.values(model.planning.mediaStorage.pool.service.checks).some(j=>['Queued','Verifying','Committing'].includes(j.state))
+  if(running||hashing)mediaPoll=setTimeout(()=>{if(model&&tab==='media'&&!busy)request()},3000)
   const current=batch.status==='Ready', s=batch.summary,n=batch.need
   const blocked=running||batch.tasks.some(t=>t.phase==='Requested'&&t.revision===batch.revision)
   return '<section class="panel" id="media-batches"><div class="space"><h2>离线同步任务</h2><button data-refresh>刷新进度</button></div>'+

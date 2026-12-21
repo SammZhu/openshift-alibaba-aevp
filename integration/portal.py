@@ -233,6 +233,8 @@ def batch_checks(browser):
         request("request-storage","viewer",{},403)
         request("approve-storage","engineer",{},403)
         request("release-storage","reviewer",{},403)
+        assert "双域交接回执" in page.locator("#media-activity").inner_text()
+        assert "告警与恢复事件" in page.locator("#media-activity").inner_text()
         assert "只读，回收已关闭" in page.locator("#media-pool").inner_text()
         assert not page.locator("[data-action=request-storage]").count()
         request("request-media","viewer",{},403)
@@ -251,6 +253,11 @@ def batch_checks(browser):
         assert ("Job 已准入" in panel.inner_text())==bool(mirror)
         assert panel.locator("progress").get_attribute("value")==str(len(blobs))
         assert str(source) not in panel.inner_text()
+        # Other successful installations may already contribute frozen pins.
+        current=request()["planning"]["mediaStorage"]["pool"]["service"]["current"]
+        assert current >= len(blobs)
+        assert "维护依赖 "+str(current)+" 项" in page.locator("#media-activity").inner_text()
+        assert "活跃时段" in page.locator("#media-activity").inner_text()
         assert "次，入库 "+str(len(blobs))+" 次" in page.locator("#media-pool").inner_text()
         page.close()
 
@@ -287,6 +294,33 @@ def batch_checks(browser):
             page.locator("[data-action="+action+"-storage]").click()
             page.locator("[data-cleanup="+phase+"]").wait_for()
             assert not page.locator("[data-action=release-storage]").count()
+        from media_service import Replica
+        group = [Replica(server.spaces["south"]) for _ in range(2)]
+        for replica in group:
+            replica.start()
+        try:
+            for role,action,phase in [("engineer","request","Requested"),("reviewer","approve","Approved")]:
+                page.goto(server.origin)
+                page.locator("#key").fill(keys["south"][role])
+                page.locator("#login").click()
+                page.locator("nav [data-tab=media]").click()
+                page.locator("[data-action="+action+"-storage]").click()
+                page.locator("[data-cleanup="+phase+"]").wait_for()
+            with connect(media_worker.DATABASES["south"]) as db:
+                db.execute("UPDATE media_cleanup SET eligible=now()-interval '1 second' WHERE phase='Approved'")
+            page.goto(server.origin)
+            page.locator("#key").fill(keys["south"]["engineer"])
+            page.locator("#login").click()
+            page.locator("nav [data-tab=media]").click()
+            page.once("dialog",lambda dialog: dialog.accept())
+            page.locator("[data-action=release-storage]").click()
+            page.locator("[data-verification=Completed]").wait_for(timeout=30000)
+            assert "已回收" in page.locator("#media-activity").inner_text()
+            assert not (lab/"media"/"south"/"sha256"/key).exists()
+        finally:
+            for replica in group:
+                replica.shutdown.set()
+                replica.join()
         page.close()
 
 

@@ -4,6 +4,8 @@
 
 多集群批量提交和失败恢复见[批次操作](MEDIA-BATCH.md)。共享池启用时按[容量和回收指南](MEDIA-POOL.md)操作，新增内容走审批批次。下文单文件操作仅限未启用共享配额的演练。整套镜像、签名索引、库存对账和独立 Job 按[载荷同步指南](MEDIA-SYNC.md)操作。
 
+启用共享池后本机后台副本执行校验与回收。双域签名交接和管理库恢复按[恢复指南](MEDIA-RECOVERY.md)操作。独立 Job 不执行回收。
+
 ## 先做离线验收
 
 按[操作指南](OPERATIONS.md#运行形态切换)准备项目 Python 环境、PostgreSQL、Chrome 和固定版本 envtest 资产。从仓库根执行。第一条只需要项目 Python 依赖、Ansible 和 PostgreSQL，第二条开始使用已缓存的 API Server。若首次准备资产需要联网，按操作指南单独授权。

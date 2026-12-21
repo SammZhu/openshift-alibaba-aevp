@@ -1,0 +1,100 @@
+---
+- name: Transfer verified public and Apsara payloads without contacting a cloud
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require an explicit dual-domain handoff and independent trust
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - handoff_action in ['export','verify','rebuild']
+          - media_tenant in ['north','south']
+          - public_replica is match('^/') and apsara_replica is match('^/')
+          - public_replica != apsara_replica
+          - handoff_trust is match('^/')
+          - handoff_action != 'export' or (handoff_key is match('^/') and image_media is match('^/'))
+          - handoff_action != 'rebuild' or handoff_destination is match('^/')
+          - lookup('env','AEVP_MEDIA_INDEX') is match('^/')
+          - lookup('env','AEVP_PAYLOAD_REPORT') is match('^/')
+          - lookup('env','AEVP_READINESS_TRUST') is match('^/')
+    - name: Bind each domain to its assigned replica
+      ansible.builtin.set_fact:
+        replicas:
+          public: "{{ public_replica }}"
+          apsara: "{{ apsara_replica }}"
+    - name: Check destination absence before issuing new copies
+      when: handoff_action != 'verify'
+      block:
+        - ansible.builtin.stat:
+            path: "{{ item }}"
+            follow: false
+            get_checksum: false
+          loop: "{{ [public_replica, apsara_replica] if handoff_action == 'export' else [handoff_destination] }}"
+          register: targets
+        - ansible.builtin.assert:
+            that: not item.stat.exists
+          loop: "{{ targets.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+    - name: Publish separate signed content-addressed copies
+      when: handoff_action == 'export'
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_handoff.py, export,
+               "{{ media_tenant }}", "{{ item }}", "{{ image_media }}", "{{ handoff_trust }}",
+               "{{ replicas[item] }}", "{{ handoff_key }}"]
+        chdir: "{{ playbook_dir }}"
+      loop: [public, apsara]
+    - name: Authenticate both replicas and every object before accepting either
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_handoff.py, verify,
+               "{{ media_tenant }}", "{{ item }}", "{{ replicas[item] }}", "{{ handoff_trust }}", "", ""]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: receipts
+      loop: [public, apsara]
+    - name: Require the same signed inventory on both sides
+      ansible.builtin.assert:
+        that:
+          - (receipts.results[0].stdout | from_json).inventory == (receipts.results[1].stdout | from_json).inventory
+    - name: Restore an independent management host media tree
+      when: handoff_action == 'rebuild'
+      block:
+        - name: Allocate a private sibling of the new tree
+          ansible.builtin.tempfile:
+            state: directory
+            path: "{{ handoff_destination | dirname }}"
+            prefix: .aevp-restore-
+          register: restore_stage
+        - name: Reconstruct only graph-authorized paths and verify their bytes
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_handoff.py, rebuild,
+                   "{{ media_tenant }}", "{{ item }}", "{{ replicas[item] }}", "{{ handoff_trust }}",
+                   "{{ restore_stage.path }}/{{ item }}", ""]
+            chdir: "{{ playbook_dir }}"
+          loop: [public, apsara]
+          register: rebuilt
+        - name: Check both receipts before atomic publication
+          ansible.builtin.assert:
+            that: rebuilt.results[item].stdout == receipts.results[item].stdout
+          loop: [0, 1]
+        - name: Publish only the complete new layout
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_handoff.py, publish,
+                   "{{ restore_stage.path }}", "{{ handoff_destination }}"]
+            chdir: "{{ playbook_dir }}"
+      always:
+        - name: Discard only private, unpublished staging data
+          ansible.builtin.file:
+            path: "{{ restore_stage.path }}"
+            state: absent
+          when:
+            - restore_stage.path is defined
+            - restore_stage.path | dirname == handoff_destination | dirname
+            - (restore_stage.path | basename).startswith('.aevp-restore-')
+    - name: Report non-secret fingerprint and size for both domains
+      ansible.builtin.debug:
+        msg: "{{ item.stdout | from_json }}"
+      loop: "{{ receipts.results }}"
+      loop_control:
+        label: "{{ item.item }}"

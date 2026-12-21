@@ -5,12 +5,14 @@ import json
 import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 from threading import Barrier
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path("backend").resolve()))
 import media_worker as worker
 import media_pool as pool
+import media_service as service
 import media_batch as batch
 from ledger import connect
 from repository import Conflict
@@ -140,10 +142,78 @@ deny(act,"release",ref)
 policy["tenants"]["south"]["rollback"] = []
 save()
 act("release",ref)
+assert target.exists() and state()["service"]["checks"][ref["id"]]["state"] == "Queued"
+deny(act,"release",ref)
+with connect(south.database) as db:
+    db.execute("SELECT pg_advisory_xact_lock(%s)",(service.LOCK,))
+    assert not service.cycle(south,"standby")
+    token,_ = service.take(db,south,"former")
+with connect(south.database) as db:
+    assert service.cycle(south,"replacement",True)
+    deny(service.fence,db,token,"Verifying",0)
+monitor = state()["service"]
+assert monitor["checks"][ref["id"]]["state"]=="Completed" and monitor["checks"][ref["id"]]["epoch"]==2
+assert monitor["windows"] and monitor["alerts"][0]["detail"]=="Released"
 assert not target.exists() and state()["tasks"][0]["phase"] == "Released"
 deny(act,"release",ref)
 deny(worker.execute,*args)
 print("PASS: retention, rollback, audit, hardlinks, frozen plans, leases, grace, independent approval, one-shot release")
+
+# Simulate cancellation in the middle of a multi-chunk hash and loss of the
+# database commit after unlink. No automatic second deletion is permitted.
+def enqueue(blob):
+    victim, spec = seed(blob)
+    with patch.dict(os.environ,AEVP_MEDIA_POOL=""):
+        assert worker.execute(*spec)=="Published"
+    with connect(south.database) as db:
+        db.execute("UPDATE media_usage SET touched=now()-interval '60 days' WHERE digest=%s",(victim.name,))
+    act("request",dict(revision=state()["preview"]["item"]["revision"]))
+    job = dict(id=state()["tasks"][0]["id"])
+    act("approve",job,"bob")
+    with connect(south.database) as db:
+        db.execute("UPDATE media_cleanup SET eligible=now()-interval '1 second' WHERE id=%s",(job["id"],))
+    act("release",job)
+    return victim,job
+
+
+victim,job = enqueue(b"v"*(2*1024**2+1))
+chunks = []
+def cancel():
+    chunks.append(1)
+    if len(chunks)==2:
+        act("cancel",job)
+    return False
+
+
+service.cycle(south,"verify",stopped=cancel)
+assert victim.exists() and len(chunks)>=2
+assert state()["service"]["checks"][job["id"]]["state"]=="Failed"
+with connect(south.database) as db:
+    db.execute("UPDATE media_usage SET touched=now() WHERE digest=%s",(victim.name,))
+victim,job = enqueue(b"ambiguous release")
+original = pool.finalize
+def interrupt(*args):
+    original(*args)
+    raise RuntimeError("simulated crash before commit")
+
+
+with patch.object(pool,"finalize",interrupt):
+    try:
+        service.cycle(south,"lost")
+    except RuntimeError as e:
+        assert "simulated crash" in str(e)
+    else:
+        raise AssertionError("missing crash")
+assert not victim.exists()
+service.cycle(south,"new")
+assert state()["service"]["checks"][job["id"]]["state"]=="Interrupted"
+assert state()["service"]["alerts"][0]["detail"]=="CheckMissing"
+with connect(south.database) as db:
+    assert db.execute("SELECT phase FROM media_objects WHERE digest=%s",(victim.name,)).fetchone()==("Failed",)
+    db.execute("DELETE FROM media_objects WHERE digest=%s",(victim.name,))
+service.cycle(south,"sample",True)
+usage = pool.usage(root/"south")
+print("PASS: mid-hash revocation, interrupted commit, fenced recovery without replay")
 
 # Size the pool for exactly one reservation. The peer must observe the first commit.
 total = state()["limits"]["total"]
@@ -181,12 +251,27 @@ assert state()["limits"]["available"] < 100
 policy["tenants"]["south"]["quota"] = state()["limits"]["used"]*5//4
 save()
 assert state()["limits"]["water"] == "Warning"
+for _ in range(2):
+    service.cycle(south,"sample",True)
+assert [e["detail"] for e in state()["service"]["alerts"]].count("Warning")==1
+assert state(north)["service"]["current"]>0
+assert "measured" in state()
+# Successful deliveries protect the previous and current sets, with no manual pins.
+with connect(south.database) as db, db.transaction(force_rollback=True):
+    for index in range(3):
+        key = str(index)*64
+        db.execute("""INSERT INTO media_batches(id,revision,requester,reviewer,phase,summary,expires,updated)
+            VALUES (%s,%s,'a','b','Succeeded','{}',now(),now()+%s*interval '1 hour')""",(key[:24],key,index))
+        db.execute("INSERT INTO media_dependencies VALUES (%s,'demo','apsara',%s)",(key[:24],key))
+    assert set(service.dependencies(db))=={("2"*64,1),("1"*64,2)}
+
 policy["critical"] = policy["warning"]
 save()
 assert state()["status"] == "Unavailable"
 policy["critical"] = 90
 save()
 link.symlink_to(source)
+service.cycle(south,"sample",True)
 assert state()["status"] == "Unavailable"
 link.unlink()
 print("PASS: cross-database serialization, peak reservation, quotas, watermarks, fail closed on unsafe paths")

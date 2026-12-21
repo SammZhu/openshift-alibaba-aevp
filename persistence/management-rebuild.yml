@@ -1,0 +1,86 @@
+---
+- name: Require the independently approved manifest and private dump
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+    follow: false
+  register: approved_archive
+  failed_when: >-
+    not approved_archive.stat.isreg | default(false) or approved_archive.stat.wgrp or approved_archive.stat.woth
+  loop:
+    - "{{ recovery_archive }}.json"
+    - "{{ recovery_archive }}"
+- name: Check offline manifest identity before decoding it
+  ansible.builtin.assert:
+    that: approved_archive.results[0].stat.checksum == recovery_manifest_sha256
+- name: Read the approved manifest as data
+  ansible.builtin.slurp:
+    src: "{{ recovery_archive }}.json"
+  register: recovery_file
+- name: Validate the source database identity and checksum
+  ansible.builtin.set_fact:
+    recovery_record: "{{ recovery_file.content | b64decode | from_json }}"
+    recovered_db: "{{ 'aevp_a1' if media_tenant == 'north' else 'aevp_b2' }}"
+- ansible.builtin.assert:
+    that:
+      - recovery_record.format == 'aevp-pg/v1'
+      - recovery_record.database == recovered_db
+      - recovery_record.sha256 == approved_archive.results[1].stat.checksum
+      - recovery_record.fingerprint is match('^[a-f0-9]{64}$')
+- name: Allocate a new private instance with no external listener
+  ansible.builtin.tempfile:
+    state: directory
+    path: /tmp
+    prefix: aevp-recovery-
+  register: recovery_root
+- name: Rebuild with no Portal workers, dispatchers or cleanup replicas running
+  environment:
+    PGHOST: "{{ recovery_root.path }}"
+    PGUSER: aevp
+    PGPORT: '5432'
+    PGDATABASE: postgres
+    LC_ALL: C
+  block:
+    - ansible.builtin.command:
+        argv: ["{{ pg_bin }}/initdb", -D, "{{ recovery_root.path }}/data", -U, aevp,
+               --auth-local=trust, --auth-host=reject, --encoding=UTF8, --locale=C]
+    - ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ recovery_root.path }}/data", -l, "{{ recovery_root.path }}/server.log",
+               -o, "-c listen_addresses='' -k {{ recovery_root.path }} -p 5432", -w, start]
+      register: recovery_started
+    - ansible.builtin.command:
+        argv: ["{{ pg_bin }}/createdb", "{{ recovered_db }}"]
+    - name: Replay only the approved dump into the new database
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_restore", --single-transaction, --exit-on-error, --no-owner, --no-acl,
+               -d, "{{ recovered_db }}", "{{ recovery_archive }}"]
+    - name: Verify all ledger rows before any migration
+      ansible.builtin.include_tasks: operation.yml
+      vars:
+        operation: fingerprint
+        db_name: "{{ recovered_db }}"
+    - ansible.builtin.assert:
+        that: result.stdout == recovery_record.fingerprint
+    - name: Validate schema history on the recovered copy
+      ansible.builtin.include_tasks: operation.yml
+      vars:
+        operation: migrate
+        db_name: "{{ recovered_db }}"
+    - name: Report only receipt and unresolved job counts
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/psql", -XAt, -v, ON_ERROR_STOP=1, -d, "{{ recovered_db }}", -c,
+               "SELECT json_build_object('transfers',(SELECT count(*) FROM media_transfers),'pending',(SELECT count(*) FROM media_checks WHERE state IN ('Queued','Verifying','Committing')),'protected',(SELECT count(*) FROM media_pins))"]
+      register: recovery_counts
+      changed_when: false
+    - ansible.builtin.debug:
+        msg: "{{ recovery_counts.stdout | from_json }}"
+  always:
+    - name: Stop only the new instance
+      ansible.builtin.command:
+        argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ recovery_root.path }}/data", -m, fast, -w, stop]
+      when: recovery_started is defined and recovery_started is succeeded
+    - name: Discard the disposable copy without changing the source
+      ansible.builtin.file:
+        path: "{{ recovery_root.path }}"
+        state: absent
+      when: recovery_root.path is match('^/tmp/aevp-recovery-[a-zA-Z0-9_]+$')

@@ -24,7 +24,7 @@ def add(graph,key,size):
             and graph.setdefault(key,size)==size)
 
 
-def compile_batch(account,layout=None):
+def compile_batch(account,layout=None,dependencies=None):
     """Bind approval to the exact archive order, policy, target union and signed evidence."""
     cfg=releases.parse(releases.read(configured(account)))
     releases.fields(cfg,"tenant archives targets tools capacity reserve")
@@ -61,6 +61,8 @@ def compile_batch(account,layout=None):
             require("apsara/provenance/capa.json" in paths)
         if layout is not None:
             layout.update({path:key for path,key in paths.items() if path.startswith(domain+"/")})
+        if dependencies is not None:
+            dependencies[name,domain] = set(graphs[domain])
         for key,(size,_) in graphs[domain].items():
             add(graph,key,size)
             logical+=size
@@ -68,6 +70,8 @@ def compile_batch(account,layout=None):
             if layout is not None:
                 kind="client" if tool=="oc" else "install"
                 layout[f"tools/{version}/{runner}/openshift-{kind}-linux-{version}.tar.gz"]=key
+            if dependencies is not None:
+                dependencies[name,domain].add(key)
             tools.add(key)
             add(graph,key,cfg["tools"][key])
             logical+=graph[key]

@@ -25,7 +25,7 @@
       ansible.builtin.copy:
         dest: "{{ archive }}.json"
         mode: '0600'
-        content: "{{ {'format':'aevp-pg/v1','sha256':dump.stat.checksum,'fingerprint':result.stdout} | to_nice_json }}"
+        content: "{{ {'format':'aevp-pg/v1','database':db_name,'sha256':dump.stat.checksum,'fingerprint':result.stdout} | to_nice_json }}"
 
 - name: Recover into a new isolated database
   when: metadata_action == 'restore'
