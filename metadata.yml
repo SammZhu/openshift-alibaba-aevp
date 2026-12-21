@@ -139,10 +139,14 @@
                 var: media_test.stdout
             - ansible.builtin.include_tasks: backend/media-task.yml
               vars:
-                media_volume: "{{ lab }}/volume"
+                media_volume: "{{ lab }}/media"
                 media_tenant: north
                 media_worker_id: ansible-replay
                 media_policy: "{{ lab }}/local.json"
+            - ansible.builtin.include_tasks: backend/media-inventory.yml
+              vars:
+                media_tenant: south
+                media_inventory: audit
         - name: Start the isolated API or its integration tests
           ansible.builtin.include_tasks: backend/service.yml
           when: metadata_action in ['portal', 'api-test']

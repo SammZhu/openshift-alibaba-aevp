@@ -9,6 +9,7 @@
         that:
           - not ansible_check_mode
           - readiness_action in ['aap', 'images', 'payload', 'verify']
+          - media_index is not defined or (readiness_kind == 'payload' and media_index is match('^/') and media_index != readiness_report)
           - readiness_report is match('^/')
           - readiness_kind in ['aap','images','payload']
           - readiness_action == 'verify' or readiness_kind == readiness_action
@@ -32,12 +33,13 @@
           - "{{ readiness_trust }}"
           - "{{ build_trust | default('') }}"
           - "{{ build_identity | default('') }}"
+          - "{{ media_index | default('') }}"
         chdir: "{{ playbook_dir }}"
       no_log: true
     - name: Validate report against independent trust, time, scope and release lock
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", integration/probe.py, verify, "{{ readiness_kind }}",
-               "{{ readiness_report }}", "", "", "", "", "{{ readiness_trust }}"]
+               "{{ readiness_report }}", "", "", "", "", "{{ readiness_trust }}", "", "", "{{ media_index | default('') }}"]
         chdir: "{{ playbook_dir }}"
       changed_when: false
       register: attestation

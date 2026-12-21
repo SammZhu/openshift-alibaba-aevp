@@ -1,0 +1,16 @@
+---
+- ansible.builtin.assert:
+    that:
+      - media_inventory in ['import','audit']
+      - media_tenant in ['north','south']
+      - media_domain | default('public') in ['public','apsara']
+      - media_inventory != 'import' or image_media is match('^/')
+- name: Recheck the entire file store or populate it from a verified offline index
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_worker.py,
+           "{{ media_inventory }}", "{{ media_tenant }}", "{{ lab }}/media", inventory,
+           "{{ image_media | default('') }}", "{{ media_domain | default('public') }}"]
+    chdir: "{{ playbook_dir }}"
+  register: inventory_result
+- ansible.builtin.debug:
+    msg: "{{ inventory_result.stdout | from_json }}"

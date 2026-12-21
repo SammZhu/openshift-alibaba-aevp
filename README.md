@@ -20,6 +20,8 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
+**[载荷同步与缺口预估](docs/MEDIA-SYNC.md)**　准备机通过 Ansible 生成 oc-mirror v2 计划，经授权后按租户、域和架构复用缓存。完整发行载荷和 13 项配套镜像验签后，安装向导按目标预估缺失文件与空间。先执行 `ansible-playbook -i localhost, verify-operator-media.yml`。独立 Job 只渲染和验证准入，真实镜像导出及挂载尚待现场验证。
+
 **[Operator 共享介质演练](docs/OPERATOR-MEDIA.md)**　打开「版本与介质 → 介质库存与引用」查看按租户汇总的文件、OCI 清单、OSS/S3 对象和冻结计划保护情况。运行 `ansible-playbook -i localhost, verify-operator-media.yml` 可在 PostgreSQL 实验环境验证并发领取、接管和旧任务拒写。临时 API 验证 RWX 声明和 Pod 准入，未调度真实 Pod。
 
 **[准备机介质缓存](docs/MEDIA-CACHE.md)**　通过 ocp-media.yml 先核对现有归档，只下载缺失内容。以 SHA-256 复用客户端和安装器，支持并发去重、引用保护与容量检查。运行 `ansible-playbook -i localhost, ocp-media.yml -e media_action=inventory` 可核对已初始化的默认库。当前范围为单机准备阶段。

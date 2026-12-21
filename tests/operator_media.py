@@ -11,6 +11,8 @@ import sys
 import threading
 import time
 
+import os
+from unittest.mock import patch
 import psycopg
 sys.path.insert(0,str(Path("backend").resolve()))
 import media_worker as worker
@@ -23,7 +25,7 @@ from release_io import MANIFEST
 lab = Path(sys.argv[1]).resolve()
 assert lab.name.startswith("media-regression-")
 db_name = worker.DATABASES["north"]
-volume = lab/"volume"
+volume = lab/"media"
 calls = Counter()
 payload = b"private fixture"
 objects = {"/oss/cli":payload, "/bucket/cache":b"s3 archive", "/bad":b"wrong bytes"}
@@ -68,7 +70,22 @@ class Source(BaseHTTPRequestHandler):
             self.send_header("Location","/denied")
             self.end_headers()
             return
-        self.send_response(200)
+        if path.startswith("/resume"):
+            if calls[path]==1:
+                self.send_response(200)
+                self.send_header("Content-Length",str(len(data)))
+                self.end_headers()
+                self.wfile.write(data[:5])
+                return
+            assert self.headers["Range"]=="bytes=5-"
+            if path!="/resume-full":
+                self.send_response(206)
+                self.send_header("Content-Range",f"bytes {6 if path=='/resume-bad' else 5}-{len(data)-1}/{len(data)}")
+                data=data[5:]
+            else:
+                self.send_response(200)
+        else:
+            self.send_response(200)
         self.send_header("Content-Length",str(len(data)))
         self.send_header("Content-Type",kind)
         self.end_headers()
@@ -126,6 +143,20 @@ with ThreadingHTTPServer(("127.0.0.1",0),Source) as server:
     assert execute(image)=="ManifestVerified"
     deny(execute,dict(image,arch="arm64"))
     assert execute(image)=="ManifestVerified"
+    for path in ("/resume","/resume-full","/resume-bad"):
+        objects[path]=path.encode()+b" fixture"
+        key=digest(objects[path])
+        spec=dict(s3,path=path,digest=key)
+        ticket(origin+path+"?signature=private-fixture")
+        deny(execute,spec)
+        part=volume/"north"/"partial"/key
+        assert part.read_bytes()==objects[path][:5]
+        if path=="/resume-bad":
+            deny(execute,spec)
+            assert not (volume/"north"/"sha256"/key).exists()
+        else:
+            assert execute(spec,"new-worker")=="Published" and not part.exists()
+            assert (volume/"north"/"sha256"/key).read_bytes()==objects[path]
     server.shutdown()
 
 local=lab/"local"
@@ -136,12 +167,30 @@ assert execute(spec)=="Published"
 local.unlink()
 assert execute(spec)=="Reused"
 cached=volume/"north"/"sha256"/spec["digest"]
+baseline=worker.reconcile("north",volume,"audit")["Failed"]
 cached.chmod(0o600)
 cached.write_bytes(b"corrupt")
 deny(execute,spec)
 with connect(db_name) as db:
     assert store.snapshot(db)["stores"]["PVC"]["failed"] >= 1
+assert worker.reconcile("north",volume,"audit")["Failed"]==baseline+1
 cached.unlink()
+assert worker.reconcile("north",volume,"audit")["Failed"]==baseline+1
+orphan=volume/"north"/"sha256"/digest(b"orphan")
+orphan.write_bytes(b"orphan")
+assert worker.reconcile("north",volume,"audit")["Verified"]>=1
+with connect(db_name) as db:
+    graph={orphan.name:(6,"public/a/config"),spec["digest"]:(16,"public/b/config")}
+    need=store.estimate(db,graph,12)
+    assert need["missing"]==1 and need["bytes"]==16 and need["shortfall"]==20
+    assert store.estimate(db,{orphan.name:(7,"p")},0)["missing"]==1
+profile=lab/"profile.json"
+profile.write_bytes(encode(dict(host="db.example.test",port=5432,tenant="north",password="fixture")))
+with patch.dict(os.environ,AEVP_MEDIA_DATABASE_FILE=str(profile)),patch("media_db.psycopg.connect") as db:
+    deny(worker.connect,worker.DATABASES["south"])
+    assert not db.called
+    worker.connect(db_name)
+    assert db.call_args.kwargs["sslmode"]=="verify-full" and db.call_args.kwargs["user"]=="aevp_a1_media"
 local.write_bytes(b"customer archive")
 assert execute(spec)=="Published"
 with connect(worker.DATABASES["south"]) as db:
@@ -196,3 +245,28 @@ with connect(db_name) as db, db.transaction(force_rollback=True):
             deny(db.execute,statement)
     store.verify_pins(db,"test",doc)
 print("PASS: migrated pre-existing plan, protected mirror, payload and tool archives")
+
+
+from release_checks import test as release_fixture
+
+
+def import_check(media,report,graph):
+    wizard=dict(gate=dict(reports=dict(payload=report)))
+    def need():
+        with connect(worker.DATABASES["south"]) as db:
+            return store.preflight(db,wizard,volume)["domains"]["apsara"]
+    before=need()
+    assert before["missing"]==len(graph) and before["bytes"]==sum(size for size,_ in graph.values())
+    assert worker.reconcile("south",volume,"load",media,"apsara")==dict(Verified=len(graph),Failed=0,Busy=0)
+    assert not need()["missing"]
+    cache=volume/"south"/"sha256"
+    key=next(iter(graph))
+    (cache/key).unlink()
+    assert worker.reconcile("south",volume,"audit")["Failed"]==1 and need()["missing"]==1
+    assert worker.reconcile("south",volume,"resume",media,"apsara")["Verified"]==len(graph)
+    assert not need()["missing"]
+
+
+(lab/"fixture").mkdir()
+release_fixture(lab/"fixture",import_check)
+print("PASS: verified graph import, missing file, single-object repair and wizard preflight")

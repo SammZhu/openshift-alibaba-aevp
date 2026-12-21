@@ -13,13 +13,12 @@ import time
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"persistence"))
-from ledger import connect
+from media_db import connect, DATABASES
 from media_store import claim, finish, renew, require
 from releases import check, fields, parse, read, SHA
 import release_io
 
-LIMIT = 512 * 1024**2
-DATABASES = {"north":"aevp_a1","south":"aevp_b2"}
+LIMIT = 16 * 1024**3
 
 
 def directory(path):
@@ -51,7 +50,7 @@ def verify_file(path, digest, pulse):
         return copy(source,digest,pulse)
 
 
-def object_get(spec, ticket, ca, output, pulse):
+def object_get(spec, ticket, ca, output, pulse, partial):
     # The issuer supplies a short-lived GET URL. Preserve its exact request target.
     fields(spec,"store origin path digest")
     origin = urlsplit(spec["origin"])
@@ -64,21 +63,64 @@ def object_get(spec, ticket, ca, output, pulse):
     check(url.scheme=="https" and url.netloc==origin.netloc and url.path==path and not url.fragment and url.query)
     tls = ssl.create_default_context(cadata=read(ca,131072).decode() if ca else None)
     conn = http.client.HTTPSConnection(origin.hostname,origin.port or 443,context=tls,timeout=20)
-    try:
-        conn.request("GET",url.path+"?"+url.query,headers={"Accept-Encoding":"identity"})
-        response = conn.getresponse()
-        check(response.status==200 and response.getheader("Content-Encoding","identity")=="identity"
-              and not response.getheader("Content-Range"))
-        length = response.getheader("Content-Length")
-        check(not length or 0 < int(length) <= LIMIT)
-        size = copy(response,spec["digest"],pulse,output)
-        check(not length or size == int(length))
-        return size
-    finally:
-        conn.close()
+    # A digest identifies the immutable bytes, including after ticket rotation.
+    # Hold a non-blocking file lock across the transfer, never a database row lock.
+    from fcntl import flock, LOCK_EX, LOCK_NB
+    fd=os.open(partial,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    with os.fdopen(fd,"r+b") as stream:
+        st=os.fstat(fd)
+        check(stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==os.getuid()
+              and not st.st_mode & 0o077)
+        flock(fd,LOCK_EX|LOCK_NB)
+        offset=stream.seek(0,2)
+        check(offset<=LIMIT)
+        headers={"Accept-Encoding":"identity"}
+        if offset:
+            headers["Range"]=f"bytes={offset}-"
+        try:
+            conn.request("GET",url.path+"?"+url.query,headers=headers)
+            response=conn.getresponse()
+            check(response.getheader("Content-Encoding","identity")=="identity"
+                  and not response.getheader("Transfer-Encoding"))
+            if response.status==416 and offset:
+                # Crash between the final write and publication.
+                stream.seek(0)
+                try:
+                    return copy(stream,spec["digest"],pulse,output)
+                finally:
+                    stream.truncate(0)
+            length=int(response.getheader("Content-Length","0"))
+            check(0<length<=LIMIT)
+            if response.status==200:
+                check(not response.getheader("Content-Range"))
+                stream.seek(0)
+                stream.truncate()
+                offset=0
+            else:
+                total=offset+length
+                check(response.status==206 and offset and total<=LIMIT
+                      and response.getheader("Content-Range")==f"bytes {offset}-{total-1}/{total}")
+            remaining=length
+            while remaining:
+                chunk=response.read(min(1024**2,remaining))
+                if not chunk:
+                    raise OSError("interrupted transfer")
+                pulse()
+                stream.write(chunk)
+                remaining-=len(chunk)
+            stream.flush()
+            os.fsync(fd)
+            stream.seek(0)
+            try:
+                return copy(stream,spec["digest"],pulse,output)
+            except ValueError:
+                stream.truncate(0)
+                raise
+        finally:
+            conn.close()
 
 
-def execute(account, folder, spec, worker, network=False, ticket="", ca=""):
+def execute(account, folder, spec, worker, network=False, ticket="", ca="", refresh=False):
     database = DATABASES[account]
     store, digest = spec["store"], spec["digest"]
     check(re.fullmatch(SHA,digest) and store in ("PVC","OSS","S3","OCI"))
@@ -91,15 +133,16 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca=""):
         check(network)
     root = Path(folder)
     volume = root/account
-    for path in (root,volume,volume/"sha256",volume/"staging"):
+    for path in (root,volume,volume/"sha256",volume/"staging",volume/"partial"):
         directory(path)
     dest = volume/"sha256"/digest
+    partial=volume/"partial"/digest
     backend = "OCI" if store == "OCI" else "PVC"
     def acquire(key, refresh=False):
         with connect(database) as db:
             return claim(db,key,digest,worker,refresh)
 
-    token = acquire(backend, refresh=backend=="OCI" or not os.path.lexists(dest))
+    token = acquire(backend, refresh=refresh or backend=="OCI" or not os.path.lexists(dest))
     if not token:
         with connect(database) as db:
             row = db.execute("""SELECT phase,generation FROM media_objects WHERE store=%s AND digest=%s
@@ -158,12 +201,13 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca=""):
                         check(stat.S_ISREG(st.st_mode) and not st.st_mode & 0o022 and 0 < st.st_size <= LIMIT)
                         size = copy(source,digest,pulse,out)
                 else:
-                    size = object_get(spec,ticket,ca,out,pulse)
+                    size = object_get(spec,ticket,ca,out,pulse,partial)
                 out.flush()
                 os.fchmod(out.fileno(),0o440)
                 os.fsync(out.fileno())
             def publish():
                 os.link(tmp,dest)
+                partial.unlink(missing_ok=True)
                 fd = os.open(dest.parent,os.O_DIRECTORY|os.O_RDONLY)
                 try:
                     os.fsync(fd)
@@ -189,10 +233,56 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca=""):
             tmp.unlink(missing_ok=True)
 
 
+def reconcile(account,folder,worker,source=None,domain=None):
+    """Audit all published replicas or import one verified graph. Never delete bytes."""
+    database=DATABASES[account]
+    root=Path(folder)
+    volume=root/account
+    cache=volume/"sha256"
+    for path in (root,volume,cache):
+        directory(path)
+    if source:
+        import readiness
+        report=readiness.reports()["payload"]
+        stamp,graphs=readiness.inventory(report)
+        check(stamp==report["inventory"] and source.is_absolute() and source.resolve(strict=True)==source)
+        wanted={key:source/path for key,(_,path) in graphs[domain].items()}
+    else:
+        with connect(database) as db:
+            wanted={key:cache/key for key, in db.execute("SELECT digest FROM media_objects WHERE store='PVC'")}
+        wanted.update({p.name:p for p in cache.iterdir() if re.fullmatch(SHA,p.name)})
+    counts=dict(Verified=0,Busy=0,Failed=0)
+    for key,candidate in sorted(wanted.items()):
+        try:
+            status=execute(account,root,dict(store="PVC",digest=key,source=str(candidate)),worker,refresh=True)
+            counts["Busy" if status=="Busy" else "Verified"]+=1
+        except (ValueError,OSError):
+            counts["Failed"]+=1
+    return counts
+
+
 if __name__=="__main__":
     try:
+        if sys.argv[1] in ("audit","import"):
+            mode,account,folder,worker,source,domain=sys.argv[1:]
+            counts=reconcile(account,folder,worker,Path(source) if mode=="import" else None,domain)
+            print(json.dumps(counts))
+            sys.exit(1 if counts["Failed"] or counts["Busy"] else 0)
         account, folder, config, worker, network, ticket, ca = sys.argv[1:]
-        status = execute(account,folder,parse(read(config)),worker,network=="yes",ticket,ca)
+        policy=parse(read(config))
+        if os.environ.get("AEVP_MEDIA_DATABASE_FILE"):
+            check((network=="yes")==(policy["store"]!="PVC"))
+            if policy["store"]=="PVC":
+                check(Path(policy["source"]).resolve(strict=True).is_relative_to("/media/source"))
+            if network=="yes":
+                with tempfile.NamedTemporaryFile() as private:
+                    private.write(read(ticket,16384))
+                    private.flush()
+                    status=execute(account,folder,policy,worker,True,private.name,ca)
+            else:
+                status=execute(account,folder,policy,worker)
+        else:
+            status=execute(account,folder,policy,worker,network=="yes",ticket,ca)
         print(json.dumps(dict(status=status)))
     except Exception:
         sys.exit("Media verification failed. Check access, pinned digest, shared volume and lease.")

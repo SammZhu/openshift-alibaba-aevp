@@ -55,3 +55,43 @@ def inspect(admin, namespace, uid):
         raise Conflict()
     return dict(mode="ReadWriteMany", capacity=CAPACITY, scratch="1Gi",
                 phase=item.get("status",{}).get("phase","Pending"), admission="DryRun")
+
+
+def job(namespace, account, image, name, action, network=False, domain="public"):
+    """Render for administrator review. No token, no API permissions, no inline credentials."""
+    import re
+    if (account not in ("north","south") or domain not in ("public","apsara") or action not in ("audit","fetch","import")
+            or not all(re.fullmatch("[a-z][a-z0-9-]{0,48}[a-z0-9]",s) for s in (namespace,name))
+            or not re.fullmatch(r"[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}",image)
+            or (network and action!="fetch")):
+        raise ValueError("invalid media job")
+    template=pod(namespace,True)
+    spec=template["spec"]
+    c=spec["containers"][0]
+    spec.update(activeDeadlineSeconds=14400)
+    c.update(name="worker",image=image,imagePullPolicy="IfNotPresent",
+             resources=dict(requests=dict(cpu="100m",memory="128Mi"),limits=dict(cpu="2",memory="1Gi")),
+             command=["/opt/venv/bin/python","-E","-B","/opt/aevp/backend/media_worker.py"])
+    c["env"]=[dict(name="AEVP_MEDIA_DATABASE_FILE",value="/run/media-db/db.json")]
+    def secret(label,secret_name,files):
+        spec["volumes"].append(dict(name=label,secret=dict(secretName=secret_name,defaultMode=0o440)))
+        for file in files:
+            c["volumeMounts"].append(dict(name=label,subPath=file,mountPath="/run/"+label+"/"+file,readOnly=True))
+    secret("media-db","aevp-media-db-"+account,["db.json","ca.pem"])
+    base="/media/data"
+    c["volumeMounts"][0].update(mountPath=base,subPath="data")
+    if action=="import" or (action=="fetch" and not network):
+        c["volumeMounts"].append(dict(name="media",mountPath="/media/source",subPath="source",readOnly=True))
+    if action=="fetch":
+        secret("media-input",name+"-input",["policy.json"]+(["ticket","ca.pem"] if network else []))
+        c["args"]=[account,base,"/run/media-input/policy.json",name,"yes" if network else "no",
+                   "/run/media-input/ticket" if network else "","/run/media-input/ca.pem" if network else ""]
+    elif action=="import":
+        secret("media-input",name+"-input",["index","report","trust.pem"])
+        for var,file in [("AEVP_MEDIA_INDEX","index"),("AEVP_PAYLOAD_REPORT","report"),("AEVP_READINESS_TRUST","trust.pem")]:
+            c["env"].append(dict(name=var,value="/run/media-input/"+file))
+        c["args"]=["import",account,base,name,"/media/source",domain]
+    else:
+        c["args"]=["audit",account,base,name,"",""]
+    return dict(apiVersion="batch/v1",kind="Job",metadata=dict(name=name,namespace=namespace),
+                spec=dict(backoffLimit=0,template=dict(spec=spec)))

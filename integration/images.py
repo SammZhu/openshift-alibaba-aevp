@@ -9,7 +9,7 @@ from delivery import require
 from readiness import CCM_IMAGE, CCM_REVISION
 
 
-def scan(folder, arch, locked, manifest_only=False):
+def scan(folder, arch, locked, manifest_only=False, inventory=None):
     require(folder.is_dir() and not folder.is_symlink())
     blobs = {}
     for path in folder.iterdir():
@@ -31,12 +31,19 @@ def scan(folder, arch, locked, manifest_only=False):
     document = transfer.decode(manifest[2])
     cfg, used = transfer.inspect(document,blobs,arch)
     require(used == blobs.keys())
+    if inventory is not None:
+        files = dict(blobs, **{"manifest.json":manifest})
+        if index:
+            files["index.json"] = index
+        objects = inventory.setdefault(folder.name, {})
+        for name,(digest,size,_) in files.items():
+            objects[name] = [digest,size]
     if manifest_only:
         return document
     return cfg.get("Labels") or {}
 
 
-def verify(media, arch, domains, pins):
+def verify(media, arch, domains, pins, inventory=None):
     require(arch in ("amd64","arm64") and media.is_absolute() and media.resolve(strict=True) == media)
     public = dict(capa=pins["capa"]["image"],csi=pins["csi"]["image"],ccm=CCM_IMAGE)
     revisions = dict(capa=pins["capa"]["commit"],csi=pins["csi"]["commit"],ccm=CCM_REVISION)
@@ -54,7 +61,7 @@ def verify(media, arch, domains, pins):
         for name,row in entries.items():
             require(set(row) == {"version","digest"} and row["version"] == versions[name])
             locked = row["digest"]
-            labels = scan(folder/name,arch,locked)
+            labels = scan(folder/name,arch,locked,inventory=inventory.setdefault(domain, {}) if inventory is not None else None)
             if name == "ocp":
                 continue
             if name not in public:

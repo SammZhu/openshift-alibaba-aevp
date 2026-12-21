@@ -88,6 +88,8 @@ class Workspace:
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
             assessment['mediaStorage'] = media_store.snapshot(db)
+            assessment['mediaStorage']['preflight'] = media_store.preflight(
+                db, assessment['wizard'], self.lab/'media' if (self.lab/'media').is_dir() else self.lab)
             if self.mirror:
                 assessment['mediaStorage']['volume'] = self.mirror.volume(self.account)
             install_gate.decorate(db, self, assessment, actor)

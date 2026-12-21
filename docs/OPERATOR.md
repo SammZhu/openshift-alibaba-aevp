@@ -4,7 +4,7 @@
 
 ## 共享介质
 
-[介质操作与验收](OPERATOR-MEDIA.md)覆盖命名空间独立的 RWX 声明、工作 Pod 准入预检、共享 PostgreSQL 租约和冻结计划保护。此功能在源码 Portal 的临时 API 中演练，保持独立 OLM 管理器的权限边界。尚需验证真实 CSI 挂载和跨节点接管。
+[介质操作与验收](OPERATOR-MEDIA.md)覆盖命名空间独立的 RWX 声明、工作 Pod 准入预检、[独立 Job 离线验证](MEDIA-SYNC.md)、共享 PostgreSQL 租约和冻结计划保护。此功能在源码 Portal 的临时 API 中演练，保持独立 OLM 管理器的权限边界。尚需验证真实 CSI 挂载和跨节点接管。
 
 ## 当前边界
 
