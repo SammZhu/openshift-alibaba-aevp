@@ -10,14 +10,17 @@
   loop_control:
     loop_var: tenant_database
 - name: Reconcile approved media before serving the optional Operator lab
-  when: media_policy is defined
+  when: media_policy is defined or media_inventory is defined
   block:
     - ansible.builtin.assert:
         that:
           - portal_runtime | default('Standalone') == 'Operator'
           - metadata_action == 'portal'
           - not sidecar
+    - ansible.builtin.include_tasks: media-inventory.yml
+      when: media_inventory is defined
     - ansible.builtin.include_tasks: media-task.yml
+      when: media_policy is defined
       vars:
         media_volume: "{{ lab }}/media"
 - name: Initialize HTTPS and shared session storage in the temporary private directory

@@ -221,6 +221,8 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
+[载荷和增量同步操作](MEDIA-SYNC.md)提供准备机计划、授权导出、签名清单、逐租户导入和全量对账。先在安装向导查看所选版本、架构和域的镜像缺口。签名索引不匹配或过期须重新验签并复算。无索引时容量未知，不能视为齐备。独立 Job 只生成审核文件。
+
 [Operator 共享介质指南](OPERATOR-MEDIA.md)说明如何用管理员策略在启动时复用准备机归档或核验只读仓库。未配置时仍可打开「版本与介质」查看库存与冻结计划保护数量。共享卷声明由临时控制面创建，实际内容使用本地模拟目录。
 
 返回默认形态时运行以下命令。

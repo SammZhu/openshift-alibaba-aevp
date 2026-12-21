@@ -82,15 +82,16 @@ def exact(folder,names):
     require(folder.is_dir() and not folder.is_symlink() and {f.name for f in folder.iterdir()} == set(names))
 
 
-def verify(media, arch, domains, pins, trust, report_key, builder):
+def verify(media, arch, domains, pins, trust, report_key, builder, inventory=None):
     summary = {}
     base = {"ocp","core","plugin","capa","csi","ccm"}
     companions = dict(COMPANIONS["sidecars"],bundle=pins["csi"]["tag"],catalog=pins["csi"]["tag"])
     require(all(row.keys()==base|companions.keys() for row in domains.values()))
-    images.verify(media,arch,{k:{n:v[n] for n in base} for k,v in domains.items()},pins)
+    images.verify(media,arch,{k:{n:v[n] for n in base} for k,v in domains.items()},pins,inventory)
     common = {}
     for domain,entries in domains.items():
         folder = media/domain
+        files = inventory[domain] if inventory is not None else None
         private = domain=="apsara"
         exact(folder,entries.keys()|{"payload"}|({"provenance"} if private else set()))
         for name,version in companions.items():
@@ -98,13 +99,14 @@ def verify(media, arch, domains, pins, trust, report_key, builder):
             require(row.keys()=={"digest","version"} and row["version"]==version)
             locked = row["digest"]
             require(common.setdefault(name,locked)==locked and (name not in ("bundle","catalog") or locked==COMPANIONS[name]))
-            images.scan(folder/name,arch,locked)
+            images.scan(folder/name,arch,locked,inventory=files)
         require(len({v["digest"] for v in entries.values()})==len(entries))
         manifest = images.scan(folder/"ocp",arch,entries["ocp"]["digest"],manifest_only=True)
         refs = metadata(folder/"ocp",manifest,entries["ocp"]["version"])
         exact(folder/"payload",refs)
+        tags = files.setdefault("payload",{}) if files is not None else None
         for name,ref in refs.items():
-            images.scan(folder/"payload"/name,arch,ref.split("@")[1])
+            images.scan(folder/"payload"/name,arch,ref.split("@")[1],inventory=tags)
         signer = provenance(folder,arch,entries,pins,trust,report_key,builder) if private else None
         summary[domain] = dict(version=entries["ocp"]["version"],lock=fingerprint(entries),images=len(refs),references=fingerprint(refs),
                                release=entries["ocp"]["digest"],provenance=signer,

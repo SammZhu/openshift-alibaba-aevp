@@ -4,3 +4,13 @@
   vars:
     metadata_action: media-test
     lab_name: media-regression
+
+- name: Rehearse mirror planning, incremental cache and Job rendering without an external registry
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/media_sync.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false

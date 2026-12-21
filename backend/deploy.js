@@ -113,6 +113,16 @@ function selectEnvironments(p){
         '<b>'+(chosen?'✓　':'＋　')+cloudLabel(x)+'</b><span>'+esc(x.slot)+'/lab · '+(ref.state==='Active'?'已授权 v'+ref.version:'待授权')+'</span></button>'
     }).join('')+'</div><label>网络关系'+selectBox('deploy-network',['isolated','shared'],draft.hubMode,{isolated:'隔离双域',shared:'共享网络'})+'</label>'
 }
+function mediaNeed(p,x,domain){
+  const index=p.mediaStorage.preflight
+  if(!x.version)return '选择版本后预估镜像缺口'
+  if(index.status==='Rejected')return '介质签名清单复核失败，请重新验签'
+  if(index.arch!==x.targetArch||index.versions?.[domain]!==x.version)return '缺少匹配的签名清单，镜像缺口和空间待核实'
+  const r=index.domains[domain], size=n=>Math.ceil(n/1048576).toLocaleString()+' MiB'
+  return '镜像文件缺 '+r.missing+' / '+r.objects+' · 需补 '+size(r.bytes)+' · 暂存 '+size(r.scratch)+
+    ' · 本地可用 '+size(r.free)+(r.shortfall?' · 空间不足 '+size(r.shortfall):' · 当前可容纳')+
+    (r.examples.length?' · 缺失示例 '+esc([...new Set(r.examples)].join('、')):'')+'。不含工具、解包与离线归档'
+}
 function configureTarget(p){
   const x=draft.clusters[activeDraft], priv=privateSlot(x)
   const available=Object.keys(p.wizard.releases).filter(v=>!mediaReason(p.wizard,v,x.targetArch,priv?'apsara':'public'))
@@ -136,6 +146,7 @@ function configureTarget(p){
     '</div><div class="feedback">'+x.zone+' 区 × '+x.rep+' 台 = '+x.zone*x.rep+' 台 Worker　·　'+
     (x.version?esc(mediaReason(p.wizard,x.version,x.targetArch,priv?'apsara':'public')||lifecycle[p.wizard.media.matrix[x.version]?.state])+' · ':'')+
     '工具执行架构 '+esc(p.wizard.gate.environment?.arch??'待核对')+' · '+(x.version?cacheLabel[p.wizard.releases[x.version]]??'版本已移除':'待选择')+'。缺包时按随包指南导入后刷新。<br>'+
+    '<span id="media-need">'+mediaNeed(p,x,priv?'apsara':'public')+'</span><br>'+
     (x.verify?'已预留 CSI 验收容量':'仅平台检查，九项验收需先选云盘验证并重新审批')+'<br>'+
     '首区临时 +1 · Worker 系统盘 40 GiB · 10 后审批创建身份 → 12 登记 → 巡检<br>'+
     (x.executor==='AAP'?'工作流模板 '+(priv?42:41)+' · 本机模拟控制器':'无需 AAP、ACM 或 GitOps')+'</div>'
@@ -406,6 +417,8 @@ function storagePanel(){
   return '<section class="panel" id="media-storage"><h2>介质库存与引用</h2><p>'+
     (v?'Operator 演练 · RWX '+esc(v.capacity)+' · '+esc(v.phase)+' · 临时卷上限 '+esc(v.scratch)+' · 读写隔离已预检':
        '独立模式 · 准备机库存通过 Ansible 核对')+'</p><div class="depGrid">'+cards+'</div>'+
+    '<p>载荷文件清单 · '+({Verified:'已验签',Rejected:'复核失败',Missing:'待导入'}[s.preflight.status])+
+    ' · 安装向导按目标域、版本和架构估算缺口</p>'+
     '<p>'+s.plans+' 个冻结计划保护 '+s.protected+' 个不同摘要</p>'+
     '<small>按租户统计最近一小时核验结果。引用可先于文件登记。卷预检不能证明实际挂载，仓库清单不计入文件容量。</small></section>'
 }

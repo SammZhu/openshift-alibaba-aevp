@@ -51,7 +51,7 @@ def layer(name,data):
     return stream.getvalue()
 
 
-def test(folder):
+def test(folder,importer=None):
     media=folder/"media"
     domain=media/"apsara"
     signer,builder=Ed25519PrivateKey.generate(),Ed25519PrivateKey.generate()
@@ -87,16 +87,19 @@ def test(folder):
     # The real lock must reject a synthetic bundle/catalog through both entry points.
     rejected=dict(readiness_kind="payload",readiness_action="payload",readiness_report=args[2],readiness_trust=args[7],
                   readiness_policy=args[1],readiness_key=args[3],image_media=args[6],build_trust=args[8],build_identity=args[9])
-    run=subprocess.run([str(Path(sys.executable).with_name("ansible-playbook")),"-i","localhost,","readiness.yml",
-                        "-e",json.dumps(rejected)],capture_output=True,text=True)
-    assert run.returncode and "Check local images" in run.stdout and not Path(args[2]).exists()
+    if importer is None:
+        run=subprocess.run([str(Path(sys.executable).with_name("ansible-playbook")),"-i","localhost,","readiness.yml",
+                            "-e",json.dumps(rejected)],capture_output=True,text=True)
+        assert run.returncode and "Check local images" in run.stdout and not Path(args[2]).exists()
     reject(probe.run,*args)
     with patch.dict(payload.COMPANIONS,{k:entries[k]["digest"] for k in ("bundle","catalog")}):
-        probe.run(*args)
-        cli=[str(Path(sys.executable).with_name("ansible-playbook")),"-i","localhost,","readiness.yml","-e"]
-        params=dict(readiness_kind="payload",readiness_action="verify",readiness_report=args[2],readiness_trust=args[7])
-        checked=subprocess.run(cli+[json.dumps(params)],capture_output=True,text=True)
-        assert checked.returncode==0 and "Verified" in checked.stdout,checked.stdout[-600:]
+        index=folder/"media-index"
+        probe.run(*args,str(index))
+        if importer is None:
+            cli=[str(Path(sys.executable).with_name("ansible-playbook")),"-i","localhost,","readiness.yml","-e"]
+            params=dict(media_index=str(index),readiness_kind="payload",readiness_action="verify",readiness_report=args[2],readiness_trust=args[7])
+            checked=subprocess.run(cli+[json.dumps(params)],capture_output=True,text=True)
+            assert checked.returncode==0 and "Verified" in checked.stdout and "objects" in checked.stdout,checked.stdout[-600:]
         report=r.verify("payload",args[2],args[7])
         assert report["versions"] == {"apsara":"4.20.50"}
         assert report["summary"]["apsara"]["images"]==3 and report["summary"]["apsara"]["provenance"]
@@ -104,6 +107,23 @@ def test(folder):
             guard=install_guard.baseline()
             assert guard["rehearsal"] and not guard["live"]
             assert r.covers(guard,"apsara","Local") and not r.covers(guard,"public","Local")
+        with patch.dict(os.environ,AEVP_READINESS_TRUST=args[7],AEVP_PAYLOAD_REPORT=args[2],AEVP_MEDIA_INDEX=str(index)):
+            from media_store import digests
+            actual=r.reports()["payload"]
+            stamp,graph=r.inventory(actual)
+            assert actual["inventory"]==stamp and len(graph["apsara"])>30
+            for sha,(size,path) in graph["apsara"].items():
+                data=(media/path).read_bytes()
+                assert len(data)==size and r.sha256(data).hexdigest()==sha
+            item=dict(toolchain=dict(archives={}),compatibility=dict(mirror=None),route=dict(domain="apsara"))
+            deployment=dict(items=[item],gate=dict(reports=dict(payload=actual)))
+            assert digests(dict(result=dict(deployment=deployment)))==graph["apsara"].keys()
+            if importer:
+                importer(media,actual,graph["apsara"])
+            packet=json.loads(index.read_bytes())
+            packet["body"]["files"]["apsara"]["ocp"]["manifest.json"][1]+=1
+            index.write_bytes(r.encode(packet))
+            assert r.reports()["payload"]["status"]=="Rejected"
         check=(media,"amd64",dict(apsara=entries),pins,args[8],signer.public_key(),args[9])
         # A catalogued but different release cannot attest the same metadata.
         changed = dict(entries, ocp=dict(entries["ocp"], version="4.20.49"))
@@ -130,6 +150,7 @@ def test(folder):
         reject(payload.verify,*check)
 
 
-with tempfile.TemporaryDirectory() as tmp:
-    test(Path(tmp).resolve())
-print("PASS: release references, companion pins, distinct rebuild attestations and tamper cases")
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        test(Path(tmp).resolve())
+    print("PASS: release references, companion pins, distinct rebuild attestations and tamper cases")

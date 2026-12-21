@@ -2,6 +2,8 @@
 
 适用于源码 Portal 的 Operator 模式。实机状态为 NOT_TESTED。Kubernetes 资源在临时 API 中验证，实际文件读写在本机租户目录模拟，独立进程共用同一套临时 PostgreSQL。没有向客户集群提交资源，也没有为 OLM 管理器增加创建 Pod 或 PVC 的权限。
 
+单文件操作见下文。整套镜像、签名索引、库存对账和独立 Job 按[载荷同步指南](MEDIA-SYNC.md)操作。
+
 ## 先做离线验收
 
 按[操作指南](OPERATIONS.md#运行形态切换)准备项目 Python 环境、PostgreSQL、Chrome 和固定版本 envtest 资产。从仓库根执行。第一条只需要项目 Python 依赖、Ansible 和 PostgreSQL，第二条开始使用已缓存的 API Server。若首次准备资产需要联网，按操作指南单独授权。
@@ -13,14 +15,14 @@ ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator -e portal_a
 ```
 
 - 专项测试使用临时文件、回环 TLS 服务和两个独立进程。检查并发去重、隔离、租约过期接管、旧任务拒写、文件损坏、升级补录和禁止删除。运行完成后销毁临时数据库。
-- API 测试创建临时 RWX 声明，对导入和读取 Pod 分别执行 dry-run。检查同名冲突、UID 不符、只读挂载和越权。预期没有实际 Pod。
+- API 测试创建临时 RWX 声明，对导入和读取 Pod 分别执行 dry-run。另外在无调度器的 API 中创建独立 Job，检查同名冲突、UID 不符、只读挂载和越权。预期没有实际 Pod。
 - 浏览器回归检查「版本与介质 → 介质库存与引用」、跨租户隔离与冻结计划。待绑定卷可显示 Pending。库存为 0 时不能据此判断远端仓库是空的。
 
 ## 在本地 Portal 中复用准备机文件
 
 先按[准备机指南](MEDIA-CACHE.md)生成已核验的归档。若已有运行中的源码 Portal，按原方式停服。使用同一套代码、相同的租户数据库和独立物理路径。示例使用内置 ARM64 客户端，为 north 演练租户准备一项对象。摘要来自已审核的工具锁，禁止用未知文件自行计算摘要充当信任依据。
 
-执行前在 artifacts/media-local.json 写入下列配置，将 source 改为该归档的绝对物理路径。配置为普通 JSON 文件，禁止组或其他用户写入，不能使用符号链接。执行机不同可按 [工具锁](../backend/ocp-tools.json) 同时替换文件和归档 SHA-256。每次启动最多登记一项，省略 media_policy 则只查看历史库存。
+执行前在 artifacts/media-local.json 写入下列配置，将 source 改为该归档的绝对物理路径。配置为普通 JSON 文件，禁止组或其他用户写入，不能使用符号链接。执行机不同可按 [工具锁](../backend/ocp-tools.json) 同时替换文件和归档 SHA-256。单文件入口每次启动最多登记一项，省略 media_policy 和 media_inventory 则只查看历史库存。
 
 ```json
 {"store":"PVC","source":"/absolute/artifacts/ocp/4.20.50/arm64/openshift-client-linux-4.20.50.tar.gz","digest":"5fddc1534f8c4f12a749afe446e8d4d96b33c731ae697816a6c0f3107a40e435"}
@@ -56,7 +58,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 {"store":"OSS","origin":"https://bucket.example.com","path":"/ocp/client.tar.gz","digest":"<批准的归档摘要>"}
 ```
 
-origin 只允许 HTTPS 主机与可选端口。对象 path 使用简单 ASCII 键，签名 URL 须精确匹配源和路径。禁止重定向和部分响应。单文件最大 512 MiB，当前不支持大 ISO、断点续传或分段写入。签名和过期由对象服务验证，客户端复核传输内容。凭据文件由当前账号持有，权限 0600。使用系统信任时省略 media_ca，无需令牌的 OCI 可省略 media_ticket。下例要求预先配置策略、凭据和 CA 的绝对路径变量。
+origin 只允许 HTTPS 主机与可选端口。对象 path 使用简单 ASCII 键，签名 URL 须精确匹配源和路径。禁止重定向，要求明确 Content-Length。Operator 单文件上限 16 GiB。中断后保留 partial 前缀，使用相同摘要和有效票据重试。只接受与偏移和总长匹配的 206，200 从头读取。完整文件须通过 SHA-256，坏前缀导致校验失败时清空前缀，下次重试全量下载。签名和过期由对象服务验证，客户端复核传输内容。凭据文件由当前账号持有，权限 0600。使用系统信任时省略 media_ca，无需令牌的 OCI 可省略 media_ticket。下例要求预先配置策略、凭据和 CA 的绝对路径变量。
 
 ```sh
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator \

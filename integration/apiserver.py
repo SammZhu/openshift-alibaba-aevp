@@ -34,6 +34,25 @@ def verify(admin, viewer, processes):
     request(admin,path,"POST",claim("retail-demo"),409)
     request(viewer,path,expected=403)
     assert request(admin, "/api/v1/namespaces/retail-demo/pods")["items"] == []
+    from media_volume import job
+    jobs="/apis/batch/v1/namespaces/retail-demo/jobs"
+    image="example.invalid/aevp/portal@sha256:"+"a"*64
+    request(admin,"/api/v1/namespaces/retail-demo/serviceaccounts","POST",
+            dict(apiVersion="v1",kind="ServiceAccount",metadata=dict(name="aevp-media-import"),
+                 automountServiceAccountToken=False),201)
+    for action in ("audit","fetch","import"):
+        body=job("retail-demo","north",image,"worker-"+action,action,action=="fetch")
+        result=request(admin,jobs,"POST",body,201)
+        actual=request(admin,jobs+"/"+body["metadata"]["name"])
+        assert actual["metadata"]["uid"]==result["metadata"]["uid"]
+        spec=actual["spec"]["template"]["spec"]
+        assert not spec["automountServiceAccountToken"] and spec["containers"][0]["image"]==image
+        mounts=spec["containers"][0]["volumeMounts"]
+        assert mounts[0]["subPath"]=="data"
+        assert any(m.get("subPath")=="source" and m.get("readOnly") for m in mounts)==(action=="import")
+        assert spec["volumes"][2]["secret"]["secretName"]=="aevp-media-db-north"
+        request(admin,jobs,"POST",body,409)
+        request(viewer,jobs,"POST",body,403)
     print("PASS: RWX claim identity, import/reader dry-run and denied viewer")
     docs = list(yaml.safe_load_all((ROOT / "config/samples/public-lab.yaml").read_text()))
     docs.extend(json.loads((ROOT / "gitops/storefront.json").read_text()).values())

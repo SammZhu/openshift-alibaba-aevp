@@ -242,6 +242,14 @@ def tests():
         assert "兼容性矩阵" in page.locator("article").inner_text()
         assert page.locator("[data-release-row]").count() == 2
         storage = page.locator("#media-storage").inner_text()
+        assert "载荷文件清单" in storage
+        estimate=page.evaluate("""() => {
+          const preflight={arch:'arm64',versions:{apsara:'4.20.50'},domains:{apsara:{
+            missing:2,objects:8,bytes:4194304,scratch:2097152,free:1048576,shortfall:5242880,examples:['ocp']}}}
+          const p={mediaStorage:{preflight}}, x={version:'4.20.50',targetArch:'arm64'}
+          return [mediaNeed(p,x,'apsara'),mediaNeed(p,x,'public')]
+        }""")
+        assert "空间不足 5 MiB" in estimate[0] and "缺 2 / 8" in estimate[0] and "待核实" in estimate[1]
         assert all(s in storage for s in ("OCI","OSS","S3","冻结计划"))
         assert ("RWX 20Gi" in storage) == bool(mirror)
         page.locator("#media-domain").select_option("apsara")

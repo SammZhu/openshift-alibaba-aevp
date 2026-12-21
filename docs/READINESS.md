@@ -38,6 +38,8 @@ ansible-playbook -i localhost, readiness.yml -e readiness_action=images -e readi
 
 ## 完整发行内容与配套镜像
 
+需要在向导中估算空间时，按[载荷同步指南](MEDIA-SYNC.md)同时生成并复核独立签名索引。仅使用下列基础报告时先清除 AEVP_MEDIA_INDEX，避免串用历史索引。
+
 选用 payload 时替代基础 images 报告。沿用上方六项 JSON 结构，给每个域的对象再加八项，每项仍为 version 和 digest。bundle 与 catalog 均填 v0.1.16，摘要来自[配套锁](../fixtures/companion-lock.json)。另外填入同一锁的六个 sidecar 名称与版本，以及独立审核的摘要。双域中的八项须一致。每域目录只放这 14 个镜像目录、payload 子目录和专有云独有的 provenance 子目录。
 
 1. 保留所选版本的原始 OCP release 清单及所有层。上例 4.20.50 为演练样例。策略中的版本必须出现在[当前有效目录](RELEASES.md)，外部目录需先导入并设置 AEVP_RELEASE_HOME，并与各域的安装选择、目标平台及签名报告一致。新镜像和载荷报告绑定每个域的发行摘要。旧格式须重新生成。使用企业仓库时还要与已审核的索引或清单摘要一致。检查从 release-manifests/release-metadata 和 image-references 读取版本与 ImageStream，核对所有 spec.tags。每个 tag 对应 `payload/<tag 名>/` 的 Skopeo dir，保留原始摘要。安装介质需只读并在检查期间保持不变。缺失、多余、重复、平台不符、漂移或含外部层地址均拒绝。

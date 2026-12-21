@@ -21,6 +21,11 @@ def digests(doc):
             result.add(mirror.removeprefix("sha256:"))
         for report in plan["gate"]["reports"].values():
             release = report.get("releases", {}).get(item["route"]["domain"])
+            if report.get("inventory"):
+                from readiness import inventory
+                stamp,graph=inventory(report)
+                require(stamp==report["inventory"])
+                result.update(graph[item["route"]["domain"]])
             if release:
                 result.add(release.removeprefix("sha256:"))
     return result
@@ -92,3 +97,32 @@ def snapshot(db):
     count,plans = db.execute("SELECT count(DISTINCT digest),count(DISTINCT frozen) FROM media_pins").fetchone()
     return dict(stores={k:stats.get(k,dict(total=0,ready=0,active=0,failed=0,stale=0,bytes=0)) for k in STORES},
                 protected=count,plans=plans)
+
+
+def estimate(db, graph, free):
+    # Manifest-only OCI probes and remote GET receipts cannot satisfy local file needs.
+    ready=dict(db.execute("""SELECT digest,size_bytes FROM media_objects
+        WHERE store='PVC' AND phase='Ready' AND observed>clock_timestamp()-interval '1 hour'"""))
+    missing={key:size for key,(size,_) in graph.items() if ready.get(key)!=size}
+    needed=sum(missing.values())
+    reserve=max(missing.values(),default=0)
+    return dict(objects=len(graph),missing=len(missing),bytes=needed,scratch=reserve,
+                free=free,shortfall=max(0,needed+reserve-free),
+                examples=[graph[k][1].rsplit("/",1)[0] for k in sorted(missing,key=missing.get,reverse=True)[:3]])
+
+
+def preflight(db, wizard, volume):
+    from cryptography.exceptions import InvalidSignature
+    import shutil
+    import readiness
+    report=wizard["gate"]["reports"]["payload"]
+    if "inventory" not in report:
+        return dict(status=report["status"] if report["status"]=="Rejected" else "Missing")
+    try:
+        stamp,graphs=readiness.inventory(report)
+        require(stamp==report["inventory"])
+        free=shutil.disk_usage(volume).free
+    except (InvalidSignature, ValueError, KeyError, OSError, Conflict):
+        return dict(status="Rejected")
+    return dict(status="Verified",arch=report["platform"],versions=report["versions"],
+                domains={d:estimate(db,g,free) for d,g in graphs.items()})

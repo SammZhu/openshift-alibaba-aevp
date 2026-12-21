@@ -1,0 +1,96 @@
+---
+- name: Prepare a bounded mirror set or independent media Job
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    operation: "{{ sync_action | default('plan') }}"
+    domain: "{{ media_domain | default('public') }}"
+  tasks:
+    - name: Require an explicit private workspace and tenant
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - operation in ['plan','mirror','job']
+          - media_tenant in ['north','south']
+          - domain in ['public','apsara']
+          - sync_root is match('^/[a-zA-Z0-9_./-]+$')
+          - operation != 'mirror' or (media_network | default(false) | bool and mirror_sha256 is match('^[a-f0-9]{64}$') and mirror_binary is match('^/'))
+    - name: Check administrator workspace
+      ansible.builtin.stat:
+        path: "{{ sync_root }}"
+      register: root
+    - ansible.builtin.assert:
+        that:
+          - root.stat.isdir and not root.stat.islnk
+          - root.stat.mode == '0700'
+          - root.stat.pw_name == lookup('pipe','id -un')
+    - name: Compile channel, architecture and thirteen pinned companion images
+      when: operation != 'job'
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/media_plan.py, plan,
+               "{{ readiness_policy }}", "{{ media_repositories }}", "{{ domain }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: compiled
+    - name: Render a single-purpose Job for review only
+      when: operation == 'job'
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/media_plan.py, job,
+               "{{ worker_namespace }}", "{{ media_tenant }}", "{{ worker_image }}",
+               "{{ media_worker_id }}", "{{ worker_action | default('audit') }}",
+               "{{ 'yes' if media_network | default(false) | bool else 'no' }}", "{{ domain }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: rendered
+    - name: Preserve every export in a new run directory
+      ansible.builtin.tempfile:
+        path: "{{ sync_root }}"
+        state: directory
+        prefix: "{{ operation }}-"
+      register: run_dir
+    - name: Save review input
+      ansible.builtin.copy:
+        content: "{{ (rendered.stdout if operation == 'job' else compiled.stdout) | from_json | to_nice_yaml }}"
+        dest: "{{ run_dir.path }}/{{ 'job' if operation == 'job' else 'imageset' }}.yaml"
+        mode: "0600"
+    - name: Perform an authorized mirror-to-disk with persistent cache
+      when: operation == 'mirror'
+      block:
+        - ansible.builtin.stat:
+            path: "{{ mirror_binary }}"
+            checksum_algorithm: sha256
+          register: binary
+        - ansible.builtin.assert:
+            that:
+              - binary.stat.isreg and binary.stat.executable and not binary.stat.islnk
+              - not binary.stat.wgrp and not binary.stat.woth
+              - binary.stat.checksum == mirror_sha256
+        - ansible.builtin.set_fact:
+            cache_root: "{{ sync_root }}/cache-{{ media_tenant }}-{{ domain }}-{{ (compiled.stdout | from_json).mirror.platform.architectures[0] }}"
+        - ansible.builtin.stat:
+            path: "{{ cache_root }}"
+          register: existing
+        - ansible.builtin.assert:
+            that:
+              - not existing.stat.exists or (existing.stat.isdir and not existing.stat.islnk and existing.stat.pw_name == root.stat.pw_name and existing.stat.mode == '0700')
+        - ansible.builtin.file:
+            path: "{{ cache_root }}"
+            follow: false
+            state: directory
+            mode: "0700"
+        - name: Acquire an exclusive cache writer directory
+          ansible.builtin.command:
+            argv: [mkdir, "{{ cache_root }}/.writer"]
+        - name: Keep failures separate from verified inventory
+          block:
+            - ansible.builtin.command:
+                argv: ["{{ mirror_binary }}", --v2, -c, "{{ run_dir.path }}/imageset.yaml",
+                       --cache-dir, "{{ cache_root }}", "file://{{ run_dir.path }}/export"]
+                chdir: "{{ run_dir.path }}"
+              no_log: true
+          always:
+            - ansible.builtin.command:
+                argv: [rmdir, "{{ cache_root }}/.writer"]
+    - ansible.builtin.debug:
+        msg: "Review {{ run_dir.path }}. No inventory approval, registry push or cluster submission."

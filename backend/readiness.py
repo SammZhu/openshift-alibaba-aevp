@@ -86,6 +86,8 @@ def reports():
         path = os.environ.get("AEVP_"+kind.upper()+"_REPORT")
         try:
             result[kind] = verify(kind,path,trust) if path is not None else dict(status="Missing")
+            if kind=="payload" and os.environ.get("AEVP_MEDIA_INDEX"):
+                result[kind]["inventory"]=inventory(result[kind])[0]
         except Exception:
             result[kind] = dict(status="Rejected")
     return result
@@ -94,3 +96,38 @@ def reports():
 def covers(gate, domain, executor):
     return all(r["status"] == "Missing" or domain in r.get("domains",[])
                for k,r in gate["reports"].items() if k != "aap" or executor == "AAP")
+
+
+def inventory(report):
+    """Only accept the detached file graph paired with this exact verified report."""
+    require(report["status"]=="Verified" and report["expires"]>time.time())
+    raw=regular(os.environ["AEVP_MEDIA_INDEX"],16*1024**2)
+    packet=json.loads(raw)
+    body=packet["body"]
+    require(encode(packet)==raw and packet.keys()=={"body","signature"} and
+            body.keys()=={"format","report","files"} and body["format"]=="aevp-media/v1"
+            and body["report"]==report["digest"] and set(body["files"])==set(report["domains"]))
+    key=load_pem_public_key(regular(os.environ["AEVP_READINESS_TRUST"],4096))
+    require(isinstance(key,Ed25519PublicKey))
+    key.verify(bytes.fromhex(packet["signature"]),encode(body))
+    result={}
+    for domain,images in body["files"].items():
+        expected={"core","plugin","capa","csi","ccm","bundle","catalog","ocp","payload"}
+        expected.update(json.loads(LOCK.with_name("companion-lock.json").read_bytes())["sidecars"])
+        require(images.keys()==expected and len(images["payload"])==report["summary"][domain]["images"])
+        parts={k:v for k,v in images.items() if k!="payload"}
+        parts.update({"payload/"+k:v for k,v in images["payload"].items()
+                      if re.fullmatch("[a-z0-9][a-z0-9._-]{0,126}",k)})
+        require(len(parts)==len(expected)-1+len(images["payload"]))
+        unique={}
+        for name,files in parts.items():
+            for file,(digest,size) in files.items():
+                require(re.fullmatch("[a-f0-9]{64}",digest) and type(size) is int and size>0
+                        and file in (digest,"manifest.json","index.json"))
+                require(unique.setdefault(digest,(size,domain+"/"+name+"/"+file))[0]==size)
+            ref=files.get("index.json",files["manifest.json"])[0]
+            if name=="ocp" or name in report["summary"][domain]["components"]:
+                require("sha256:"+ref==(report["releases"][domain] if name=="ocp"
+                                         else report["summary"][domain]["components"][name]))
+        result[domain]=unique
+    return fingerprint(packet),result
