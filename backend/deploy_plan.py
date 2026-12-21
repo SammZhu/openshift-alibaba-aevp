@@ -23,7 +23,7 @@ def compile_plan(form):
     targets = []
     for values in form["clusters"]:
         p.fields(values, "slot name version targetArch executor method region zone rep net domain disk nas ccm size model verify network")
-        p.require(type(values["version"]) is str and values["version"] in guard.field_tools.OCP)
+        p.require(type(values["version"]) is str and values["version"] in guard.releases.center()["matrix"])
         p.require(values["targetArch"] in guard.ARCH["supported"])
         slot, name = values["slot"], values["name"]
         p.require(slot in p.TARGETS and type(name) is str and re.fullmatch("[a-z][a-z0-9-]{0,22}[a-z0-9]", name))
@@ -90,6 +90,8 @@ def workflow(plan, rows):
             route["constraints"] = guard.binding(cloud, pins, gate["environment"])
         items.append(dict(name=t["name"], route=route, stages=stages, region=v["region"],
                           targetArch=form["targetArch"],
+                          compatibility=guard.compatibility(gate, v["openshift_version"], form["targetArch"], cloud,
+                                                            v["installation_method"], form["executor"]),
                           toolchain=guard.select(gate, v["openshift_version"], form["targetArch"], cloud, available),
                           version=v["openshift_version"], method=v["installation_method"],
                           vpc="10.%d.0.0/16" % t["net"], domain=v["base_domain"], ccm=v["ccm_enabled"],
@@ -101,7 +103,7 @@ def workflow(plan, rows):
 
 def capabilities():
     gate = guard.baseline()
-    return dict(gate=gate, releases=guard.catalog(gate), architectures=guard.ARCH["supported"], stages=STAGES, pins=json.loads(LOCK.read_bytes()), defaults=[
+    return dict(gate=gate, media=guard.releases.center(), releases=guard.catalog(gate), architectures=guard.ARCH["supported"], stages=STAGES, pins=json.loads(LOCK.read_bytes()), defaults=[
         dict(slot=t["name"], name=t["name"], version="", targetArch=guard.ARCH["recommended"], executor="Local", method=t["config"]["installation_method"],
              region=t["config"]["region"], zone=t["zone"], rep=t["rep"], net=t["net"], domain="example.test",
              network="helper" if t["cloud"] else "jump", disk=True, nas=not t["cloud"], ccm=True, size=120, model=1, verify=0)

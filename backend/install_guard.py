@@ -13,6 +13,7 @@ import tempfile
 
 import delivery
 import field_tools
+import releases
 import readiness
 from bootstrap import digest
 from repository import Conflict
@@ -78,25 +79,45 @@ def admit(mode, gate):
     check(digest(gate) == digest(baseline()))
 
 
+def compatibility(gate, version, target, domain, method, executor):
+    try:
+        return releases.decision(releases.center(), version, target, domain, method, executor, gate["reports"])
+    except (ValueError, KeyError, TypeError) as err:
+        raise Conflict() from err
+
+
+def current(item, gate):
+    try:
+        return (item.get("compatibility") == compatibility(gate, item["version"], item["targetArch"],
+                item["route"]["domain"], item["method"], item["route"]["executor"]))
+    except (Conflict, KeyError):
+        return False
+
+
 def catalog(gate):
+    versions = releases.center()["matrix"]
     env = gate["environment"]
     if not env:
-        return dict.fromkeys(field_tools.OCP, "Unavailable")
+        return dict.fromkeys(versions, "Unavailable")
     if "appliance" not in env:
-        return dict.fromkeys(field_tools.OCP, "CatalogOnly")
+        if env.get("image") and releases.center()["sequence"] != 0:
+            return dict.fromkeys(versions, "Unavailable")
+        return dict.fromkeys(versions, "CatalogOnly")
     import appliance
     try:
         observed = appliance.exchange(appliance.ENGINE, {"op":"catalog"}, timeout=45)
-        check(observed.keys() == field_tools.OCP.keys() and all(
+        check(observed.keys() == versions.keys() and all(
             v in ("Ready","Missing","Invalid") for v in observed.values()))
         return observed
     except (OSError, ValueError, Conflict):
-        return dict.fromkeys(field_tools.OCP, "Unavailable")
+        return dict.fromkeys(versions, "Unavailable")
 
 
 def select(gate, version, target, domain, available=None):
     env = gate["environment"]
-    check(env and version in field_tools.OCP and target in ARCH["supported"])
+    rule = releases.center()["matrix"].get(version)
+    check(env and rule and rule["state"] in ("Active","Deprecated")
+          and target in rule["targets"] and domain in rule["domains"])
     mode = "Cache" if "appliance" in env else "CatalogOnly"
     state = (catalog(gate) if available is None else available)[version]
     check(state == ("Ready" if mode == "Cache" else "CatalogOnly"))
@@ -127,6 +148,7 @@ def validate_route(item, gate, pins):
     if provider == "AAP":
         wanted["constraints"] = expected
     check(digest(route) == digest(wanted))
+    check(current(item, gate))
     check(item["toolchain"] == select(gate, item["version"], item["targetArch"], domain))
 
 

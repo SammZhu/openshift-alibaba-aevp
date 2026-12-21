@@ -98,7 +98,7 @@ def close(db, ident, phase, signer=None):
         body["workflowDigest"] = digest(doc["result"]["deployment"])
         items = doc["result"]["deployment"]["items"]
         if all("toolchain" in i for i in items):
-            body["toolchains"] = {i["name"]:dict(targetArch=i["targetArch"], tools=i["toolchain"]) for i in items}
+            body["toolchains"] = {i["name"]:dict(targetArch=i["targetArch"], tools=i["toolchain"], compatibility=i.get("compatibility")) for i in items}
         if phase == "Succeeded":
             from handoff import project
             body["handoff"] = project(doc)

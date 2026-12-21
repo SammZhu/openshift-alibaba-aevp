@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     material.main("build",sys.argv[1],package)
     material.main("sign",package,parent/"release",signature)
     payload=readiness.verify("payload",parent/"payload",parent/"media.pem")
-    body["toolchains"]={i["name"]:dict(targetArch=i["targetArch"], tools=i["toolchain"])
+    body["toolchains"]={i["name"]:dict(targetArch=i["targetArch"], tools=i["toolchain"], compatibility=i["compatibility"])
                         for i in result["deployment"]["items"]}
     body["gate"]=dict(material=delivery.verify(package,signature,release),
                       environment=dict(arch=result["deployment"]["gate"]["environment"]["arch"]),

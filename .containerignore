@@ -4,6 +4,7 @@
 !requirements-ci.txt
 !metadata.yml
 !portal.yml
+!releases.yml
 !backend/
 !executor/
 executor/*

@@ -1,0 +1,56 @@
+---
+- name: Discover, assemble or approve controlled OpenShift release metadata
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    helper: "{{ playbook_dir }}/backend/release_io.py"
+    py: "{{ ansible_playbook_python }}"
+  tasks:
+    - name: Require explicit mode and absolute non-overwriting destination
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - release_action in ['graph','registry','assemble','sign','verify','import']
+          - release_action in ['verify','import'] or release_output is match('^/')
+          - release_action not in ['graph','registry'] or allow_network | default(false) | bool
+    - name: Fetch a release channel for one target architecture
+      ansible.builtin.command:
+        argv: ["{{ py }}", -E, -B, "{{ helper }}", graph, "{{ release_output }}",
+               "{{ graph_origin | default('https://api.openshift.com') }}", "{{ channel }}",
+               "{{ target_arch }}", "{{ source_ca | default('') }}"]
+      when: release_action == 'graph'
+    - name: Verify an independently pinned repository manifest and platform config
+      ansible.builtin.command:
+        argv: ["{{ py }}", -E, -B, "{{ helper }}", registry, "{{ registry_policy }}",
+               "{{ release_output }}", "{{ source_ca | default('') }}", "{{ bearer_file | default('') }}"]
+      when: release_action == 'registry'
+    - name: Combine candidate metadata with the reviewed compatibility and tool locks
+      ansible.builtin.command:
+        argv: ["{{ py }}", -E, -B, "{{ helper }}", assemble,
+               "{{ compatibility | default(playbook_dir ~ '/backend/release-policy.json') }}",
+               "{{ tool_catalog | default(playbook_dir ~ '/backend/ocp-tools.json') }}",
+               "{{ graphs | default([]) | to_json }}", "{{ mirrors | default([]) | to_json }}",
+               "{{ sequence }}", "{{ validity_seconds | default(604800) }}", "{{ release_output }}"]
+      when: release_action == 'assemble'
+    - name: Sign only an independently reviewed draft with an administrator key
+      ansible.builtin.command:
+        argv: ["{{ py }}", -E, -B, "{{ helper }}", sign, "{{ release_draft }}",
+               "{{ signing_key }}", "{{ release_output }}"]
+      when: release_action == 'sign'
+    - name: Verify signature and scope before any runtime change
+      ansible.builtin.command:
+        argv: ["{{ py }}", -E, -B, "{{ helper }}", verify, "{{ release_packet }}", "{{ release_trust }}", "-"]
+      changed_when: false
+      register: verified
+      when: release_action in ['verify','import']
+    - name: Publish atomically and refuse stale or conflicting revisions
+      ansible.builtin.command:
+        argv: ["{{ py }}", -E, -B, "{{ helper }}", import, "{{ release_packet }}", "{{ release_trust }}", "{{ release_home }}"]
+      when: release_action == 'import'
+      register: installed
+      changed_when: installed.rc == 0 and (installed.stdout | from_json).changed
+    - name: Report only verified release metadata
+      ansible.builtin.debug:
+        msg: "{{ verified.stdout | from_json }}"
+      when: release_action in ['verify','import']

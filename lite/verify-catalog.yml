@@ -1,0 +1,36 @@
+---
+- name: Prepare a disposable administrator key outside the input mount
+  ansible.builtin.command:
+    argv: [openssl, genpkey, -algorithm, ED25519, -out, "{{ scratch.path }}/sign.key"]
+- ansible.builtin.file:
+    path: "{{ scratch.path }}/sign.key"
+    mode: "0600"
+- ansible.builtin.file:
+    path: "{{ scratch.path }}/release-input"
+    state: directory
+    mode: "0755"
+- ansible.builtin.command:
+    argv: [openssl, pkey, -in, "{{ scratch.path }}/sign.key", -pubout, -out, "{{ scratch.path }}/release-input/trust.pem"]
+- name: Generate an offline catalog around the existing pins
+  ansible.builtin.command:
+    argv: [ansible-playbook, -i, "localhost,", releases.yml, -e, release_action=assemble,
+           -e, sequence=1, -e, "release_output={{ scratch.path }}/draft.json"]
+    chdir: "{{ playbook_dir }}"
+- ansible.builtin.command:
+    argv: [ansible-playbook, -i, "localhost,", releases.yml, -e, release_action=sign,
+           -e, "release_draft={{ scratch.path }}/draft.json", -e, "signing_key={{ scratch.path }}/sign.key",
+           -e, "release_output={{ scratch.path }}/release-input/catalog.json"]
+    chdir: "{{ playbook_dir }}"
+- ansible.builtin.file:
+    path: "{{ scratch.path }}/release-input/{{ item }}"
+    mode: "0644"
+  loop: [catalog.json, trust.pem]
+- name: Hot import using the documented isolated Lite image
+  ansible.builtin.command:
+    argv: [podman, run, --rm, --pull=never, --read-only, --network=none, --cap-drop=all,
+           --security-opt=no-new-privileges, "--tmpfs=/tmp:rw,nosuid,nodev,mode=1777",
+           -v, "{{ instance }}-releases:/opt/releases:U",
+           -v, "{{ scratch.path }}/release-input:/media:ro,Z",
+           --entrypoint=ansible-playbook, localhost/aevp-lite:ubi10-dev, -i, "localhost,", releases.yml,
+           -e, release_action=import, -e, release_home=/opt/releases,
+           -e, release_packet=/media/catalog.json, -e, release_trust=/media/trust.pem]

@@ -10,6 +10,8 @@ spec:
     - {name: aevp-lite-portal-data, emptyDir: {}}
     - {name: aevp-lite-engine-socket, emptyDir: {}}
     - {name: aevp-lite-ee-socket, emptyDir: {}}
+    - name: aevp-lite-releases
+      persistentVolumeClaim: {claimName: aevp-lite-releases, readOnly: true}
     - name: aevp-lite-tools
       persistentVolumeClaim: {claimName: aevp-lite-tools, readOnly: true}
   # The outer emptyDir may be re-owned on mount by another container.
@@ -36,7 +38,10 @@ spec:
         allowPrivilegeEscalation: false
         capabilities: {drop: [ALL]}
       command: [/opt/ee/bin/python, -E, -B, /opt/check/engine.py, ee]
+      env:
+        - {name: AEVP_RELEASE_HOME, value: /opt/releases}
       volumeMounts:
+        - {name: aevp-lite-releases, mountPath: /opt/releases, readOnly: true}
         - {name: aevp-lite-ee-socket, mountPath: /run/aevp-ee}
         - {name: aevp-lite-tools, mountPath: /opt/ocp, readOnly: true}
     - name: engine
@@ -60,6 +65,7 @@ spec:
         capabilities: {drop: [ALL]}
       command: [ansible-playbook, -i, "localhost,", backend/lite-init.yml]
       env:
+        - {name: AEVP_RELEASE_HOME, value: /opt/releases}
         - {name: AEVP_APPLIANCE, value: "1"}
         - {name: PGHOST, value: /tmp/aevp-db/pg16}
       ports:
@@ -67,6 +73,7 @@ spec:
       volumeMounts:
         - {name: aevp-lite-pg-socket, mountPath: /tmp/aevp-db, readOnly: true}
         - {name: aevp-lite-engine-socket, mountPath: /run/aevp-engine, readOnly: true}
+        - {name: aevp-lite-releases, mountPath: /opt/releases, readOnly: true}
         - {name: aevp-lite-portal-data, mountPath: /opt/aevp/artifacts}
     - name: pg16
       image: registry.redhat.io/rhel9/postgresql-16@sha256:3a347e55347ee31237675769c6dc2c4fd0a5b9c9272146055378eb5a7c37b75b

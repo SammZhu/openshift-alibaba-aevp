@@ -5,9 +5,15 @@
   connection: local
   vars:
     ocp: "{{ lookup('env','AEVP_OCP') }}"
-    catalog: "{{ lookup('file',playbook_dir ~ '/ocp-tools.json') | from_json }}"
     arch: "{{ {'aarch64':'arm64','x86_64':'amd64'}[lookup('pipe','uname -m')] }}"
   tasks:
+    - name: Read the runtime catalog with the same signature checks as the EE
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -I, -B, /opt/check/field_tools.py, catalog]
+      register: resolved
+      changed_when: false
+    - ansible.builtin.set_fact:
+        catalog: "{{ resolved.stdout | from_json }}"
     - name: Require an explicit catalog release and the native unprivileged identity
       ansible.builtin.assert:
         that:

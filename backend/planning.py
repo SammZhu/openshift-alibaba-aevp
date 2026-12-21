@@ -85,6 +85,8 @@ def calculate(plan, inventory, store: SecretStore):
         policy = POLICY["clouds"][cloud]
         require(type(v) is dict and set(v) == set(OPTIONS["config"]) | {"cluster_name"} and v["cluster_name"] == name)
         for k, choices in OPTIONS["config"].items():
+            if deploying and k == "openshift_version":
+                choices = deploy.guard.releases.center()["matrix"]
             require(any(type(v[k]) is type(x) and v[k] == x for x in choices))
         require(v["region"] in policy["regions"] and (not cloud or v["installation_method"] == "Agent-based"))
         require(v["profile"] and v["worker_renew_before_seconds"] < v["worker_warn_before_seconds"])
@@ -248,6 +250,7 @@ def snapshot(db, account):
                  and all(refs.get(t["binding"]["slot"]) == t["binding"] for t in result["targets"]))
         if "deployment" in result:
             valid = valid and result["deployment"].get("gate") == wizard["gate"]
+            valid = valid and all(deploy.guard.current(i, wizard["gate"]) for i in result["deployment"]["items"])
             result["wizard"] = plan["wizard"]
         history.append(dict(digest=key, inventory=source, current=bool(valid), recorded=created.isoformat(), **result))
     return dict(wizard=wizard, external=bool(store.provider), inventory=inventory, references=list(refs.values()), history=history)

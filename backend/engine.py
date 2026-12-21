@@ -43,11 +43,11 @@ def releases():
     arch = field_tools.ARCH[platform.machine()]
     result = {}
     with _cache_lock:
-        for release in field_tools.OCP:
+        for release in field_tools.catalog():
             path = field_tools.directory(release, arch)
             def fingerprint():
                 api.require(path.resolve(strict=True) == path and set(os.listdir(path)) == set(field_tools.CLIENTS))
-                return tuple((s.st_dev, s.st_ino, s.st_mode, s.st_size, s.st_ctime_ns)
+                return (path,) + tuple((s.st_dev, s.st_ino, s.st_mode, s.st_size, s.st_ctime_ns)
                              for name in (".", *field_tools.CLIENTS) for s in [(path/name).lstat()])
             try:
                 before = fingerprint()

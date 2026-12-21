@@ -36,6 +36,21 @@ podman info --format '{{.Host.OS}} {{.Host.Arch}} {{.Host.CPUs}} {{.Host.MemTota
 
 核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「集群部署」选择版本并按下节准备工具后演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
 
+## 导入已批准的目录
+
+仅使用内置目录时跳过。运行机首次启动会创建 aevp-lite-releases 专用卷。Portal 和 EE 只读挂载。请勿复用其他卷。由管理员在交付目录放置 release-input，内含可读的 catalog.json 和经独立渠道核准的 trust.pem。不要放私钥或令牌。首次导入固定公钥，后续使用相同公钥和递增序号。以下命令限专用目录及专用卷，Z 调整输入副本的 SELinux 标签，U 调整专用卷的文件归属。
+
+```sh
+podman run --rm --pull=never --read-only --network=none --cap-drop=all \
+  --security-opt=no-new-privileges --tmpfs=/tmp:rw,nosuid,nodev,mode=1777 \
+  -v aevp-lite-releases:/opt/releases:U -v "$PWD/release-input:/media:ro,Z" \
+  --entrypoint=ansible-playbook localhost/aevp-lite:ubi10-dev \
+  -i localhost, releases.yml -e release_action=import -e release_home=/opt/releases \
+  -e release_packet=/media/catalog.json -e release_trust=/media/trust.pem
+```
+
+刷新「版本与介质」，检查已验签、序号、过期时间、目标架构与云环境。导入后重新复算和送审。已禁用或已退役的版本不可选择。若提示拒绝，核对时间、公钥及签名并联系签发方。不要删除卷。未使用外部目录时空卷允许内置演练。镜像清单核验不覆盖所有层，实际交接另需完整载荷及来源证明。
+
 ## 按版本导入工具
 
 基础镜像内置 aliyun 3.3.15，空缓存可启动。首次启动 Podman 会使用独立命名卷 aevp-lite-tools。常驻 EE 只读挂载。不要与其他项目共用该卷。在「集群部署 → 新建部署 → 配置集群」为每个目标选择架构和 OpenShift 补丁版本。4.20.49 和 4.20.50 为本批演练目录。根据界面显示的**执行架构**准备工具。目标集群架构另用于核对目标介质，实机交接仅限 AMD64。
@@ -50,6 +65,7 @@ ARCH="$(podman info --format '{{.Host.Arch}}')"
 podman run --rm --pull=never --read-only --network=none --cap-drop=all \
   --security-opt=no-new-privileges --tmpfs=/tmp:rw,nosuid,nodev,mode=1777 \
   -e HOME=/tmp -e AEVP_OCP="$OCP" -v aevp-lite-tools:/opt/ocp \
+  -v aevp-lite-releases:/opt/releases:ro -e AEVP_RELEASE_HOME=/opt/releases \
   -v "$PWD/ocp/$OCP/$ARCH:/media:ro,Z" \
   --entrypoint=/opt/ee/bin/ansible-playbook localhost/aevp-field-ee:dev \
   -i localhost, /opt/check/cache.yml

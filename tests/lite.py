@@ -57,9 +57,12 @@ assert m["engine"]["toolchain"]["versions"] == json.loads(Path("backend/field-to
 assert m["engine"]["toolchain"]["live"] is False
 assert gate["rehearsal"] and gate["environment"]["appliance"] == m["engine"]
 if action == "empty":
+    assert planning["wizard"]["media"]["status"]=="Builtin"
     assert set(planning["wizard"]["releases"].values()) == {"Missing"}
     assert all(not m["engine"]["tools"][key] for key in ("oc","kubectl","openshift-install"))
     sys.exit()
+if sys.platform=="linux":
+    assert planning["wizard"]["media"]["status"]=="Verified" and planning["wizard"]["media"]["sequence"]==1
 assert all(planning["wizard"]["releases"][v] == "Ready" for v in ("4.20.49","4.20.50")), planning["wizard"]["releases"]
 if action == "restart":
     assert m["workspace"]["history"][0]["phase"] == "Applied"

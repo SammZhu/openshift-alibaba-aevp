@@ -20,6 +20,8 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
+**[OpenShift 版本与介质中心](docs/RELEASES.md)**　在 Portal 按云环境和目标架构查阅本地兼容矩阵、生命周期、候选版本及工具状态。准备机通过 releases.yml 按需查询发行图、核对企业仓库清单并签发目录。Lite 运行机按[随包指南](lite/README.md#导入已批准的目录)断网导入，宿主机无需 Ansible。运行 `ansible-playbook -i localhost, verify-releases.yml` 可用本地 HTTPS 模拟服务验证全流程。候选版本不会自动放行，组合锁和正式镜像保持不变。
+
 **P0-O · [现场工具与受控修复](docs/LITE.md#工具链与修复)**　Lite 基础执行镜像预置阿里云 CLI 3.3.15，空工具缓存即可启动。向导按集群选择 OpenShift 版本和目标架构，按[随包指南](lite/README.md#按版本导入工具)导入对应的 oc、kubectl 和 openshift-install。Local 与 AAP 模拟调度使用相同的版本锁。首次启动自动准备租户部署目录。目录异常时暂停部署，由工程师申请、复核员批准后原申请人执行。可选的[管理机暂存区](lite/README.md#管理机暂存区)通过单独的容器化 Ansible 管理。现场凭据、安装介质和实机权限仍需单独准备。
 
 **P0-N · [首装验收](docs/ACCESS.md#双签验收)**　两域离线演练覆盖阶段交接、只读集群健康检查、上游回归报告、资产审核签名和验收复核。无现场时运行[离线回归](docs/CLOSURE.md#离线回归)。状态契约升级至 v4，存量账本按原版对账。未启动安装或实机验证。

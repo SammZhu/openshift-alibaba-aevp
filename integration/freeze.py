@@ -37,6 +37,9 @@ def freeze(args,archive,signature,release,media,authority,trust,path,key):
     import field_tools
     selected = receipt["toolchains"][scope["name"]]
     version = values["openshift_version"]
+    import releases
+    require(selected["compatibility"] == releases.decision(releases.center(),version,selected["targetArch"],
+            scope["domain"],values["installation_method"],"Local",gate["reports"]))
     require(source==gate["material"] and scope["domain"] in payload["domains"]
             and payload["platform"] == selected["targetArch"] == "amd64"
             and payload["versions"][scope["domain"]] == version
