@@ -2,6 +2,10 @@
 
 [操作步骤](OPERATIONS.md#operator-离线演练) · [总体架构](DESIGN.md) · [下一阶段](ROADMAP.md)
 
+## 共享介质
+
+[介质操作与验收](OPERATOR-MEDIA.md)覆盖命名空间独立的 RWX 声明、工作 Pod 准入预检、共享 PostgreSQL 租约和冻结计划保护。此功能在源码 Portal 的临时 API 中演练，保持独立 OLM 管理器的权限边界。尚需验证真实 CSI 挂载和跨节点接管。
+
 ## 当前边界
 
 [独立 Operator 交付](OPERATOR-DELIVERY.md) 使用 Lease 选主，持续协调全部 11 类模拟资源，另有两类[内部记录](OPERATOR-DELIVERY.md#审批审计与执行回执)保存审批观察结果和可选的外部模拟执行回执。独立控制器要求[具名签名审批](OPERATOR-DELIVERY.md#实名审批与独立归档)，并在临时 API 中验证 [AAP 模拟对账](OPERATOR-DELIVERY.md#aap-离线对账)。[企业控制回归](ENTERPRISE.md)另行验证 Portal 身份、持续审计、PostgreSQL 共享调度与签名计划。运行时按安装命名空间隔离，仅处理显式标记的资源。下文的模拟审批、执行器和 PostgreSQL 恢复只用于对应的源码演练。

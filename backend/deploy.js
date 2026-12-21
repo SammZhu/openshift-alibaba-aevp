@@ -396,6 +396,19 @@ function mediaReason(w,v,arch,domain){
   }
   return ''
 }
+function storagePanel(){
+  const s=model.planning.mediaStorage,v=s.volume
+  const labels={PVC:'共享文件卷',OCI:'OCI 仓库',OSS:'阿里云 OSS',S3:'S3 兼容存储'}
+  const cards=Object.entries(s.stores).map(([k,x])=>
+    '<div><b>'+labels[k]+' · '+x.ready+' / '+x.total+'</b><br><small>'+
+    (k==='OCI'?'清单核验':'已核验 '+(x.bytes/1048576).toFixed(1)+' MiB')+
+    '　运行 '+x.active+'　待复核 '+x.stale+'　失败 '+x.failed+'</small></div>').join('')
+  return '<section class="panel" id="media-storage"><h2>介质库存与引用</h2><p>'+
+    (v?'Operator 演练 · RWX '+esc(v.capacity)+' · '+esc(v.phase)+' · 临时卷上限 '+esc(v.scratch)+' · 读写隔离已预检':
+       '独立模式 · 准备机库存通过 Ansible 核对')+'</p><div class="depGrid">'+cards+'</div>'+
+    '<p>'+s.plans+' 个冻结计划保护 '+s.protected+' 个不同摘要</p>'+
+    '<small>按租户统计最近一小时核验结果。引用可先于文件登记。卷预检不能证明实际挂载，仓库清单不计入文件容量。</small></section>'
+}
 function media(){
   const w=model.planning.wizard,m=w.media,p=w.pins
   const stamp=t=>t?esc(new Date(t*1000).toISOString().replace('T',' ').slice(0,16))+' UTC':'未设置'
@@ -411,7 +424,7 @@ function media(){
   return '<section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入集群部署 →</button></div>'+
     '<p>目录到期 '+stamp(m.expires)+' · 工具运行架构 '+esc(w.gate.environment?.arch||'待核对')+' · 仅离线演练</p>'+
     '<small>签名报告　镜像 '+esc(w.gate.reports.images.status)+'　完整载荷 '+esc(w.gate.reports.payload.status)+'　·　仓库检查仅覆盖清单与平台配置。</small></section>'+
-    '<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
+    storagePanel()+'<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
     '<div class="row"><label>云环境 '+selectBox('media-domain',['public','apsara'],mediaDomain,{public:'阿里云公有云',apsara:'Apsara'})+'</label>'+
     '<label>目标架构 '+selectBox('media-arch',w.architectures,mediaArch)+'</label></div></section>'+
     '<div id="release-matrix">'+(rows||'<p>请管理员检查目录和信任公钥。</p>')+'</div>'+

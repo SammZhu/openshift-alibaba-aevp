@@ -51,7 +51,7 @@ ansible-playbook -i localhost, lite-build.yml -e "projects_root=$PROJECTS_ROOT" 
 
 此处 fetch_tools=true 只允许获取阿里云 CLI。省略时按架构在 .ansible/o-media/amd64 或 .ansible/o-media/arm64 预置 aliyun-cli-linux-3.3.15-amd64.tgz 或 aliyun-cli-linux-3.3.15-arm64.tgz。UBI、RPM、Python 依赖仍需可用源。隔离运行机只导入准备好的包。
 
-选定目标版本后在准备机另行获取工具。下例使用 AMD64 执行环境，ARM64 将 tool_arch 改为 arm64。日常仅准备所选版本，完整回归需两套。省略 fetch_tools 时只校验现有文件。来源为 [Red Hat OpenShift 镜像站](https://mirror.openshift.com/pub/openshift-v4/)，选择 x86_64 或 aarch64 下 clients/ocp 对应版本目录。输出到 artifacts/ocp/版本/执行架构。按原结构将 ocp 目录复制到运行机交付目录，再按[随包命令](../lite/README.md#按版本导入工具)导入。工具归档不包含完整 Release Payload。
+选定目标版本后在准备机另行获取工具。下例使用 AMD64 执行环境，ARM64 将 tool_arch 改为 arm64。日常仅准备所选版本，完整回归需两套。省略 fetch_tools 时仅使用本机文件，首次导入会写入[准备机缓存](MEDIA-CACHE.md)。命中后重新校验并复用。来源为 [Red Hat OpenShift 镜像站](https://mirror.openshift.com/pub/openshift-v4/)，选择 x86_64 或 aarch64 下 clients/ocp 对应版本目录。输出到 artifacts/ocp/版本/执行架构。按原结构将 ocp 目录复制到运行机交付目录，再按[随包命令](../lite/README.md#按版本导入工具)导入。工具归档不包含完整 Release Payload。
 
 ```sh
 ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.49 -e tool_arch=amd64 -e fetch_tools=true

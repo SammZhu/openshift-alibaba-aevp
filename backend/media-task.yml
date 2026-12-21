@@ -1,0 +1,25 @@
+---
+- name: Require the isolated lab, an explicit tenant and an administrator policy file
+  ansible.builtin.assert:
+    that:
+      - not ansible_check_mode
+      - media_tenant in ['north','south']
+      - media_policy is match('^/')
+      - media_worker_id is match('^[a-z0-9-]{1,64}$')
+      - media_volume is match('^/')
+- name: Verify one immutable source under a tenant-scoped PostgreSQL lease
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_worker.py,
+           "{{ media_tenant }}", "{{ media_volume }}", "{{ media_policy }}", "{{ media_worker_id }}",
+           "{{ 'yes' if media_network | default(false) | bool else 'no' }}",
+           "{{ media_ticket | default('') }}", "{{ media_ca | default('') }}"]
+    chdir: "{{ playbook_dir }}"
+  no_log: true
+  register: media_result
+  changed_when: media_result.rc == 0 and (media_result.stdout | from_json).status == 'Published'
+  until: media_result.rc != 0 or (media_result.stdout | from_json).status != 'Busy'
+  retries: 50
+  delay: 2
+- name: Show the sanitized media outcome
+  ansible.builtin.debug:
+    msg: "{{ (media_result.stdout | from_json).status }}"

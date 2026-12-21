@@ -20,6 +20,21 @@ def verify(admin, viewer, processes):
     assert not established({}) and not established({"status":None})
     assert established({"status":{"conditions":[{"type":"Established","status":"True"}]}})
     plurals = install(admin, processes, ["retail-demo"])
+    from media_volume import provision, inspect, claim
+    from repository import Conflict
+    uid = provision(admin,"retail-demo")
+    assert inspect(admin,"retail-demo",uid)["phase"] != "Bound"
+    try:
+        inspect(admin,"retail-demo","stale")
+    except Conflict:
+        pass
+    else:
+        raise AssertionError("adopted a foreign PVC")
+    path = "/api/v1/namespaces/retail-demo/persistentvolumeclaims"
+    request(admin,path,"POST",claim("retail-demo"),409)
+    request(viewer,path,expected=403)
+    assert request(admin, "/api/v1/namespaces/retail-demo/pods")["items"] == []
+    print("PASS: RWX claim identity, import/reader dry-run and denied viewer")
     docs = list(yaml.safe_load_all((ROOT / "config/samples/public-lab.yaml").read_text()))
     docs.extend(json.loads((ROOT / "gitops/storefront.json").read_text()).values())
     sys.path.insert(0, str(ROOT / "backend"))

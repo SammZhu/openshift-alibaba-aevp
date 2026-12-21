@@ -321,6 +321,8 @@ jobs:
           persist-credentials: false
       - name: Exercise release catalogs, registry and offline import with loopback TLS
         run: ansible-playbook -i localhost, verify-releases.yml
+      - name: Exercise media adapters, cross-process leases and reference protection
+        run: ansible-playbook -i localhost, verify-operator-media.yml
       - name: Verify real pinned sources, signing, execution isolation and deployment gates
         run: ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PWD/.ansible/projects" -e "candidate_root=$PWD/.ansible/candidates" -e test_sdk=true
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows

@@ -55,7 +55,7 @@ podman run --rm --pull=never --read-only --network=none --cap-drop=all \
 
 基础镜像内置 aliyun 3.3.15，空缓存可启动。首次启动 Podman 会使用独立命名卷 aevp-lite-tools。常驻 EE 只读挂载。不要与其他项目共用该卷。在「集群部署 → 新建部署 → 配置集群」为每个目标选择架构和 OpenShift 补丁版本。4.20.49 和 4.20.50 为本批演练目录。根据界面显示的**执行架构**准备工具。目标集群架构另用于核对目标介质，实机交接仅限 AMD64。
 
-准备机管理员按所选版本提供 ocp/版本/执行架构 目录，内含同版 openshift-client-linux-版本.tar.gz 和 openshift-install-linux-版本.tar.gz。该目录与 lite.tar 同级，单独传输，不在基础包校验清单中。容器内按可信目录校验。确保目录可遍历、归档可读且无其他数据。使用专用副本，挂载选项 Z 会重新标记其 SELinux 标签。
+准备机管理员可在本地缓存中复用已核验的归档。向运行机移交独立副本，不要直接对准备机缓存或原有硬链接执行 SELinux 重标记。准备机管理员按所选版本提供 ocp/版本/执行架构 目录，内含同版 openshift-client-linux-版本.tar.gz 和 openshift-install-linux-版本.tar.gz。该目录与 lite.tar 同级，单独传输，不在基础包校验清单中。容器内按可信目录校验。确保目录可遍历、归档可读且无其他数据。使用专用副本，挂载选项 Z 会重新标记其 SELinux 标签。
 
 在 Linux 运行机交付目录执行。下例为 4.20.49，替换 OCP 为所选版本。每个版本执行一次。命令调用镜像内的 Ansible，不访问网络或安装宿主机软件。
 

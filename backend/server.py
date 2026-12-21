@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import appliance
 import receipts
 import repairs
+import media_store
 from repository import Conflict, Repository
 import bootstrap
 import planning
@@ -86,6 +87,9 @@ class Workspace:
             }
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
+            assessment['mediaStorage'] = media_store.snapshot(db)
+            if self.mirror:
+                assessment['mediaStorage']['volume'] = self.mirror.volume(self.account)
             install_gate.decorate(db, self, assessment, actor)
             management = appliance.readiness(db, assessment["wizard"]["gate"])
             management["workspace"] = repairs.snapshot(db, self)

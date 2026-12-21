@@ -21,12 +21,13 @@
     - name: Restrict the lab to local synthetic data and fixed operations
       ansible.builtin.assert:
         that:
-          - metadata_action in ['prepare','resume','backup','restore','inspect','test','portal','api-test']
+          - metadata_action in ['prepare','resume','backup','restore','inspect','test','portal','api-test','media-test']
           - operator_sample in ['public-lab','apsara-lab']
           - observation in ['healthy','drift','degraded']
           - request_key is match('^[a-z][a-z0-9-]{0,30}$')
           - lab_name is match('^[a-z][a-z0-9-]{0,30}$')
           - pg_bin.startswith('/')
+          - metadata_action != 'media-test' or lab_name == 'media-regression'
           - not sidecar or (metadata_action == 'portal' and pg_bin == '/usr/bin' and lookup('env','PGHOST') == pg_socket)
           - db_name == 'aevp'
           - not lookup("env", "PGSERVICE") and not lookup("env", "PGHOSTADDR")
@@ -37,7 +38,7 @@
         that: lab_name == ('web' if metadata_action == 'portal' else 'web-test-' ~ (portal_runtime | default('Standalone') | lower))
       when: metadata_action in ['portal','api-test']
     - name: Allocate a fresh regression database even after an interrupted run
-      when: metadata_action == 'api-test'
+      when: metadata_action in ['api-test','media-test']
       block:
         - ansible.builtin.file:
             path: "{{ playbook_dir }}/artifacts"
@@ -122,11 +123,31 @@
         - name: Back up or recover a copy of the metadata
           ansible.builtin.include_tasks: persistence/backup.yml
           when: metadata_action in ['backup','restore']
+        - name: Exercise shared media storage and expired worker fencing
+          when: metadata_action == 'media-test'
+          block:
+            - ansible.builtin.include_tasks: backend/tenant.yml
+              loop: [aevp_a1, aevp_b2]
+              loop_control:
+                loop_var: tenant_database
+            - ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python }}", tests/operator_media.py, "{{ lab }}"]
+                chdir: "{{ playbook_dir }}"
+              changed_when: false
+              register: media_test
+            - ansible.builtin.debug:
+                var: media_test.stdout
+            - ansible.builtin.include_tasks: backend/media-task.yml
+              vars:
+                media_volume: "{{ lab }}/volume"
+                media_tenant: north
+                media_worker_id: ansible-replay
+                media_policy: "{{ lab }}/local.json"
         - name: Start the isolated API or its integration tests
           ansible.builtin.include_tasks: backend/service.yml
           when: metadata_action in ['portal', 'api-test']
         - name: Export a CLI snapshot
-          when: metadata_action not in ['portal','api-test']
+          when: metadata_action not in ['portal','api-test','media-test']
           block:
             - name: Read the redacted Portal projection
               ansible.builtin.include_tasks: persistence/operation.yml
@@ -154,4 +175,4 @@
           ansible.builtin.file:
             path: "{{ regression_dir.path }}"
             state: absent
-          when: metadata_action == 'api-test' and regression_dir.path is defined
+          when: metadata_action in ['api-test','media-test'] and regression_dir.path is defined

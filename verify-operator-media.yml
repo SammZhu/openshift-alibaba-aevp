@@ -1,0 +1,6 @@
+---
+- name: Exercise storage in a disposable, socket-only PostgreSQL lab
+  ansible.builtin.import_playbook: metadata.yml
+  vars:
+    metadata_action: media-test
+    lab_name: media-regression

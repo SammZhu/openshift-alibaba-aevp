@@ -2,6 +2,8 @@
 
 从 Portal「版本与介质」选择公有云或 Apsara 及目标架构。先看目录来源、修订号和有效期，再核对工具、安装方式、CAPI、CSI、CCM 组合和介质报告。内置目录可直接演练。下面的可选流程由受信管理员执行，客户管理机只需 Podman。所有验收仍为 NOT_TESTED。
 
+在 [Operator 介质演练](OPERATOR-MEDIA.md) 中还可查看已核验文件、远程清单和计划引用。签名目录的准入规则保持独立。
+
 ## 准备机
 
 在仓库根目录使用项目的 Ansible 环境。以下示例要求 Bash、OpenSSL 支持 Ed25519、独立可写的绝对物理路径和可靠的 UTC 时钟。输入必须是普通文件，不可通过链接读取，避免组或其他用户写入。每次创建一个新工作区，已有输出不会覆盖。源码仓库和交付包都不应保存私钥或令牌。
@@ -72,7 +74,7 @@ ansible-playbook -i localhost, releases.yml -e release_action=verify \
 
 ## 离线交接与恢复
 
-仅传递已核对的 release-input 目录和所选归档。按**执行机架构**选择工具。下例如需联网下载，在 ocp-media.yml 命令末尾追加 `-e fetch_tools=true`，否则核对已有 artifacts/ocp/4.20.50/amd64 文件。此步骤不会下载完整发行载荷。
+仅传递已核对的 release-input 目录和所选归档。按**执行机架构**选择工具。下例如需联网下载，在 ocp-media.yml 命令末尾追加 `-e fetch_tools=true`，否则只使用已有 artifacts/ocp/4.20.50/amd64 文件或本地已核验的对象。首次导入会写入[准备机缓存](MEDIA-CACHE.md)，介质集引用须在两份归档均核验后建立。此步骤不会下载完整发行载荷。
 
 ```sh
 ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.50 -e tool_arch=amd64 \
