@@ -17,6 +17,7 @@ from media_db import connect, DATABASES, projected
 from media_store import claim, finish, renew, require
 from releases import check, fields, parse, read, SHA
 import release_io
+import media_pool
 
 LIMIT = 16 * 1024**3
 
@@ -148,7 +149,7 @@ def transfer(spec, ticket, ca, output, pulse, partial):
             conn.close()
 
 
-def execute(account, folder, spec, worker, network=False, ticket="", ca="", refresh=False, fence=None):
+def execute(account, folder, spec, worker, network=False, ticket="", ca="", refresh=False, fence=None, audit=False):
     database = DATABASES[account]
     store, digest = spec["store"], spec["digest"]
     check(re.fullmatch(SHA,digest) and store in ("PVC","OSS","S3","OCI"))
@@ -178,8 +179,14 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca="", refr
         if backend!="PVC" or not row or row[0]!="Ready":
             return "Busy"
         try:
-            verify_file(dest,digest,lambda: None)
-        except Exception:
+            with connect(database) as db:
+                if not db.execute("""SELECT 1 FROM media_objects WHERE store='PVC' AND digest=%s
+                        AND phase='Ready' AND generation=%s FOR SHARE""",(digest,row[1])).fetchone():
+                    return "Busy"
+                verify_file(dest,digest,lambda: None)
+                if not audit:
+                    media_pool.record(db,dest,False)
+        except (OSError, ValueError):
             # Do not report a locally corrupted replica as verified.
             with connect(database) as db:
                 db.execute("""UPDATE media_objects SET phase='Failed',observed=NULL,size_bytes=NULL
@@ -211,6 +218,8 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca="", refr
             size = verify_file(dest,digest,pulse)
             result = "Reused"
         else:
+            # Only an approved batch may add bytes to a governed volume.
+            check(not os.getenv("AEVP_MEDIA_POOL") or fence)
             if store=="PVC":
                 candidate = Path(spec["source"])
                 check(candidate.is_absolute() and candidate.resolve(strict=True)==candidate)
@@ -246,6 +255,8 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca="", refr
             if fence:
                 fence(db)
             finish(db,token,size,publish,manifest=store=="OCI")
+            if not audit and backend == "PVC":
+                media_pool.record(db,dest,result=="Published")
             for active in leases[1:]:
                 finish(db,active,size)
         return result
@@ -261,6 +272,49 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca="", refr
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
+
+
+def rebuild(account, folder):
+    """Relink missing content only from verified, tenant-local batch outputs."""
+    database = DATABASES[account]
+    root = Path(folder)
+    volume = root/account
+    cache = volume/"sha256"
+    for path in (root,volume,cache):
+        directory(path)
+    restored = volume/"restored"
+    count = 0
+    if not os.path.lexists(restored):
+        return count
+    directory(restored)
+    with connect(database) as db:
+        db.execute("LOCK TABLE media_batches,media_objects IN SHARE ROW EXCLUSIVE MODE")
+        require(not db.execute("""SELECT 1 FROM media_batches WHERE phase IN ('Queued','Running','Cancelling')
+            UNION ALL SELECT 1 FROM media_objects WHERE phase='Claimed' AND deadline>clock_timestamp()""").fetchone())
+        for ident, in db.execute("SELECT id FROM media_batches WHERE phase='Succeeded'"):
+            tree = restored/ident
+            if not os.path.lexists(tree):
+                continue
+            check(tree.resolve(strict=True)==tree and tree.is_dir())
+            for path in tree.rglob("*"):
+                check(not path.is_symlink())
+                if path.is_dir():
+                    continue
+                st = path.lstat()
+                check(path.resolve(strict=True)==path and stat.S_ISREG(st.st_mode)
+                      and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o440 and 0<st.st_size<=LIMIT)
+                with path.open("rb") as src:
+                    h = hashlib.sha256()
+                    while chunk:=src.read(1024**2):
+                        h.update(chunk)
+                key = h.hexdigest()
+                dest = cache/key
+                if not os.path.lexists(dest) and db.execute(
+                        "SELECT 1 FROM media_objects WHERE store='PVC' AND digest=%s", (key,)).fetchone():
+                    verify_file(path,key,lambda: None)
+                    os.link(path,dest,follow_symlinks=False)
+                    count += 1
+    return count
 
 
 def reconcile(account,folder,worker,source=None,domain=None):
@@ -284,7 +338,7 @@ def reconcile(account,folder,worker,source=None,domain=None):
     counts=dict(Verified=0,Busy=0,Failed=0)
     for key,candidate in sorted(wanted.items()):
         try:
-            status=execute(account,root,dict(store="PVC",digest=key,source=str(candidate)),worker,refresh=True)
+            status=execute(account,root,dict(store="PVC",digest=key,source=str(candidate)),worker,refresh=True,audit=not source)
             counts["Busy" if status=="Busy" else "Verified"]+=1
         except (ValueError,OSError):
             counts["Failed"]+=1
@@ -293,9 +347,11 @@ def reconcile(account,folder,worker,source=None,domain=None):
 
 if __name__=="__main__":
     try:
-        if sys.argv[1] in ("audit","import"):
+        if sys.argv[1] in ("audit","import","rebuild"):
             mode,account,folder,worker,source,domain=sys.argv[1:]
+            repaired=rebuild(account,folder) if mode=="rebuild" else 0
             counts=reconcile(account,folder,worker,Path(source) if mode=="import" else None,domain)
+            counts["Relinked"]=repaired
             print(json.dumps(counts))
             sys.exit(1 if counts["Failed"] or counts["Busy"] else 0)
         account, folder, config, worker, network, ticket, ca = sys.argv[1:]

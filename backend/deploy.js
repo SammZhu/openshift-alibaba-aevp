@@ -408,6 +408,37 @@ function mediaReason(w,v,arch,domain){
   return ''
 }
 let mediaPoll
+function poolPanel(p){
+  const size=n=>n<1048576?n.toLocaleString()+' B':(n/1048576).toLocaleString(undefined,{maximumFractionDigits:1})+' MiB'
+  const button=(key,name,value)=>model.permissions.includes(key)?
+    '<button data-action="'+key+'" data-value="'+esc(value)+'">'+name+'</button>':''
+  const rate=p.hits+p.fills?(100*p.hits/(p.hits+p.fills)).toFixed(1)+'%':'暂无样本'
+  let html='<section class="panel" id="media-pool"><div class="space"><h2>共享容量与清理</h2><button data-refresh>刷新水位</button></div>'+
+    '<p>本租户命中率 '+rate+' · 复用 '+p.hits+' 次，入库 '+p.fills+' 次 · 节省传输 '+size(p.saved)+' · 不含巡检</p>'
+  if(p.status==='Ready'){
+    const m=p.limits,c=m.parts,b=p.preview,i=b.item
+    const state={Critical:'危险 · 暂停新增并核查空间',Warning:'预警 · 检查配额',Normal:'正常'}[m.water]
+    const pending=p.tasks.some(t=>['Requested','Approved'].includes(t.phase))
+    html+='<div class="depGrid"><div><b>共享池 '+size(m.total)+' / '+size(m.capacity)+'</b><br>总预留 '+size(m.poolReserved)+' · 安全余量 '+size(m.reserve)+'</div>'+
+      '<div><b>本租户 '+size(m.used)+' / '+size(m.quota)+'</b><br>本租户预留 '+size(m.reserved)+' · 可新增 '+size(m.available)+'</div>'+
+      '<div role="status"><b>'+state+' · '+m.percent+'%</b><br><progress max="100" value="'+Math.min(m.percent,100)+'"></progress></div></div>'+
+      '<p>内容 '+size(c.sha256)+' · 暂存 '+size(c.staging)+' · 断点 '+size(c.partial)+' · 归档 '+size(c.archives)+' · 还原及其他 '+size(c.restored+c.other)+'</p>'+
+      '<h3>清理预览</h3><p>保留 '+p.retention/3600+' 小时 · 审批后宽限 '+p.grace/60+' 分钟 · '+(p.enabled?'每次仅处理最早一项':'只读，回收已关闭')+'</p>'+
+      (b.blocked?'任务或租约尚未结束，暂停清理':'可申请 '+b.count+' 项 · '+size(b.bytes))+
+      (i?'<p>下一项 <code>'+esc(i.digest)+'</code> · '+size(i.size)+' · 最后使用 '+esc(i.touched)+'</p>'+
+        (p.enabled&&!pending?button('request-storage','申请回收一项',i.revision):''):'')
+  }else html+='<p>'+(p.status==='Disabled'?'未配置共享池策略，回收关闭':'策略、存储或库存异常，请先对账。禁止回收。')+'</p>'
+  const phases={Requested:'等待复核',Approved:'已批准',Rejected:'已驳回',Expired:'已过期',Cancelled:'已撤回',Released:'已回收'}
+  return html+p.tasks.map(t=>{
+    const valid=p.enabled&&p.preview?.item?.revision===t.item.revision
+    return '<div class="panel" data-cleanup="'+t.phase+'"><b>'+phases[t.phase]+' · '+size(t.item.size)+'</b><p><code>'+esc(t.item.digest)+'</code></p>'+
+      '<small>申请 '+esc(t.id)+' · 授权截止 '+esc(t.expires)+(t.eligible?' · 可执行时间 '+esc(t.eligible):'')+'</small><div class="row">'+
+      (t.phase==='Requested'&&!t.mine?((valid?button('approve-storage','批准回收',t.id):'')+button('reject-storage','驳回',t.id)):'')+
+      (t.mine&&['Approved','Requested'].includes(t.phase)?button('cancel-storage','撤回申请',t.id):'')+
+      (valid&&t.mine&&t.phase==='Approved'&&t.due?button('release-storage','复核并永久回收',t.id):'')+'</div></div>'
+  }).join('')+'</section>'
+}
+
 function batchPanel(batch){
   clearTimeout(mediaPoll)
   const stage={Review:'申请复核',Dispatch:'调度检查',Validate:'归档校验',Validated:'归档已校验',Restore:'还原入库',Restored:'内容已入库',Verify:'库存对账',Complete:'目录已生成'}
@@ -466,7 +497,7 @@ function media(){
   return '<section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入集群部署 →</button></div>'+
     '<p>目录到期 '+stamp(m.expires)+' · 工具运行架构 '+esc(w.gate.environment?.arch||'待核对')+' · 仅离线演练</p>'+
     '<small>签名报告　镜像 '+esc(w.gate.reports.images.status)+'　完整载荷 '+esc(w.gate.reports.payload.status)+'　·　仓库检查仅覆盖清单与平台配置。</small></section>'+
-    storagePanel()+batchPanel(model.planning.mediaStorage.batch)+'<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
+    storagePanel()+poolPanel(model.planning.mediaStorage.pool)+batchPanel(model.planning.mediaStorage.batch)+'<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
     '<div class="row"><label>云环境 '+selectBox('media-domain',['public','apsara'],mediaDomain,{public:'阿里云公有云',apsara:'Apsara'})+'</label>'+
     '<label>目标架构 '+selectBox('media-arch',w.architectures,mediaArch)+'</label></div></section>'+
     '<div id="release-matrix">'+(rows||'<p>请管理员检查目录和信任公钥。</p>')+'</div>'+

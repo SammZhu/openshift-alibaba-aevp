@@ -221,6 +221,8 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
+共用存储时先按[共享池指南](MEDIA-POOL.md)核对两租户配额和安全余量。管理员在生成批次和启动 Portal 时都传入 media_pool。打开「版本与介质 → 共享容量与清理」查看统计，临界水位先排查预留和断点。回收默认关闭，只有经过独立复核、宽限期和最终确认的单个缓存才可删除。故障时停服，核实挂载和备份，再用该页的 media_inventory=rebuild 恢复缺失链接并重验库存。
+
 批量还原优先按[离线批次指南](MEDIA-BATCH.md)在准备机运行 media-batch.yml，启动源码 Portal，依次完成申请、审批和进度核对。基础包与增量包按顺序登记，多目标共享同一内容库，审批前预留估算与审批时的实际预留分开展示。浏览器不处理大文件。批次涉及的卷与 PostgreSQL 须分别保全。
 
 [载荷和增量同步操作](MEDIA-SYNC.md)提供准备机计划、授权导出、签名清单、逐租户导入和全量对账。先在安装向导查看所选版本、架构和域的镜像缺口。签名索引不匹配或过期须重新验签并复算。无索引时容量未知，不能视为齐备。单项 Job 仅渲染，Portal 批次在临时 API 创建挂起的 Job。

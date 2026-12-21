@@ -1,7 +1,8 @@
 ---
 - ansible.builtin.assert:
     that:
-      - media_inventory in ['import','audit']
+      - media_inventory in ['import','audit','rebuild']
+      - media_inventory != 'import' or media_pool is not defined
       - media_tenant in ['north','south']
       - media_domain | default('public') in ['public','apsara']
       - media_inventory != 'import' or image_media is match('^/')
@@ -11,6 +12,15 @@
            "{{ media_inventory }}", "{{ media_tenant }}", "{{ lab }}/media", inventory,
            "{{ image_media | default('') }}", "{{ media_domain | default('public') }}"]
     chdir: "{{ playbook_dir }}"
+  environment:
+    AEVP_MEDIA_POOL: "{{ media_pool | default('') }}"
   register: inventory_result
+  failed_when: inventory_result.rc not in [0, 1] or not inventory_result.stdout
 - ansible.builtin.debug:
     msg: "{{ inventory_result.stdout | from_json }}"
+- name: Require verified inventory before starting the Portal
+  ansible.builtin.assert:
+    that:
+      - inventory_result.rc == 0
+      - (inventory_result.stdout | from_json).Failed == 0
+      - (inventory_result.stdout | from_json).Busy == 0

@@ -39,6 +39,8 @@
         argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_batch.py, "{{ media_tenant }}", "{{ media_output }}"]
         stdin: "{{ batch_policy | to_json }}"
         chdir: "{{ playbook_dir }}"
+      environment:
+        AEVP_MEDIA_POOL: "{{ media_pool | default('') }}"
       register: batch
     - ansible.builtin.debug:
         msg: "{{ batch.stdout | from_json }}"

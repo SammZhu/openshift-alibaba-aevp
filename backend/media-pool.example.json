@@ -1,0 +1,13 @@
+{
+  "capacity": 429496729600,
+  "reserve": 42949672960,
+  "warning": 75,
+  "critical": 90,
+  "retentionSeconds": 2592000,
+  "graceSeconds": 86400,
+  "cleanup": false,
+  "tenants": {
+    "north": {"quota": 268435456000, "maintenance": [], "rollback": [], "audit": []},
+    "south": {"quota": 268435456000, "maintenance": [], "rollback": [], "audit": []}
+  }
+}

@@ -15,6 +15,7 @@ import appliance
 import receipts
 import repairs
 import media_store
+import media_pool
 import media_batch
 from repository import Conflict, Repository
 import bootstrap
@@ -33,8 +34,8 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
+    "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "reviewer": media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -89,6 +90,7 @@ class Workspace:
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
             assessment['mediaStorage'] = media_store.snapshot(db)
+            assessment['mediaStorage']['pool'] = media_pool.snapshot(db,self,actor)
             assessment['mediaStorage']['batch'] = media_batch.snapshot(db,self,actor)
             assessment['mediaStorage']['preflight'] = media_store.preflight(
                 db, assessment['wizard'], self.lab/'media' if (self.lab/'media').is_dir() else self.lab)
@@ -147,8 +149,11 @@ class Workspace:
         if (action in ("run-deployment", "retry", "confirm-deployment") and os.environ.get("AEVP_APPLIANCE") == "1"
                 and repairs.guard.report(self.account)["state"] != "Ready"):
             raise Conflict()
+        if action in media_pool.ENGINEER + media_pool.REVIEWER:
+            with media_pool.transaction(self) as db:
+                return media_pool.handle(db,self,action,data,actor)
         if action in media_batch.ENGINEER + media_batch.REVIEWER:
-            with connect(self.database) as db:
+            with media_pool.transaction(self) as db:
                 return media_batch.handle(db,self,action,data,actor)
         if action in repairs.ENGINEER + repairs.REVIEWER:
             with connect(self.database) as db:

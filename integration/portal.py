@@ -230,6 +230,11 @@ def batch_checks(browser):
             page.locator("#login").click()
             page.locator("nav [data-tab=media]").click()
         login("engineer")
+        request("request-storage","viewer",{},403)
+        request("approve-storage","engineer",{},403)
+        request("release-storage","reviewer",{},403)
+        assert "只读，回收已关闭" in page.locator("#media-pool").inner_text()
+        assert not page.locator("[data-action=request-storage]").count()
         request("request-media","viewer",{},403)
         request("approve-media","engineer",{},403)
         assert "去重节省" in page.locator("#media-batches").inner_text()
@@ -246,10 +251,43 @@ def batch_checks(browser):
         assert ("Job 已准入" in panel.inner_text())==bool(mirror)
         assert panel.locator("progress").get_attribute("value")==str(len(blobs))
         assert str(source) not in panel.inner_text()
+        assert "次，入库 "+str(len(blobs))+" 次" in page.locator("#media-pool").inner_text()
         page.close()
 
-    with tempfile.TemporaryDirectory() as tmp:
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+        path=Path(tmp).resolve()/"pool.json"
+        cfg=json.loads((ROOT/"backend/media-pool.example.json").read_text())
+        cfg["reserve"]=1024
+        path.write_text(json.dumps(cfg))
+        os.environ["AEVP_MEDIA_POOL"]=str(path)
         signed_media(Path(tmp).resolve(),lambda *data:fixture(*data,exercise))
+        # A disposable south workspace has no deployments. Age one published test object.
+        import media_worker
+        from ledger import connect
+        from hashlib import sha256
+        item=Path(tmp).resolve()/"object"
+        item.write_bytes(b"test cleanup")
+        key=sha256(item.read_bytes()).hexdigest()
+        with patch.dict(os.environ,AEVP_MEDIA_POOL=""):
+            media_worker.execute("south",lab/"media",dict(store="PVC",digest=key,source=str(item)),"test")
+        with connect(media_worker.DATABASES["south"]) as db:
+            db.execute("UPDATE media_usage SET touched=now()-interval '40 days' WHERE digest=%s",(key,))
+        cfg["cleanup"]=True
+        path.write_text(json.dumps(cfg))
+        os.environ["AEVP_MEDIA_POOL"]=str(path)
+        page=browser.new_page()
+        for role,action,phase in [("engineer","request","Requested"),("reviewer","approve","Approved"),
+                                  ("engineer","cancel","Cancelled")]:
+            page.goto(server.origin)
+            page.locator("#key").fill(keys["south"][role])
+            page.locator("#login").click()
+            page.locator("nav [data-tab=media]").click()
+            assert key in page.locator("#media-pool").inner_text()
+            page.locator("[data-action="+action+"-storage]").click()
+            page.locator("[data-cleanup="+phase+"]").wait_for()
+            assert not page.locator("[data-action=release-storage]").count()
+        page.close()
 
 
 def tests():

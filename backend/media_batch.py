@@ -6,10 +6,10 @@ import secrets
 import shutil
 
 from psycopg.types.json import Jsonb
+import media_pool
 import readiness
 import releases
 from media_store import require
-from repository import Conflict
 
 ENGINEER=["request-media","cancel-media"]
 REVIEWER=["approve-media","reject-media"]
@@ -72,7 +72,11 @@ def compile_batch(account,layout=None):
             add(graph,key,cfg["tools"][key])
             logical+=graph[key]
     require(tools==cfg["tools"].keys())
-    stamp=readiness.fingerprint([cfg,report["digest"],center["revision"]])
+    basis=[cfg,report["digest"],center["revision"]]
+    pool=media_pool.policy()
+    if pool:
+        basis.append(pool)
+    stamp=readiness.fingerprint(basis)
     summary=dict(targets=cfg["targets"],objects=len(graph),total=sum(graph.values()),
                  saved=logical-sum(graph.values()),tools=len(tools),archives=len(archives))
     return cfg,graph,stamp,summary,report["expires"]
@@ -94,6 +98,10 @@ def budget(db,root,cfg,graph):
                 missing.pop(path.name)
     free=shutil.disk_usage(root if root.exists() else root.parent).free
     available=max(0,min(cfg["capacity"]-used,free)-cfg["reserve"])
+    pool=media_pool.policy()
+    if pool:
+        limits=media_pool.capacity(db,root,cfg["tenant"],pool,include_self=False)
+        available=min(available,limits["available"])
     scratch=max(missing.values(),default=0)
     peak=sum(missing.values())+scratch
     return dict(missing=len(missing),download=sum(missing.values()),scratch=scratch,peak=peak,
@@ -111,7 +119,7 @@ def snapshot(db,space,actor=None):
             cfg,graph,stamp,summary,_=compile_batch(space.account)
             need=budget(db,space.lab/"media",cfg,graph)
             result.update(status="Ready",revision=stamp,summary=summary,need=need)
-        except (OSError,ValueError,TypeError,KeyError,Conflict):
+        except media_pool.ERRORS:
             result.update(status="Rejected")
     return result
 
