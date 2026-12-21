@@ -49,6 +49,8 @@
     chdir: "{{ playbook_dir }}"
   environment:
     AEVP_PG_BIN: "{{ pg_bin }}"
+    AEVP_MEDIA_BATCH_NORTH: "{{ media_batch_north | default('') }}"
+    AEVP_MEDIA_BATCH_SOUTH: "{{ media_batch_south | default('') }}"
     LC_ALL: "{{ lookup('env','LC_ALL') or lookup('env','LANG') or 'en_US.UTF-8' }}"
   register: service
   changed_when: false

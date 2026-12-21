@@ -2,6 +2,7 @@
 import os
 import re
 
+from pathlib import Path
 import psycopg
 from ledger import connect as local
 from releases import check, fields, parse, read
@@ -9,11 +10,21 @@ from releases import check, fields, parse, read
 DATABASES = {"north":"aevp_a1","south":"aevp_b2"}
 
 
+def projected(path):
+    """Resolve a Kubernetes AtomicWriter generation only inside its read-only mount."""
+    file=Path(path)
+    root=file.parent
+    resolved=file.resolve(strict=True)
+    check(root.is_absolute() and root.resolve(strict=True)==root
+          and resolved.is_relative_to(root) and resolved.name==file.name)
+    return resolved
+
+
 def connect(database):
     path=os.getenv("AEVP_MEDIA_DATABASE_FILE")
     if path is None:
         return local(database)
-    profile=parse(read(path,8192))
+    profile=parse(read(projected(path),8192))
     fields(profile,"host port tenant password")
     host=profile["host"]
     check(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}",host)

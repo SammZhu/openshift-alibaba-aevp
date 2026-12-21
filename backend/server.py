@@ -15,6 +15,7 @@ import appliance
 import receipts
 import repairs
 import media_store
+import media_batch
 from repository import Conflict, Repository
 import bootstrap
 import planning
@@ -32,8 +33,8 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
+    "engineer": media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "reviewer": media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -88,6 +89,7 @@ class Workspace:
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
             assessment['mediaStorage'] = media_store.snapshot(db)
+            assessment['mediaStorage']['batch'] = media_batch.snapshot(db,self,actor)
             assessment['mediaStorage']['preflight'] = media_store.preflight(
                 db, assessment['wizard'], self.lab/'media' if (self.lab/'media').is_dir() else self.lab)
             if self.mirror:
@@ -145,6 +147,9 @@ class Workspace:
         if (action in ("run-deployment", "retry", "confirm-deployment") and os.environ.get("AEVP_APPLIANCE") == "1"
                 and repairs.guard.report(self.account)["state"] != "Ready"):
             raise Conflict()
+        if action in media_batch.ENGINEER + media_batch.REVIEWER:
+            with connect(self.database) as db:
+                return media_batch.handle(db,self,action,data,actor)
         if action in repairs.ENGINEER + repairs.REVIEWER:
             with connect(self.database) as db:
                 return repairs.handle(db, self, action, data, actor)
@@ -308,6 +313,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action == "backup":
                     with connect(workspace.database) as db:
                         if db.execute("""SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')
+                                UNION ALL SELECT 1 FROM media_batches WHERE phase IN ('Queued','Running','Cancelling')
                                 UNION ALL SELECT 1 FROM site_runs WHERE state IN ('Queued','Running')""").fetchone():
                             raise Conflict()
                 workspace.handle(action, data, server.validators, actor)

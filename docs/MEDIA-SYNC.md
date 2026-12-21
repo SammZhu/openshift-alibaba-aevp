@@ -33,7 +33,7 @@ ansible-playbook -i localhost, media-sync.yml -e sync_action=mirror -e media_ten
 
 按 [Red Hat oc-mirror v2 指南](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/disconnected_environments/about-installing-oc-mirror-v2)使用 mirror-to-disk 的 --cache-dir。每轮在新目录 export 输出。相同租户、域和架构沿用缓存，版本升级也可复用未变内容。保留此前归档及顺序，单次增量可能依赖已有介质。并发写入遇 .writer 就停止，异常中断后先确认没有活跃进程，再由管理员检查并解除遗留空锁目录。无自动清理、仓库推送或缓存命中率保证。
 
-**交接边界**　oc-mirror 的增量归档不能直接当成 IMAGE_MEDIA。按企业批准的离线镜像流程还原到隔离仓库，再按[目录规范](READINESS.md)准备保持摘要的 Skopeo dir 文件树及 Apsara 独立来源证明。已有合规文件树可以跳过同步。未自动执行归档还原、镜像转换或 registry 写入。
+**交接边界**　普通 tar 分卷和配套签名索引可按[批次指南](MEDIA-BATCH.md)恢复，入口为 media-batch.yml 和源码 Portal。不要直接把 tar 当成 IMAGE_MEDIA。未提供独立签名文件图或不能按字节匹配时，先按企业离线流程还原到隔离仓库，再按[目录规范](READINESS.md)准备 Skopeo dir 文件树和 Apsara 来源证明。不自动写入仓库。
 
 ## 验签、导入和对账
 
@@ -67,4 +67,4 @@ ansible-playbook -i localhost, media-sync.yml -e sync_action=job -e "sync_root=$
 
 - 每租户独立命名空间及 aevp-media RWX PVC。预置 data 和 source 子目录，data 须由工作 UID 持有且禁止组及其他账号写入，source 仅按需只读挂载。需支持同文件系统硬链接、文件锁和 fsync。专用 aevp-media-import 服务账号无需 API 令牌。限定出口到目标数据库和已批准的对象源。单次最长四小时，失败后使用新 Job 名重试。
 - 在独立数据库预先应用同版迁移。north 对应 aevp_a1，south 对应 aevp_b2。使用库名加 _media 的专用角色，仅授目标库 CONNECT、public 模式 USAGE 和 media_objects 的 SELECT、INSERT、UPDATE。隔离其他库及默认公共权限。由密钥管理员提供 Secret aevp-media-db-north 或 aevp-media-db-south，含 ca.pem 和 db.json。后者只有 host、整数 port、tenant、password。域名须匹配服务器证书。Worker 强制 verify-full，Portal 演练仍使用本地套接字。未验证真实 HA 切换。
-- audit 只需数据库 Secret。import 另需以 Job 名加 -input 命名的 Secret，含 report、trust.pem、index，配合 media_domain 及 /media/source 文件树。受 Kubernetes Secret 限制，大索引超过上限时停止，改用源码导入。fetch 需要同名规则的 policy.json，文件源限定 /media/source。网络源需显式 media_network=true，另提供 ticket、ca.pem。按[介质策略](OPERATOR-MEDIA.md)准备值。凭据通过只读子路径挂载，轮换时新建任务。未实现常驻控制器自动创建 Job。
+- audit 只需数据库 Secret。import 另需 Job 名加 -input 的 Secret，含 report、trust.pem。签名索引放在 PVC 的 source/index，按 media_domain 和 /media/source 文件树读取。fetch 的 -input 含 policy.json，文件源限定 /media/source。网络源另设 media_network=true，在 -input 中加入 ca.pem，票据放入 Job 名加 -auth 的 Secret，键为 ticket。数据库和票据通过只读目录投影，配置和 CA 更新时重新创建任务。详见[凭据轮换和审批](MEDIA-BATCH.md)。

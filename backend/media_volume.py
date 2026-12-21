@@ -77,19 +77,25 @@ def job(namespace, account, image, name, action, network=False, domain="public")
         spec["volumes"].append(dict(name=label,secret=dict(secretName=secret_name,defaultMode=0o440)))
         for file in files:
             c["volumeMounts"].append(dict(name=label,subPath=file,mountPath="/run/"+label+"/"+file,readOnly=True))
-    secret("media-db","aevp-media-db-"+account,["db.json","ca.pem"])
+    def rotating(label,secret_name,keys):
+        spec["volumes"].append(dict(name=label,secret=dict(secretName=secret_name,defaultMode=0o440,
+            items=[dict(key=key,path=key) for key in keys])))
+        c["volumeMounts"].append(dict(name=label,mountPath="/run/"+label,readOnly=True))
+    rotating("media-db","aevp-media-db-"+account,["db.json","ca.pem"])
     base="/media/data"
     c["volumeMounts"][0].update(mountPath=base,subPath="data")
     if action=="import" or (action=="fetch" and not network):
         c["volumeMounts"].append(dict(name="media",mountPath="/media/source",subPath="source",readOnly=True))
     if action=="fetch":
-        secret("media-input",name+"-input",["policy.json"]+(["ticket","ca.pem"] if network else []))
+        secret("media-input",name+"-input",["policy.json"]+(["ca.pem"] if network else []))
+        if network:
+            rotating("media-auth",name+"-auth",["ticket"])
         c["args"]=[account,base,"/run/media-input/policy.json",name,"yes" if network else "no",
-                   "/run/media-input/ticket" if network else "","/run/media-input/ca.pem" if network else ""]
+                   "/run/media-auth/ticket" if network else "","/run/media-input/ca.pem" if network else ""]
     elif action=="import":
-        secret("media-input",name+"-input",["index","report","trust.pem"])
+        secret("media-input",name+"-input",["report","trust.pem"])
         for var,file in [("AEVP_MEDIA_INDEX","index"),("AEVP_PAYLOAD_REPORT","report"),("AEVP_READINESS_TRUST","trust.pem")]:
-            c["env"].append(dict(name=var,value="/run/media-input/"+file))
+            c["env"].append(dict(name=var,value="/media/source/index" if file=="index" else "/run/media-input/"+file))
         c["args"]=["import",account,base,name,"/media/source",domain]
     else:
         c["args"]=["audit",account,base,name,"",""]

@@ -1,0 +1,44 @@
+---
+- name: Prepare an immutable offline batch for Portal review
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require a reviewed set of targets, locally available archives and a fresh output
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - media_targets is sequence and media_targets is not string and media_targets | length > 0
+          - media_archives is sequence and media_archives is not string and media_archives | length > 0
+          - media_capacity | int > media_reserve | int
+          - media_output is match('^/')
+    - name: Verify approved archive checksums in order
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        checksum_algorithm: sha256
+        follow: false
+      register: reviewed
+      failed_when: >-
+        not reviewed.stat.isreg | default(false) or reviewed.stat.wgrp or reviewed.stat.woth
+        or reviewed.stat.checksum != item.sha256
+      loop: "{{ media_archives }}"
+      loop_control:
+        label: "{{ item.sha256 }}"
+    - name: Build tenant policy from the approved inputs
+      ansible.builtin.set_fact:
+        batch_policy:
+          tenant: "{{ media_tenant }}"
+          targets: "{{ media_targets }}"
+          archives: "{{ media_archives }}"
+          tools: "{{ media_tools }}"
+          capacity: "{{ media_capacity | int }}"
+          reserve: "{{ media_reserve | int }}"
+    - name: Validate the candidate using the same independent signer and release matrix as the Worker
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_batch.py, "{{ media_tenant }}", "{{ media_output }}"]
+        stdin: "{{ batch_policy | to_json }}"
+        chdir: "{{ playbook_dir }}"
+      register: batch
+    - ansible.builtin.debug:
+        msg: "{{ batch.stdout | from_json }}"

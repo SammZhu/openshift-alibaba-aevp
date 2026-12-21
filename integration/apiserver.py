@@ -49,6 +49,11 @@ def verify(admin, viewer, processes):
         assert not spec["automountServiceAccountToken"] and spec["containers"][0]["image"]==image
         mounts=spec["containers"][0]["volumeMounts"]
         assert mounts[0]["subPath"]=="data"
+        assert all(m["readOnly"] and "subPath" not in m for m in mounts if m["name"] in ("media-db","media-auth"))
+        if action=="fetch":
+            assert spec["volumes"][-1]["secret"]["secretName"]=="worker-fetch-auth"
+        if action=="import":
+            assert any(v["value"]=="/media/source/index" for v in spec["containers"][0]["env"])
         assert any(m.get("subPath")=="source" and m.get("readOnly") for m in mounts)==(action=="import")
         assert spec["volumes"][2]["secret"]["secretName"]=="aevp-media-db-north"
         request(admin,jobs,"POST",body,409)

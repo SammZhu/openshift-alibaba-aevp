@@ -59,7 +59,7 @@ def metadata(directory, manifest, version):
     return refs
 
 
-def provenance(root, arch, entries, pins, trust, report_key, builder):
+def provenance(root, arch, entries, pins, trust, report_key, builder, files=None):
     key = load_pem_public_key(regular(trust,4096))
     require(isinstance(key,Ed25519PublicKey) and key.public_bytes_raw()!=report_key.public_bytes_raw())
     require(re.fullmatch("[a-z0-9][a-z0-9._-]{1,80}",builder))
@@ -67,7 +67,10 @@ def provenance(root, arch, entries, pins, trust, report_key, builder):
     subjects = {"capa":pins["capa"]["repo"],"csi":pins["csi"]["repo"],"ccm":"cloud-provider-alibaba-cloud"}
     exact(proof,{k+".json" for k in subjects})
     for name,repo in subjects.items():
-        packet = images.transfer.decode(regular(proof/(name+".json"),8192))
+        data=regular(proof/(name+".json"),8192)
+        packet=images.transfer.decode(data)
+        if files is not None:
+            files.setdefault("provenance",{})[name+".json"]=[sha256(data).hexdigest(),len(data)]
         body = packet["body"]
         require(set(packet)=={"body","signature"})
         key.verify(bytes.fromhex(packet["signature"]),encode(body))
@@ -107,7 +110,7 @@ def verify(media, arch, domains, pins, trust, report_key, builder, inventory=Non
         tags = files.setdefault("payload",{}) if files is not None else None
         for name,ref in refs.items():
             images.scan(folder/"payload"/name,arch,ref.split("@")[1],inventory=tags)
-        signer = provenance(folder,arch,entries,pins,trust,report_key,builder) if private else None
+        signer = provenance(folder,arch,entries,pins,trust,report_key,builder,files) if private else None
         summary[domain] = dict(version=entries["ocp"]["version"],lock=fingerprint(entries),images=len(refs),references=fingerprint(refs),
                                release=entries["ocp"]["digest"],provenance=signer,
                                components={k:entries[k]["digest"] for k in ("capa","csi","ccm")})

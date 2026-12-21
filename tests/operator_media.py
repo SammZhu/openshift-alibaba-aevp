@@ -60,6 +60,11 @@ class Source(BaseHTTPRequestHandler):
     def do_GET(self):
         path,_,query=self.path.partition("?")
         calls[path]+=1
+        if path=="/rotate" and query=="expired":
+            ticket(origin+"/rotate?signature=private-fixture")
+            self.send_response(403)
+            self.end_headers()
+            return
         if path in oci and self.headers.get("Authorization")=="Bearer fixture":
             data,kind=oci[path]
         elif path in objects and query=="signature=private-fixture" and not self.headers.get("Authorization"):
@@ -157,6 +162,13 @@ with ThreadingHTTPServer(("127.0.0.1",0),Source) as server:
         else:
             assert execute(spec,"new-worker")=="Published" and not part.exists()
             assert (volume/"north"/"sha256"/key).read_bytes()==objects[path]
+    objects["/rotate"]=b"new credential"
+    ticket(origin+"/rotate?expired")
+    with patch.dict(os.environ,AEVP_MEDIA_DATABASE_FILE="mounted"):
+        with (lab/"rotation.out").open("w+b") as out:
+            worker.object_get(dict(s3,path="/rotate",digest=digest(objects["/rotate"])),secret,ca,out,
+                              lambda:None,lab/"rotate.partial")
+            assert calls["/rotate"]==2
     server.shutdown()
 
 local=lab/"local"
@@ -190,6 +202,9 @@ with patch.dict(os.environ,AEVP_MEDIA_DATABASE_FILE=str(profile)),patch("media_d
     deny(worker.connect,worker.DATABASES["south"])
     assert not db.called
     worker.connect(db_name)
+    profile.write_bytes(encode(dict(host="db.example.test",port=5432,tenant="north",password="rotated")))
+    worker.connect(db_name)
+    assert db.call_args.kwargs["password"]=="rotated"
     assert db.call_args.kwargs["sslmode"]=="verify-full" and db.call_args.kwargs["user"]=="aevp_a1_media"
 local.write_bytes(b"customer archive")
 assert execute(spec)=="Published"
@@ -251,6 +266,8 @@ from release_checks import test as release_fixture
 
 
 def import_check(media,report,graph):
+    from media_batches import exercise
+    exercise(lab,media,report,graph)
     wizard=dict(gate=dict(reports=dict(payload=report)))
     def need():
         with connect(worker.DATABASES["south"]) as db:

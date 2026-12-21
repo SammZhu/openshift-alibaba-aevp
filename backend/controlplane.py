@@ -141,11 +141,47 @@ class Mirror:
         self.owned = {}
         import media_volume
         self.volumes = {ns:media_volume.provision(admin,ns) for ns in ("north-demo","south-demo")}
+        self.media_accounts={}
+        for ns in self.volumes:
+            path=f"/api/v1/namespaces/{ns}/serviceaccounts"
+            account=request(admin,path,"POST",dict(apiVersion="v1",kind="ServiceAccount",
+                metadata=dict(name="aevp-media-import"),automountServiceAccountToken=False),201)
+            self.media_accounts[ns]=account["metadata"]["uid"]
 
     def volume(self, account):
         import media_volume
         ns = account+"-demo"
         return media_volume.inspect(self.admin, ns, self.volumes[ns])
+
+    def admit_media(self,account,ident,node):
+        # No scheduler in envtest. Never enable a second writer alongside the lab worker.
+        import media_volume
+        from media_store import require
+        namespace=account+"-demo"
+        self.volume(account)
+        identity=request(self.admin,f"/api/v1/namespaces/{namespace}/serviceaccounts/aevp-media-import")
+        require(identity["metadata"]["uid"]==self.media_accounts[namespace]
+                and not identity["metadata"].get("deletionTimestamp")
+                and identity.get("automountServiceAccountToken") is False)
+        name="restore-"+ident
+        image="example.invalid/aevp/portal@sha256:"+"0"*64
+        body=media_volume.job(namespace,account,image,name,"import")
+        body["spec"]["suspend"]=True
+        spec=body["spec"]["template"]["spec"]
+        container=spec["containers"][0]
+        container["command"]=["/opt/venv/bin/ansible-playbook","-i","localhost,","backend/media-restore.yml"]
+        container["args"]=["-e",json.dumps(dict(media_tenant=account,media_batch_id=ident,
+            media_volume="/media/data",media_node=node))]
+        container["env"].append(dict(name="AEVP_MEDIA_BATCH_"+account.upper(),value="/media/source/batch.json"))
+        collection=f"/apis/batch/v1/namespaces/{namespace}/jobs"
+        obj=request(self.admin,collection,"POST",body,201)
+        actual=request(self.admin,collection+"/"+name)
+        pod=actual["spec"]["template"]["spec"]
+        require(actual["metadata"]["uid"]==obj["metadata"]["uid"] and actual["spec"]["suspend"]
+                and not actual["metadata"].get("deletionTimestamp") and not pod["automountServiceAccountToken"]
+                and pod["serviceAccountName"]=="aevp-media-import"
+                and pod["containers"][0]["image"]==image and pod["containers"][0]["args"]==container["args"])
+        return actual["metadata"]["uid"]
 
     def reconcile(self, documents):
         from repository import Conflict

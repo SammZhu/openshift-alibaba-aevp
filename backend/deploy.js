@@ -407,6 +407,35 @@ function mediaReason(w,v,arch,domain){
   }
   return ''
 }
+let mediaPoll
+function batchPanel(batch){
+  clearTimeout(mediaPoll)
+  const stage={Review:'申请复核',Dispatch:'调度检查',Validate:'归档校验',Validated:'归档已校验',Restore:'还原入库',Restored:'内容已入库',Verify:'库存对账',Complete:'目录已生成'}
+  const phase={Requested:'待复核',Rejected:'已驳回',Queued:'已预留 · 排队中',Running:'正在还原',Succeeded:'入库完成',Failed:'失败 · 需重新申请',Expired:'授权过期',Cancelling:'取消中',Cancelled:'已取消'}
+  const size=n=>n<1048576?n.toLocaleString()+' B':Math.ceil(n/1048576).toLocaleString()+' MiB'
+  const action=(key,name,value)=>model.permissions.includes(key)?
+    '<button data-action="'+key+'" data-value="'+esc(value)+'">'+name+'</button>':''
+  const list=s=>s.targets.map(t=>esc(t.name)+' · '+esc(t.domain)+' · '+esc(t.version)+' / '+esc(t.arch)+' · 工具 '+esc(t.executionArch)).join('<br>')
+  const running=batch.tasks.some(t=>['Running','Queued','Cancelling'].includes(t.phase))
+  if(running)mediaPoll=setTimeout(()=>{if(model&&tab==='media'&&!busy)request()},3000)
+  const current=batch.status==='Ready', s=batch.summary,n=batch.need
+  const blocked=running||batch.tasks.some(t=>t.phase==='Requested'&&t.revision===batch.revision)
+  return '<section class="panel" id="media-batches"><div class="space"><h2>离线同步任务</h2><button data-refresh>刷新进度</button></div>'+
+    (!current?'<p>'+(batch.status==='Missing'?'管理员尚未配置归档批次':'归档策略或签名索引待复核')+'</p>':
+    '<p>'+list(s)+'</p><div class="depGrid"><div><b>'+s.archives+' 份归档 · '+s.objects+' 个文件</b><br>含工具 '+s.tools+' 项，去重节省 '+size(s.saved)+'</div>'+
+    '<div><b>缺 '+n.missing+' 项 · '+size(n.download)+'</b><br>暂存 '+size(n.scratch)+' · 峰值 '+size(n.peak)+'</div>'+
+    '<div><b>可用 '+size(n.available)+'</b><br>'+(n.shortfall?'空间不足 '+size(n.shortfall):'复核通过后预留')+'</div></div>'+
+    '<p>批次 '+esc(batch.revision.slice(0,16))+' · 源文件由管理员配置，目标共享同一租户库存。</p>'+
+    (!blocked&&!n.shortfall?action('request-media','申请同步',batch.revision):''))+
+    batch.tasks.map(t=>'<div class="panel" data-media-phase="'+t.phase+'"><div class="space"><b>'+phase[t.phase]+' · '+stage[t.stage]+'</b><small>'+esc(t.id)+' · 批次 '+esc(t.revision.slice(0,16))+'</small></div>'+
+      '<small>'+list(t.summary)+'</small><p><progress value="'+t.completed+'" max="'+t.summary.objects+'"></progress> '+t.completed+' / '+t.summary.objects+
+      ' · 申请峰值 '+size(t.summary.estimate.peak)+' · 当前预留 '+size(t.reserved)+(t.admitted?' · Job 已准入，未调度':'')+'</p>'+
+      '<small>授权截止 '+esc(t.expires)+' · 更新 '+esc(t.updated)+'</small><div class="row">'+
+      (t.phase==='Requested'?((current&&t.revision===batch.revision&&!running&&!n.shortfall?action('approve-media','批准并预留',t.id):'')+
+      action('reject-media','驳回',t.id)):'')+
+      (t.mine&&['Requested','Queued','Running'].includes(t.phase)?action('cancel-media','取消任务',t.id):'')+'</div></div>').join('')+
+      '<small>审批与申请须由不同身份完成。显示最近 12 条，运行时每 3 秒刷新。入库结果不授予安装权限。</small></section>'
+}
 function storagePanel(){
   const s=model.planning.mediaStorage,v=s.volume
   const labels={PVC:'共享文件卷',OCI:'OCI 仓库',OSS:'阿里云 OSS',S3:'S3 兼容存储'}
@@ -437,7 +466,7 @@ function media(){
   return '<section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入集群部署 →</button></div>'+
     '<p>目录到期 '+stamp(m.expires)+' · 工具运行架构 '+esc(w.gate.environment?.arch||'待核对')+' · 仅离线演练</p>'+
     '<small>签名报告　镜像 '+esc(w.gate.reports.images.status)+'　完整载荷 '+esc(w.gate.reports.payload.status)+'　·　仓库检查仅覆盖清单与平台配置。</small></section>'+
-    storagePanel()+'<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
+    storagePanel()+batchPanel(model.planning.mediaStorage.batch)+'<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
     '<div class="row"><label>云环境 '+selectBox('media-domain',['public','apsara'],mediaDomain,{public:'阿里云公有云',apsara:'Apsara'})+'</label>'+
     '<label>目标架构 '+selectBox('media-arch',w.architectures,mediaArch)+'</label></div></section>'+
     '<div id="release-matrix">'+(rows||'<p>请管理员检查目录和信任公钥。</p>')+'</div>'+
