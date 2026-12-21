@@ -2,7 +2,7 @@
 
 适用于源码 Portal 的 Operator 模式。实机状态为 NOT_TESTED。Kubernetes 资源在临时 API 中验证，实际文件读写在本机租户目录模拟，独立进程共用同一套临时 PostgreSQL。没有向客户集群提交资源，也没有为 OLM 管理器增加创建 Pod 或 PVC 的权限。
 
-单文件操作见下文。整套镜像、签名索引、库存对账和独立 Job 按[载荷同步指南](MEDIA-SYNC.md)操作。
+多集群批量提交和失败恢复见[批次操作](MEDIA-BATCH.md)。单文件操作见下文。整套镜像、签名索引、库存对账和独立 Job 按[载荷同步指南](MEDIA-SYNC.md)操作。
 
 ## 先做离线验收
 

@@ -13,7 +13,7 @@ import time
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"persistence"))
-from media_db import connect, DATABASES
+from media_db import connect, DATABASES, projected
 from media_store import claim, finish, renew, require
 from releases import check, fields, parse, read, SHA
 import release_io
@@ -42,6 +42,17 @@ def copy(source, digest, pulse, output=None):
     return size
 
 
+def verify_stream(source,digest,pulse):
+    sha=hashlib.sha256()
+    last=time.monotonic()
+    while chunk:=source.read(1024**2):
+        sha.update(chunk)
+        if time.monotonic()-last>10:
+            pulse()
+            last=time.monotonic()
+    check(sha.hexdigest()==digest)
+
+
 def verify_file(path, digest, pulse):
     check(path.is_absolute() and path.resolve(strict=True) == path)
     with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as source:
@@ -50,7 +61,22 @@ def verify_file(path, digest, pulse):
         return copy(source,digest,pulse)
 
 
+class ExpiredTicket(Exception):
+    pass
+
+
 def object_get(spec, ticket, ca, output, pulse, partial):
+    if not os.getenv("AEVP_MEDIA_DATABASE_FILE"):
+        return transfer(spec,read(ticket,16384,True),ca,output,pulse,partial)
+    for attempt in range(2):
+        value=read(projected(ticket),16384)
+        try:
+            return transfer(spec,value,ca,output,pulse,partial)
+        except ExpiredTicket:
+            check(not attempt and read(projected(ticket),16384)!=value)
+
+
+def transfer(spec, ticket, ca, output, pulse, partial):
     # The issuer supplies a short-lived GET URL. Preserve its exact request target.
     fields(spec,"store origin path digest")
     origin = urlsplit(spec["origin"])
@@ -59,7 +85,7 @@ def object_get(spec, ticket, ca, output, pulse, partial):
     path = spec["path"]
     check(re.fullmatch(r"/[A-Za-z0-9._/-]{1,1024}",path) and
           not {"",".",".."}.intersection(path[1:].split("/")))
-    url = urlsplit(read(ticket,16384,True).decode().strip())
+    url = urlsplit(ticket.decode().strip())
     check(url.scheme=="https" and url.netloc==origin.netloc and url.path==path and not url.fragment and url.query)
     tls = ssl.create_default_context(cadata=read(ca,131072).decode() if ca else None)
     conn = http.client.HTTPSConnection(origin.hostname,origin.port or 443,context=tls,timeout=20)
@@ -80,6 +106,8 @@ def object_get(spec, ticket, ca, output, pulse, partial):
         try:
             conn.request("GET",url.path+"?"+url.query,headers=headers)
             response=conn.getresponse()
+            if response.status in (401,403) and os.getenv("AEVP_MEDIA_DATABASE_FILE"):
+                raise ExpiredTicket()
             check(response.getheader("Content-Encoding","identity")=="identity"
                   and not response.getheader("Transfer-Encoding"))
             if response.status==416 and offset:
@@ -120,7 +148,7 @@ def object_get(spec, ticket, ca, output, pulse, partial):
             conn.close()
 
 
-def execute(account, folder, spec, worker, network=False, ticket="", ca="", refresh=False):
+def execute(account, folder, spec, worker, network=False, ticket="", ca="", refresh=False, fence=None):
     database = DATABASES[account]
     store, digest = spec["store"], spec["digest"]
     check(re.fullmatch(SHA,digest) and store in ("PVC","OSS","S3","OCI"))
@@ -215,6 +243,8 @@ def execute(account, folder, spec, worker, network=False, ticket="", ca="", refr
                     os.close(fd)
             result = "Published"
         with connect(database) as db:
+            if fence:
+                fence(db)
             finish(db,token,size,publish,manifest=store=="OCI")
             for active in leases[1:]:
                 finish(db,active,size)
@@ -274,13 +304,13 @@ if __name__=="__main__":
             check((network=="yes")==(policy["store"]!="PVC"))
             if policy["store"]=="PVC":
                 check(Path(policy["source"]).resolve(strict=True).is_relative_to("/media/source"))
-            if network=="yes":
+            if network=="yes" and policy["store"]=="OCI":
                 with tempfile.NamedTemporaryFile() as private:
-                    private.write(read(ticket,16384))
+                    private.write(read(projected(ticket),16384))
                     private.flush()
-                    status=execute(account,folder,policy,worker,True,private.name,ca)
+                    status=execute(account,folder,policy,worker,True,Path(private.name).resolve(),ca)
             else:
-                status=execute(account,folder,policy,worker)
+                status=execute(account,folder,policy,worker,network=="yes",ticket,ca)
         else:
             status=execute(account,folder,policy,worker,network=="yes",ticket,ca)
         print(json.dumps(dict(status=status)))

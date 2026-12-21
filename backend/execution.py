@@ -11,6 +11,7 @@ import time
 
 from psycopg.types.json import Jsonb
 from ledger import connect, prepare, advance
+import media_batch
 import native
 import install_gate
 import receipts
@@ -253,9 +254,13 @@ class Worker(threading.Thread):
                 else:
                     site_job=site_control.take(owner)
                     if not site_job:
-                        return False
+                        batch=media_batch.take(owner,self.node)
+                        if not batch:
+                            return False
             if row:
                 self.perform(*row)
+            elif not site_job:
+                media_batch.run(self,batch[0],owner)
             else:
                 site_control.run(self,site_job)
             return True

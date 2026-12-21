@@ -104,7 +104,7 @@ def covers(gate, domain, executor):
                for k,r in gate["reports"].items() if k != "aap" or executor == "AAP")
 
 
-def inventory(report):
+def inventory(report, paths=None):
     """Only accept the detached file graph paired with this exact verified report."""
     require(report["status"]=="Verified" and report["expires"]>time.time())
     raw=regular(os.environ["AEVP_MEDIA_INDEX"],16*1024**2)
@@ -121,6 +121,9 @@ def inventory(report):
     for domain,images in body["files"].items():
         expected={"core","plugin","capa","csi","ccm","bundle","catalog","ocp","payload"}
         expected.update(json.loads(LOCK.with_name("companion-lock.json").read_bytes())["sidecars"])
+        if domain=="apsara" and "provenance" in images:
+            expected.add("provenance")
+            require(images["provenance"].keys()=={"capa.json","csi.json","ccm.json"})
         require(images.keys()==expected and len(images["payload"])==report["summary"][domain]["images"])
         parts={k:v for k,v in images.items() if k!="payload"}
         parts.update({"payload/"+k:v for k,v in images["payload"].items()
@@ -130,8 +133,12 @@ def inventory(report):
         for name,files in parts.items():
             for file,(digest,size) in files.items():
                 require(re.fullmatch("[a-f0-9]{64}",digest) and type(size) is int and size>0
-                        and file in (digest,"manifest.json","index.json"))
+                        and (name=="provenance" or file in (digest,"manifest.json","index.json")))
+                if paths is not None:
+                    paths[domain+"/"+name+"/"+file]=digest
                 require(unique.setdefault(digest,(size,domain+"/"+name+"/"+file))[0]==size)
+            if name=="provenance":
+                continue
             ref=files.get("index.json",files["manifest.json"])[0]
             if name=="ocp" or name in report["summary"][domain]["components"]:
                 require("sha256:"+ref==(report["releases"][domain] if name=="ocp"

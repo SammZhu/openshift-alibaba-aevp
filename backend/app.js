@@ -269,6 +269,7 @@ async function request(action='workspace',data,nextTab,probe=false){
     const response=await fetch('/api/v1/'+action,{method:data?'POST':'GET',cache:'no-store',
       headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:typeof data==='string'?data:JSON.stringify(data)})
     if(response.status===401){clearLogin();if(probe){$('notice').textContent='';return}return notify('令牌无效或已过期，请重新登录。')}
+    if(response.status===409&&action.endsWith('-media'))return notify('请刷新批次，核对审批身份、签名时效、活动预留和可用空间。')
     if(response.status===409&&action.endsWith('-repair'))return notify('请检查工单时效、当前目录归属、审批和活动作业后刷新。')
     if(response.status===409&&action.startsWith('site-'))return notify('请核对角色、公钥、签名、授权窗口、事件顺序和生成配置摘要。')
     if(response.status===409&&action==='link-evidence')return notify('报告与回执不匹配、身份冲突或已经签名。')
@@ -318,6 +319,7 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action?.endsWith('-media'))return request(action,action==='request-media'?{revision:value}:{id:value})
   if(action?.endsWith('-repair'))return request(action,action==='request-repair'?{digest:value}:{ticket:value})
   if(b.dataset.download||action==='link-evidence')return receiptAction(b)
   if(['import-inventory','assess-plan'].includes(action))return uploadPlan(action)

@@ -38,7 +38,7 @@ ansible-playbook -i localhost, readiness.yml -e readiness_action=images -e readi
 
 ## 完整发行内容与配套镜像
 
-需要在向导中估算空间时，按[载荷同步指南](MEDIA-SYNC.md)同时生成并复核独立签名索引。仅使用下列基础报告时先清除 AEVP_MEDIA_INDEX，避免串用历史索引。
+[多集群批次](MEDIA-BATCH.md)需要同一份报告和配套索引。新签发的 Apsara 索引还包括三份重建证明文件及长度，旧索引可继续单项复核，批次还原前重新签发。需要在向导中估算空间时，按[载荷同步指南](MEDIA-SYNC.md)同时生成并复核独立签名索引。仅使用下列基础报告时先清除 AEVP_MEDIA_INDEX，避免串用历史索引。
 
 选用 payload 时替代基础 images 报告。沿用上方六项 JSON 结构，给每个域的对象再加八项，每项仍为 version 和 digest。bundle 与 catalog 均填 v0.1.16，摘要来自[配套锁](../fixtures/companion-lock.json)。另外填入同一锁的六个 sidecar 名称与版本，以及独立审核的摘要。双域中的八项须一致。每域目录只放这 14 个镜像目录、payload 子目录和专有云独有的 provenance 子目录。
 

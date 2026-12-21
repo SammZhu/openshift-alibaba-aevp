@@ -2,7 +2,7 @@
 
 在专用的 Linux 测试机使用普通用户和 rootless Podman 5+。推荐 AMD64（x86-64-v3），也支持 ARM64。使用与主机架构相同、来自可信准备机的交付目录。避免与旧双容器实例共用账号、端口和卷。运行机无需安装 Ansible、Python、Node.js 或 Git。
 
-完整载荷的增量同步、签名索引与 Operator 任务在源码准备机按 MEDIA-SYNC 指南操作。Lite 包不分发 oc-mirror、发行载荷或工作 Job。未挂接签名索引时安装向导的镜像缺口待核实。
+多集群批次、后台审批和复用在源码工作区按 docs/MEDIA-BATCH.md 操作。源端载荷准备参见 docs/MEDIA-SYNC.md。Lite 包不分发 oc-mirror、发行载荷或工作 Job。未挂接签名索引时安装向导的镜像缺口待核实。
 
 ## 加载
 

@@ -216,6 +216,42 @@ def planning_checks():
     print("PASS: inventory, projected metadata, expiration, revocation and idempotent calculation")
 
 
+def batch_checks(browser):
+    import tempfile
+    sys.path.insert(0,str(ROOT/"tests"))
+    from release_checks import test as signed_media
+    from media_batches import fixture
+
+    def exercise(cfg,source,blobs):
+        page=browser.new_page()
+        def login(role):
+            page.goto(server.origin)
+            page.locator("#key").fill(keys["north"][role])
+            page.locator("#login").click()
+            page.locator("nav [data-tab=media]").click()
+        login("engineer")
+        request("request-media","viewer",{},403)
+        request("approve-media","engineer",{},403)
+        assert "去重节省" in page.locator("#media-batches").inner_text()
+        page.locator("[data-action=request-media]").click()
+        page.locator("[data-media-phase=Requested]").wait_for()
+        assert page.locator("[data-action=approve-media]").count()==0
+        assert not request(account="south")["planning"]["mediaStorage"]["batch"]["tasks"]
+        login("reviewer")
+        assert page.locator("[data-action=request-media]").count()==0
+        page.locator("[data-action=approve-media]").click()
+        page.locator("[data-media-phase=Succeeded], [data-media-phase=Failed], [data-media-phase=Expired]").wait_for(timeout=60000)
+        assert page.locator("[data-media-phase=Succeeded]").count()==1, page.locator("#media-batches").inner_text()
+        panel=page.locator("#media-batches")
+        assert ("Job 已准入" in panel.inner_text())==bool(mirror)
+        assert panel.locator("progress").get_attribute("value")==str(len(blobs))
+        assert str(source) not in panel.inner_text()
+        page.close()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        signed_media(Path(tmp).resolve(),lambda *data:fixture(*data,exercise))
+
+
 def tests():
     request(role=None, status=401)
     request(origin="https://example.invalid", status=403)
@@ -498,6 +534,7 @@ def tests():
             page.locator("#logout").click()
         from deploy_checks import exercise as exercise_deployment
         exercise_deployment(page, server, request, keys, wait_for, finished)
+        batch_checks(browser)
         browser.close()
     server.expires = 0
     request(status=401)

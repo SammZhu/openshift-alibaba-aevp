@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -35,4 +35,10 @@ doc=(root/"docs/OPERATOR-MEDIA.md").read_text()
 example=json.loads(re.findall(r"^```json\n(.*?)^```",doc,re.M|re.S)[0])
 assert example["digest"] == json.loads((root/"backend/ocp-tools.json").read_bytes())["4.20.50"]["arm64"]["oc"][0]
 assert "media_policy=" in doc and "media_tenant=north" in doc and "media_worker_id=" in doc
+batch=(root/"docs/MEDIA-BATCH.md").read_text()
+example=yaml.safe_load(re.findall(r"^```yaml\n(.*?)^```",batch,re.M|re.S)[0])
+assert set(example)=={"media_"+key for key in ("tenant","output","capacity","reserve","targets","tools","archives")}
+assert all(t["version"] in json.loads((root/"backend/ocp-tools.json").read_text()) for t in example["media_targets"])
+assert 'media-batch.yml -e "@$BATCH_VARS"' in batch and "media_batch_north=$BATCH_FILE" in batch
+assert "media_batch_north" in (root/"backend/service.yml").read_text()
 print("PASS: documented playbooks and",len(actions),"field actions")

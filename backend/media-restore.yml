@@ -1,0 +1,31 @@
+---
+- name: Reconcile only an approved tenant archive set
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Require the bound worker lease and local volume
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - media_node is match('^[a-f0-9]{16}$')
+          - media_batch_id is match('^[a-f0-9]{24}$')
+          - media_volume is match('^/')
+    - name: Recalculate reservation and validate all archive digests before publication
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, media_restore.py, validate,
+               "{{ media_tenant }}", "{{ media_volume }}", "{{ media_batch_id }}", "{{ media_node }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Restore missing content and reconcile every approved digest
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, media_restore.py, restore,
+               "{{ media_tenant }}", "{{ media_volume }}", "{{ media_batch_id }}", "{{ media_node }}"]
+        chdir: "{{ playbook_dir }}"
+    - name: Verify the published ledger against the frozen batch
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, media_restore.py, verify,
+               "{{ media_tenant }}", "{{ media_volume }}", "{{ media_batch_id }}", "{{ media_node }}"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
