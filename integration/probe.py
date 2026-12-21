@@ -52,7 +52,7 @@ def run(action, policy, output, key, token, ca, media, trust, build_trust='', bu
         require(action=="aap" and set(config)=={"platform","domains","origin"})
         controller_probe.discover(config["origin"],platform,private(token).decode().strip(),ca,domains,pins)
         domains = {k:dict(v,controller=fingerprint(config["origin"])) for k,v in domains.items()}
-    packet = record(action,domains,platform,signer)
+    packet = record(action,domains,platform,signer,inventory)
     if media_index:
         from readiness import encode
         body = dict(format="aevp-media/v1", report=fingerprint(json.loads(packet)), files=inventory)

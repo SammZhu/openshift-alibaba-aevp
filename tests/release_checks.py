@@ -103,7 +103,9 @@ def test(folder,importer=None):
         report=r.verify("payload",args[2],args[7])
         assert report["versions"] == {"apsara":"4.20.50"}
         assert report["summary"]["apsara"]["images"]==3 and report["summary"]["apsara"]["provenance"]
-        with patch.dict(os.environ,AEVP_READINESS_TRUST=args[7],AEVP_PAYLOAD_REPORT=args[2]):
+        with patch.dict(os.environ,AEVP_READINESS_TRUST=args[7],AEVP_PAYLOAD_REPORT=args[2],AEVP_MEDIA_INDEX=""):
+            assert r.reports()["payload"]["status"]=="Rejected"
+        with patch.dict(os.environ,AEVP_READINESS_TRUST=args[7],AEVP_PAYLOAD_REPORT=args[2],AEVP_MEDIA_INDEX=str(index)):
             guard=install_guard.baseline()
             assert guard["rehearsal"] and not guard["live"]
             assert r.covers(guard,"apsara","Local") and not r.covers(guard,"public","Local")
@@ -111,6 +113,15 @@ def test(folder,importer=None):
             from media_store import digests
             actual=r.reports()["payload"]
             stamp,graph=r.inventory(actual)
+            assert actual==report  # field freeze independently verifies the report without a Portal workspace
+            files=json.loads(index.read_bytes())["body"]["files"]
+            renewal=folder/"renewed"
+            with patch("readiness.time.time",return_value=report["expires"]-3500):
+                renewal.write_bytes(r.record("payload",report["summary"],"amd64",signer,files))
+                fresh=r.verify("payload",renewal,args[7])
+                assert fresh["expires"]>actual["expires"]
+                assert dict(fresh,digest=actual["digest"],expires=actual["expires"])==actual
+                reject(r.inventory,fresh)
             assert actual["inventory"]==stamp and len(graph["apsara"])>30
             for sha,(size,path) in graph["apsara"].items():
                 data=(media/path).read_bytes()

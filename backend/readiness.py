@@ -24,7 +24,7 @@ def fingerprint(data):
     return sha256(encode(data)).hexdigest()
 
 
-def record(kind, checks, platform, key):
+def record(kind, checks, platform, key, inventory=None):
     body = dict(kind=kind, lock=sha256(LOCK.read_bytes()).hexdigest(), platform=platform,
                 checks={domain:fingerprint(values) for domain,values in checks.items()}, issued=int(time.time()))
     if kind in ("images","payload"):
@@ -33,6 +33,8 @@ def record(kind, checks, platform, key):
         body["versions"] = {domain:(row["ocp"] if kind=="images" else row)["version"]
                             for domain,row in checks.items()}
     if kind=="payload":
+        if inventory is not None:
+            body["inventory"]=fingerprint(inventory)
         body["summary"] = checks
         body["companions"] = sha256(LOCK.with_name("companion-lock.json").read_bytes()).hexdigest()
     return encode(dict(body=body,signature=key.sign(encode(body)).hex()))
@@ -54,6 +56,9 @@ def verify(kind, path, trust):
         require(body["versions"].keys()==body["checks"].keys() and all(v in catalog() for v in body["versions"].values()))
     if kind=="payload":
         fields.update(("summary","companions"))
+        if "inventory" in body:
+            fields.add("inventory")
+            require(re.fullmatch("[a-f0-9]{64}",body["inventory"]))
         require(body["companions"] == sha256(LOCK.with_name("companion-lock.json").read_bytes()).hexdigest())
         require(body["summary"].keys() == body["checks"].keys())
         for domain,row in body["summary"].items():
@@ -76,6 +81,7 @@ def verify(kind, path, trust):
             and all(re.fullmatch("[a-f0-9]{64}",v) for v in body["checks"].values()))
     return dict(status="Verified",platform=body["platform"],expires=body["issued"]+3600,
                 domains=sorted(body["checks"]),digest=fingerprint(packet),
+                **({"inventory":body["inventory"]} if "inventory" in body else {}),
                 **({"versions":body["versions"],"releases":body["releases"]} if "versions" in body else {}),**({"summary":body["summary"]} if kind=="payload" else {}))
 
 
@@ -86,8 +92,8 @@ def reports():
         path = os.environ.get("AEVP_"+kind.upper()+"_REPORT")
         try:
             result[kind] = verify(kind,path,trust) if path is not None else dict(status="Missing")
-            if kind=="payload" and os.environ.get("AEVP_MEDIA_INDEX"):
-                result[kind]["inventory"]=inventory(result[kind])[0]
+            if kind=="payload" and (os.environ.get("AEVP_MEDIA_INDEX") or "inventory" in result[kind]):
+                inventory(result[kind])
         except Exception:
             result[kind] = dict(status="Rejected")
     return result
@@ -110,6 +116,7 @@ def inventory(report):
     key=load_pem_public_key(regular(os.environ["AEVP_READINESS_TRUST"],4096))
     require(isinstance(key,Ed25519PublicKey))
     key.verify(bytes.fromhex(packet["signature"]),encode(body))
+    require(fingerprint(body["files"])==report["inventory"])
     result={}
     for domain,images in body["files"].items():
         expected={"core","plugin","capa","csi","ccm","bundle","catalog","ocp","payload"}
@@ -130,4 +137,4 @@ def inventory(report):
                 require("sha256:"+ref==(report["releases"][domain] if name=="ocp"
                                          else report["summary"][domain]["components"][name]))
         result[domain]=unique
-    return fingerprint(packet),result
+    return report["inventory"],result

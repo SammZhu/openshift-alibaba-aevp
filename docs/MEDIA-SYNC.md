@@ -47,7 +47,7 @@ export AEVP_MEDIA_INDEX="$MEDIA_INDEX" AEVP_PAYLOAD_REPORT="$PAYLOAD_REPORT" AEV
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator -e media_tenant=north -e media_inventory=import -e media_domain=public -e "image_media=$IMAGE_MEDIA"
 ```
 
-期待 Verified 和逐域对象数。签名索引上限 16 MiB，绑定报告、组合锁和配套锁，一小时后重新签发。重新签发后要重新评估计划。用同一环境省略 media_inventory 和 image_media 启动可先预览。切回普通演练时清除三个导出的变量。仅将同一工作区授权给能查看该报告的用户，源文件读权限限定在管理员。
+期待 Verified 和逐域对象数。签名索引上限 16 MiB，绑定报告、组合锁和配套锁，一小时后重新签发。报告内签入文件图摘要，现场可独立比对。Portal 必须配套载入索引，缺失时拒绝。重新签发后新计划需重新评估，已授权窗口的续签仍须核对内容一致性。用同一环境省略 media_inventory 和 image_media 启动可先预览。切回普通演练时清除三个导出的变量。仅将同一工作区授权给能查看该报告的用户，源文件读权限限定在管理员。
 
 同一实例的每次启动前先按[共享介质指南](OPERATOR-MEDIA.md)停服。下列命令单独运行，逐项核对数据库与租户目录。活跃租约不抢占，丢失或损坏会降级为 Failed，核实孤立文件后可重新登记。Busy 或 Failed 非零时该启动操作返回失败。重新导入可补缺，损坏文件先保全和隔离再重试。无需对账也可省略该参数启动查看库存。
 
