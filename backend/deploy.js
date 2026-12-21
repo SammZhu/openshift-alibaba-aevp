@@ -4,6 +4,11 @@ function clearDeployment(){
   intake=null;siteMode=false;draft=null; step=0; editing=false; activeDraft=0; submitted=null
 }
 clearDeployment()
+const cacheLabel={Ready:'已校验',Missing:'待导入',Invalid:'校验失败',Unavailable:'不可用',CatalogOnly:'仅目录模拟'}
+function versionInfo(x){
+  const t=x.toolchain
+  return t?'OpenShift '+esc(x.version)+' · 目标 '+esc(x.targetArch)+' · 工具 '+esc(t.arch)+' / kubectl '+esc(t.versions.kubectl)+' · '+(t.mode==='Cache'?'缓存已校验':'仅目录模拟')+' · '+esc(t.digest.slice(0,12)):'旧计划 · 请重新复算'
+}
 const deployNames=['选择环境','配置集群','核对与送审','执行与验收']
 const deployStatus={Queued:'等待执行',Running:'执行中',Succeeded:'模拟通过',Failed:'失败',Cancelled:'已取消',Cancelling:'取消中',Reconciling:'待对账'}
 const depButton=(cmd,label,value='',primary=false,disabled=false)=>
@@ -14,6 +19,10 @@ const cloudLabel=x=>privateSlot(x)?'Apsara 专有云':'阿里云公有云'
 function newDraft(wizard){
   const defaults=model.planning.wizard.defaults
   draft=structuredClone(wizard||{hubMode:'isolated',clusters:defaults.slice(0,2)})
+  for(const entry of draft.clusters){
+    entry.version??=''
+    entry.targetArch??=defaults[0].targetArch
+  }
   step=0; activeDraft=0; editing=true; submitted=null
 }
 function readiness(g, historical=false){
@@ -109,8 +118,10 @@ function configureTarget(p){
   const field=(k,label,choices,names={})=>'<label>'+label+selectBox('dep-'+k,choices,x[k],names)+'</label>'
   const toggle=(k,label)=>field(k,label,[true,false],{true:'启用',false:'停用'})
   return '<div class="row">'+draft.clusters.map((y,i)=>depButton('target',y.slot,i,i===activeDraft)).join('')+'</div>'+
-    '<h2>'+cloudLabel(x)+' · OpenShift 4.20.50</h2><p>授权引用 '+esc(x.slot)+'/lab　·　3 个控制节点　·　内网镜像</p>'+
+    '<h2>'+cloudLabel(x)+' · '+(x.version?'OpenShift '+esc(x.version):'选择 OpenShift 版本')+'</h2><p>授权引用 '+esc(x.slot)+'/lab　·　3 个控制节点　·　内网镜像</p>'+
     '<div class="depGrid"><label>集群名称<input id="dep-name" maxlength="24" value="'+esc(x.name)+'"></label>'+
+    field('targetArch','目标集群架构',p.wizard.architectures)+
+    field('version','OpenShift 版本',['',...Object.keys(p.wizard.releases)],{'':'请选择版本',...Object.fromEntries(Object.entries(p.wizard.releases).map(([v,s])=>[v,v+' · '+cacheLabel[s]]))})+
     field('executor','执行方式',['Local','AAP'],{Local:'Local · 独立 Ansible',AAP:'AAP · 工作流模拟'})+
     field('network','镜像仓库接入',priv?['helper','peering']:['jump'],{jump:'新建 VPC 与跳板机',helper:'已有 VPC 与 Helper',peering:'新建 VPC 与对等连接'})+
     field('region','地域',priv?['apsara-lab']:['cn-wulanchabu','cn-hangzhou'])+
@@ -122,12 +133,14 @@ function configureTarget(p){
     field('size','控制面系统盘 GiB',[120,160,200])+toggle('ccm','云控制器')+toggle('disk','CSI 云盘')+toggle('nas','CSI NAS')+
     field('verify','验证范围',x.disk?[0,1]:[0],{0:'平台检查',1:'首装验收 · 平台及云盘测试模拟'})+
     '</div><div class="feedback">'+x.zone+' 区 × '+x.rep+' 台 = '+x.zone*x.rep+' 台 Worker　·　'+
+    '工具执行架构 '+esc(p.wizard.gate.environment?.arch??'待核对')+' · '+(x.version?cacheLabel[p.wizard.releases[x.version]]??'版本已移除':'待选择')+'。缺包时按随包指南导入后刷新。<br>'+
     (x.verify?'已预留 CSI 验收容量':'仅平台检查，九项验收需先选云盘验证并重新审批')+'<br>'+
     '首区临时 +1 · Worker 系统盘 40 GiB · 10 后审批创建身份 → 12 登记 → 巡检<br>'+
     (x.executor==='AAP'?'工作流模板 '+(priv?42:41)+' · 本机模拟控制器':'无需 AAP、ACM 或 GitOps')+'</div>'
 }
 function projectionView(plan){
   return plan.items.map(i=>'<div class="history"><b>'+esc(i.name)+'　·　'+esc(i.route.executor)+'　·　'+esc(i.region)+'</b>'+
+    '<p>'+versionInfo(i)+'</p>'+
     '<p>'+esc(i.method)+' · '+esc(i.vpc)+' · '+i.workers+' 台 Worker · 云盘 '+(i.driver.spec.disk.enabled?'开':'关')+' / NAS '+(i.driver.spec.nas.enabled?'开':'关')+'</p>'+
     '<p>接入 '+esc(i.network)+' · 分区峰值 '+i.peak.workers.join(' / ')+' · 峰值磁盘 '+i.peak.diskGiB+' GiB · NAS '+i.peak.nasGiB+' GiB · 现场按签名价格复核</p>'+
     (i.route.constraints?'<p>模板 '+i.route.template+' · '+esc(i.route.inventory)+' · 实例组 '+esc(i.route.constraints.instanceGroup)+' · 禁止并发与定时触发</p>':'')+
@@ -144,7 +157,7 @@ function finalReview(r, retryId){
   const v=r.preview
   return '<div class="feedback finalReview"><b>变更预览 · 第 '+v.attempt+' 次演练</b>'+
     '<p>预计新建 '+v.targets.length+' 个集群 · 计划 '+v.targets.reduce((n,x)=>n+x.workers,0)+' 台 Worker · 峰值 '+cost(v.monthlyFen)+' · 实际写入 0</p>'+
-    v.targets.map(x=>'<p>'+esc(x.name)+' · '+esc(x.domain)+' / '+esc(x.region)+' · '+esc(x.vpc)+' · '+esc(x.executor)+
+    v.targets.map(x=>'<p>'+esc(x.name)+' · '+versionInfo(x)+' · '+esc(x.domain)+' / '+esc(x.region)+' · '+esc(x.vpc)+' · '+esc(x.executor)+
       ' · '+x.workers+' 台 Worker · 云盘 '+(x.disk?'开':'关')+' / NAS '+(x.nas?'开':'关')+' / CCM '+(x.ccm?'开':'关')+'</p>').join('')+
     (v.expires?'<small>本人已确认 · '+esc(new Date(v.expires).toLocaleTimeString())+' 到期</small> '+
       (retryId?button('retry','从检查点重试',retryId):button('run-deployment','启动离线部署',r.digest,true)):
@@ -243,7 +256,7 @@ async function deploymentAction(b){
   if(cmd==='copy')newDraft(p.history.find(h=>h.digest===id).wizard)
   if(cmd==='toggle'){
     const i=draft.clusters.findIndex(x=>x.slot===id)
-    if(i===-1)draft.clusters.push(structuredClone(p.wizard.defaults.find(x=>x.slot===id)))
+    if(i===-1)draft.clusters.push({...p.wizard.defaults.find(x=>x.slot===id),version:''})
     else draft.clusters.splice(i,1)
     activeDraft=0
   }
@@ -251,6 +264,8 @@ async function deploymentAction(b){
   if(cmd==='back')step--
   if(cmd==='next')step++
   if(cmd==='assess'){
+    if(draft.clusters.some(x=>!x.version))return notify('请为每个集群选择 OpenShift 版本。')
+    if(draft.clusters.some(x=>!['Ready','CatalogOnly'].includes(p.wizard.releases[x.version])))return notify('请先按随包指南导入对应工具，刷新后再复算。')
     if(!p.inventory?.collected||!p.inventory.fresh)return notify('请先在部署中心采集受控库存。')
     if(draft.clusters.some(x=>!p.references.some(r=>r.slot===x.slot+'/lab'&&r.state==='Active')))return notify('所选目标需要有效的 lab 授权。')
     const prev=model

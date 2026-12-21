@@ -34,7 +34,7 @@ def matrix(source):
         for method,ccm,verify in itertools.product(methods,[False,True],[0,1,None]):
             targets=[]
             for executor in ("Local","AAP"):
-                case=dict(base,ccm=ccm,executor=executor,verify=verify or 0,disk=verify is not None,
+                case=dict(base,version="4.20.50",ccm=ccm,executor=executor,verify=verify or 0,disk=verify is not None,
                           nas=verify is None,method=method,zone=1 if verify is None else base["zone"])
                 plan=deploy_plan.compile_plan(dict(hubMode="isolated",clusters=[case]))
                 result=planning.calculate(plan,inventory,Store())

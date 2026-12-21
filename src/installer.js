@@ -6,7 +6,7 @@ const sections=['设置安装范围','准备镜像','创建集群','配置云组
 const opts=(...a)=>a.map(x=>[x,x])
 const binary=[[true,'启用'],[false,'关闭']]
 const options={
- installation_method:opts('Assisted','Agent-based'),openshift_version:opts('4.20.50'),
+ installation_method:opts('Assisted','Agent-based'),openshift_version:opts(...releaseOptions.config.openshift_version),
  base_domain:opts('example.test','lab.example.test'),
  region:opts('cn-wulanchabu','cn-hangzhou','apsara-lab'),mirror_enabled:[[true,'启用 · split']],
  mirror_data_disk_size:[200,300,500].map(v=>[v,v+' GiB']),agent_iso_build:opts('mirror-ecs','container'),
@@ -18,7 +18,7 @@ const options={
  vpc_cidr:Array.from({length:16},(_,j)=>j).map(n=>[n,'10.'+n+'.0.0/16']),smoke:[[false,'不加入演练'],[true,'加入演练 · 单独授权']],app:binary,
  profile:[[0,'未选择'],[1,'示例 · 云平台只读身份'],[2,'示例 · 隔离实验身份']]
 }
-const initial=i=>({cluster_name:i?'apsara-lab':'public-lab',base_domain:'example.test',region:i?'apsara-lab':'cn-wulanchabu',installation_method:i?'Agent-based':'Assisted',openshift_version:'4.20.50',profile:0,mirror_enabled:true,mirror_data_disk_size:200,agent_iso_build:'mirror-ecs',system_disk_size:120,install_disk_size:100,system_disk_category:i?'cloud_pperf':'cloud_essd',control_plane_count:3,ccm_enabled:true,csi_disk_enabled:true,csi_nas_enabled:true,oadp_enabled:false,worker_namespace:'capa-workers',worker_warn_before_seconds:1800,worker_renew_before_seconds:900,smoke:false})
+const initial=i=>({cluster_name:i?'apsara-lab':'public-lab',base_domain:'example.test',region:i?'apsara-lab':'cn-wulanchabu',installation_method:i?'Agent-based':'Assisted',openshift_version:releaseOptions.config.openshift_version[0],profile:0,mirror_enabled:true,mirror_data_disk_size:200,agent_iso_build:'mirror-ecs',system_disk_size:120,install_disk_size:100,system_disk_category:i?'cloud_pperf':'cloud_essd',control_plane_count:3,ccm_enabled:true,csi_disk_enabled:true,csi_nas_enabled:true,oadp_enabled:false,worker_namespace:'capa-workers',worker_warn_before_seconds:1800,worker_renew_before_seconds:900,smoke:false})
 let configs=[],section=0,book='platform-regression'
 const runOptions={
  start:['从环境准备开始','从创建集群继续','从安装云组件继续','从接入 Worker 继续','仅验证现有集群'],

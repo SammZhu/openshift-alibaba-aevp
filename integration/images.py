@@ -40,10 +40,14 @@ def verify(media, arch, domains, pins):
     require(arch in ("amd64","arm64") and media.is_absolute() and media.resolve(strict=True) == media)
     public = dict(capa=pins["capa"]["image"],csi=pins["csi"]["image"],ccm=CCM_IMAGE)
     revisions = dict(capa=pins["capa"]["commit"],csi=pins["csi"]["commit"],ccm=CCM_REVISION)
-    versions = dict(ocp="4.20.50",core=pins["core"],plugin=pins["plugin"],
+    from field_tools import OCP
+    versions = dict(core=pins["core"],plugin=pins["plugin"],
                     capa=pins["capa"]["tag"],csi=pins["csi"]["tag"],ccm=pins["ccm"])
     common = {}
     for domain, entries in domains.items():
+        release = entries["ocp"]["version"]
+        require(release in OCP)
+        versions["ocp"] = release
         folder = media/domain
         require(not folder.is_symlink() and set(entries) == set(versions))
         require(len({row["digest"] for row in entries.values()}) == len(versions))
@@ -51,6 +55,8 @@ def verify(media, arch, domains, pins):
             require(set(row) == {"version","digest"} and row["version"] == versions[name])
             locked = row["digest"]
             labels = scan(folder/name,arch,locked)
+            if name == "ocp":
+                continue
             if name not in public:
                 require(common.setdefault(name,locked) == locked)
             elif domain == "public":

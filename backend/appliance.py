@@ -1,4 +1,5 @@
 """Private, bounded Lite transport. Only the adjacent service mounts each socket."""
+import field_tools
 import hashlib
 import json
 import os
@@ -14,12 +15,13 @@ EE = "/run/aevp-ee/service"
 ROOT = Path(__file__).resolve().parents[1]
 MAX = 65536
 BASE_TOOLS = ("git", "curl", "jq", "tar", "skopeo", "podman", "oc", "openshift-install")
-TOOLS = BASE_TOOLS + ("ansible-playbook", "kubectl", "aliyun", "apsara-rpc", "apsara-oss")
+TOOLS = BASE_TOOLS + ("ansible-playbook", "ssh", "rsync", "gzip", "kubectl", "aliyun", "apsara-rpc", "apsara-oss")
 
 
 def tools_ok(tools):
     require(isinstance(tools, dict) and set(tools) == set(TOOLS)
-            and all(type(value) is bool for value in tools.values()) and tools["ansible-playbook"])
+            and all(type(value) is bool for value in tools.values())
+            and all(tools[name] for name in TOOLS if name not in ("apsara-rpc", "apsara-oss", "podman", *field_tools.CLIENTS)))
 
 
 def require(valid):
@@ -63,7 +65,7 @@ def play_digest(folder):
 def binding():
     index = json.loads((ROOT / "fixtures/delivery-index.json").read_bytes())
     require(index["lock"] == hashlib.sha256((ROOT / "fixtures/deployment-lock.json").read_bytes()).hexdigest())
-    return dict(index=index, play=play_digest(ROOT / "backend"), machine=platform.machine(),
+    return dict(index=index, toolchain=field_tools.expected(field_tools.ARCH[platform.machine()]), play=play_digest(ROOT / "backend"), machine=platform.machine(),
                 protocol=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), live=False)
 
 

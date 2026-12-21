@@ -78,9 +78,9 @@ def test(folder):
     for name in ("cli","installer","cluster-version-operator"):
         ref=image(domain/"payload"/name,[name.encode()])
         refs.append({"name":name,"from":dict(kind="DockerImage",name="example.test/ocp@"+ref)})
-    stream=dict(kind="ImageStream",apiVersion="image.openshift.io/v1",metadata=dict(name=payload.RELEASE),spec=dict(tags=refs))
-    layers=[layer("release-metadata",dict(version=payload.RELEASE)),layer("image-references",stream)]
-    entries["ocp"]=dict(version=payload.RELEASE,digest=image(domain/"ocp",layers))
+    stream=dict(kind="ImageStream",apiVersion="image.openshift.io/v1",metadata=dict(name="4.20.50"),spec=dict(tags=refs))
+    layers=[layer("release-metadata",dict(version="4.20.50")),layer("image-references",stream)]
+    entries["ocp"]=dict(version="4.20.50",digest=image(domain/"ocp",layers))
     policy=folder/"policy"
     policy.write_bytes(r.encode(dict(platform="amd64",domains=dict(apsara=entries))))
     args=("payload",str(policy),str(folder/"signed"),str(key),"","",str(media),str(folder/"report"),str(folder/"build"),"lab-builder")
@@ -98,12 +98,16 @@ def test(folder):
         checked=subprocess.run(cli+[json.dumps(params)],capture_output=True,text=True)
         assert checked.returncode==0 and "Verified" in checked.stdout,checked.stdout[-600:]
         report=r.verify("payload",args[2],args[7])
+        assert report["versions"] == {"apsara":"4.20.50"}
         assert report["summary"]["apsara"]["images"]==3 and report["summary"]["apsara"]["provenance"]
         with patch.dict(os.environ,AEVP_READINESS_TRUST=args[7],AEVP_PAYLOAD_REPORT=args[2]):
             guard=install_guard.baseline()
             assert guard["rehearsal"] and not guard["live"]
             assert r.covers(guard,"apsara","Local") and not r.covers(guard,"public","Local")
         check=(media,"amd64",dict(apsara=entries),pins,args[8],signer.public_key(),args[9])
+        # A catalogued but different release cannot attest the same metadata.
+        changed = dict(entries, ocp=dict(entries["ocp"], version="4.20.49"))
+        reject(payload.verify,media,"amd64",dict(apsara=changed),*check[3:])
         reject(payload.verify,*check[:-1],"unknown")
         reject(payload.verify,*check[:4],args[7],*check[5:])
         for name in ("payload/cli","payload/installer","provenance/ccm.json","csi-resizer","catalog"):

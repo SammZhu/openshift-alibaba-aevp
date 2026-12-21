@@ -14,7 +14,8 @@
       "Agent-based"
     ],
     "openshift_version": [
-      "4.20.50"
+      "4.20.50",
+      "4.20.49"
     ],
     "profile": [
       0,

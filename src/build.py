@@ -15,6 +15,7 @@ def inline(name, path):
 
 scripts = [
     'const policyDigest="' + hashlib.sha256((src / "installation.json").read_bytes()).hexdigest() + '";',
+    inline("releaseOptions", src / "plan-options.json"),
     inline("catalog", src / "catalog.json"),
     inline("installation", src / "installation.json"),
     inline("architecture", src / "architecture.json"),

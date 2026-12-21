@@ -1,0 +1,57 @@
+---
+- name: Prepare an exclusive empty staging directory
+  ansible.builtin.file:
+    path: "{{ scratch.path }}/stage"
+    state: directory
+    mode: '0700'
+- name: Use the same isolated entry point as the transferred kit
+  ansible.builtin.set_fact:
+    space_prefix:
+      - podman
+      - run
+      - --rm
+      - --network=none
+      - --pull=never
+      - --read-only
+      - --cap-drop=all
+      - --security-opt=no-new-privileges
+      - --userns=keep-id:uid=1001,gid=1001
+      - --user=1001:1001
+      - --tmpfs=/tmp:rw,nosuid,nodev,mode=1777
+      - -v
+      - "{{ scratch.path }}/stage:/mnt/aevp:Z"
+      - --entrypoint=ansible-playbook
+    space_cmd: [localhost/aevp-lite:ubi10-dev, -i, "localhost,", backend/host-space.yml]
+- name: Verify first initialization and a repeat run
+  ansible.builtin.command:
+    argv: "{{ space_prefix + ['-e','AEVP_SPACE=initialize'] + space_cmd }}"
+  loop: [first, repeat]
+  register: initialized
+  failed_when: initialized.rc != 0 or (item == 'repeat' and 'changed=0' not in initialized.stdout)
+- name: Inject permission drift in disposable storage
+  ansible.builtin.file:
+    path: "{{ scratch.path }}/stage/work"
+    mode: '0755'
+- name: Obtain a local preview
+  ansible.builtin.command:
+    argv: "{{ space_prefix + ['-e','AEVP_SPACE=plan'] + space_cmd }}"
+  register: preview
+  changed_when: false
+- ansible.builtin.set_fact:
+    confirmation: "{{ preview.stdout | regex_search('[0-9]{10}-[a-f0-9]{64}') }}"
+- ansible.builtin.assert:
+    that: confirmation | length == 75 and 'Permissions' in preview.stdout
+- name: Reject stale plans, apply the matching confirmation once, reject replay
+  ansible.builtin.command:
+    argv: "{{ space_prefix + ['-e','AEVP_SPACE=repair','-e','AEVP_APPROVAL=' ~ item] + space_cmd }}"
+  loop: ["0000000000-{{ 'a' * 64 }}", "{{ confirmation }}", "{{ confirmation }}"]
+  loop_control:
+    index_var: attempt
+  register: applied
+  changed_when: applied.rc == 0
+  failed_when: (applied.rc == 0) != (attempt == 1)
+- ansible.builtin.stat:
+    path: "{{ scratch.path }}/stage/work"
+  register: corrected
+- ansible.builtin.assert:
+    that: corrected.stat.mode == '0700'

@@ -32,6 +32,8 @@ def receive(db, template, variables, path, body):
         return describe(template)
     if path == f"workflow_job_templates/{template}/launch/":
         require(digest(body) == digest({"extra_vars":variables}))
+        require(variables["toolchain"] == guard.select(guard.baseline(), variables["openshift_version"],
+                variables["target_arch"], "public" if template == 41 else "apsara"))
         require(variables["simulation"] is True and variables["binding"] == digest(describe(template)))
         db.execute("""INSERT INTO mock_workflows(intent,template,variables,status)
                       VALUES (%s,%s,%s,'pending') ON CONFLICT(intent) DO NOTHING""",
@@ -114,6 +116,7 @@ def run(database, item, intent, frozen, stopped, update, recheck):
     route = item["route"]
     template = route["template"]
     variables = dict(aevp_job=intent, aevp_plan=frozen, inventory_ref=route["inventory"],
+                     openshift_version=item["version"], target_arch=item["targetArch"], toolchain=item["toolchain"],
                      simulation=True, binding=digest(route["constraints"]))
     with controller(database, template, variables) as api:
         def lookup():

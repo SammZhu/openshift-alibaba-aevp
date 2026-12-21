@@ -34,7 +34,70 @@ podman exec aevp-lite-portal python -c 'import json; print(json.load(open("artif
 podman info --format '{{.Host.OS}} {{.Host.Arch}} {{.Host.CPUs}} {{.Host.MemTotal}} {{.Host.Security.Rootless}} {{.Version.Version}}' | podman exec -i aevp-lite-portal python backend/appliance.py
 ```
 
-核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「集群部署」演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
+核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「集群部署」选择版本并按下节准备工具后演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
+
+## 按版本导入工具
+
+基础镜像内置 aliyun 3.3.15，空缓存可启动。首次启动 Podman 会使用独立命名卷 aevp-lite-tools。常驻 EE 只读挂载。不要与其他项目共用该卷。在「集群部署 → 新建部署 → 配置集群」为每个目标选择架构和 OpenShift 补丁版本。4.20.49 和 4.20.50 为本批演练目录。根据界面显示的**执行架构**准备工具。目标集群架构另用于核对目标介质，实机交接仅限 AMD64。
+
+准备机管理员按所选版本提供 ocp/版本/执行架构 目录，内含同版 openshift-client-linux-版本.tar.gz 和 openshift-install-linux-版本.tar.gz。该目录与 lite.tar 同级，单独传输，不在基础包校验清单中。容器内按可信目录校验。确保目录可遍历、归档可读且无其他数据。使用专用副本，挂载选项 Z 会重新标记其 SELinux 标签。
+
+在 Linux 运行机交付目录执行。下例为 4.20.49，替换 OCP 为所选版本。每个版本执行一次。命令调用镜像内的 Ansible，不访问网络或安装宿主机软件。
+
+```sh
+OCP=4.20.49
+ARCH="$(podman info --format '{{.Host.Arch}}')"
+podman run --rm --pull=never --read-only --network=none --cap-drop=all \
+  --security-opt=no-new-privileges --tmpfs=/tmp:rw,nosuid,nodev,mode=1777 \
+  -e HOME=/tmp -e AEVP_OCP="$OCP" -v aevp-lite-tools:/opt/ocp \
+  -v "$PWD/ocp/$OCP/$ARCH:/media:ro,Z" \
+  --entrypoint=/opt/ee/bin/ansible-playbook localhost/aevp-field-ee:dev \
+  -i localhost, /opt/check/cache.yml
+```
+
+返回 changed=0 表示相同内容已存在且复核通过。刷新就绪中心，确认所选版本显示「已校验」。未导入、版本不匹配或工具损坏时中止该目标的复算和派单。异常时保留原卷排查，不覆盖已有目录，不从 PATH 回退。缓存与临时 Pod 分开管理，移除 Pod 后核实卷是否保留。缓存不存储租户数据或凭据。
+
+Local 与 AAP 模拟使用同一版本锁。复算、送审及最后确认时逐个核对版本、执行架构、目标架构、kubectl 版本及摘要。工具变更需重新复算和审批。签名报告、完整 Release Payload、真实 AAP 分发和实机安装仍需单独验收。
+
+## 部署目录修复
+
+首次启动由容器内的 Ansible 创建私有租户目录。就绪中心分别显示基础工具与各版缓存。引擎或三仓内容不符时停止部署，联系准备机重新核对同一批次镜像。辅助工具仅检查可执行路径。无需在宿主机补装云 CLI。
+
+目录漂移会暂停部署。工程师核对当前项目的 deployments 目录操作并申请，切换复核员批准或拒绝，原申请人在申请后十分钟内刷新、等待队列空闲并执行。只允许创建缺失的部署目录或收紧目录权限到 0700。操作完成后确认目录就绪和工单已修复。过期或目录变化后重新申请。归属不符、链接或其他阻断须人工核实。演练令牌仅用于验证角色分离。导出的就绪报告不含工单或确认码。
+
+## 管理机暂存区
+
+可选。仅在本机 Linux rootless Podman 上单独运行。此目录不与 Portal 共享，删除 Pod 不会移除它。仅使用新建的私有空目录，确保没有其他进程使用。不要挂载家目录、旧工程、链接、共享目录或客户数据。:Z 会让 Podman 重新标记整个挂载树的 SELinux 标签。首次只运行一次 mkdir，失败即停止，禁止接管旧目录。
+
+```sh
+mkdir -m 0700 "$HOME/aevp-stage"
+```
+
+在终端定义下列容器入口，初始化和日常管理均由镜像内的 Ansible Playbook 执行。重新登录只需重新定义函数。
+
+```sh
+aevp_manage_space() {
+  podman run --rm --network=none --pull=never --read-only --cap-drop=all \
+    --security-opt=no-new-privileges --userns=keep-id:uid=1001,gid=1001 --user=1001:1001 \
+    --tmpfs=/tmp:rw,nosuid,nodev,mode=1777 -v "$HOME/aevp-stage:/mnt/aevp:Z" \
+    -e AEVP_SPACE="$1" -e AEVP_APPROVAL="${2:-}" --entrypoint=ansible-playbook \
+    localhost/aevp-lite:ubi10-dev -i localhost, backend/host-space.yml
+}
+aevp_manage_space initialize
+aevp_manage_space plan
+```
+
+初始化创建归属标记和 media、cache、work 三个 0700 子目录。重复初始化不会修复漂移。正常时 changes 为空。日常检查仅运行 `aevp_manage_space plan`，核对缺失目录或过宽权限。标记异常、出现额外顶层文件、所有者不符或发现链接时停止人工复核。检查和修复不递归处理子目录内容。
+
+仅在确认变更范围后执行下列命令，在提示后粘贴本次 plan 输出中 approval= 后的完整值。确认码十分钟内有效，只用于本机管理员确认，无法替代企业审批。失败时重新检查。禁止粘贴账号或密钥。
+
+```sh
+printf '输入本次确认码 '
+read -r approval
+aevp_manage_space repair "$approval"
+unset approval
+aevp_manage_space plan
+```
 
 ## 停止、恢复及移除
 

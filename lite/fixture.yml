@@ -6,6 +6,7 @@
     content: >-
       {{ lookup('file', playbook_dir ~ '/lite/aevp-lite.yaml')
          | replace('name: aevp-lite', 'name: ' ~ instance)
+         | replace('claimName: aevp-lite-tools', 'claimName: ' ~ instance ~ '-tools')
          | replace(db.repository ~ '@' ~ db.index, fixture_image)
          | replace('runAsUser: 26', 'runAsUser: 999')
          | replace('runAsGroup: 26', 'runAsGroup: 999')

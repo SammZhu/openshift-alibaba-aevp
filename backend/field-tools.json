@@ -1,0 +1,17 @@
+{
+  "version": {
+    "aliyun": "3.3.15"
+  },
+  "amd64": {
+    "aliyun": [
+      "7ec9137bc50dc6e24a8e2f973964022bde55b32f645360c5742592b88e3dd04f",
+      "b1f0aab771e3bdf22d81fcf55fc0d89559b966a4f16426836881a8201b92aa0d"
+    ]
+  },
+  "arm64": {
+    "aliyun": [
+      "d29618033c1ea5ce532bd8aeabc294640653e5c042ad0fee1619febe07218891",
+      "e6aae2946df4a0ad1573bacdae3da8862b11f206a7804e3429442734b20b3fcc"
+    ]
+  }
+}

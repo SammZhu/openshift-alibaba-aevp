@@ -1,0 +1,23 @@
+---
+- name: Reconcile only one tenant's deployment workspace
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Refuse arbitrary paths, remote targets and privileged execution
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - lookup('env','AEVP_APPLIANCE') == '1'
+          - lookup('env','AEVP_CONTAINER') == '1'
+          - lookup('pipe','id -u') | int == 1001
+          - workspace_account in ['north','south']
+          - workspace_digest is match('^[0-9a-f]{64}$')
+    - name: Recheck the approved inode and apply only mkdir or permission tightening
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -I, -B, "{{ playbook_dir }}/workspace_guard.py",
+               "{{ workspace_account }}", repair, "{{ workspace_digest }}"]
+      register: applied
+      changed_when: applied.rc == 0 and (applied.stdout | from_json).changed
+    - ansible.builtin.assert:
+        that: (applied.stdout | from_json).state == 'Ready'

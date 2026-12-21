@@ -18,9 +18,49 @@ import threading
 import time
 
 import appliance as api
+import field_tools
 
 IS_EE = sys.argv[1:] == ["ee"]
 LIMIT = threading.BoundedSemaphore(2)
+FIELD = None
+
+
+def stamp():
+    return tuple((st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_ctime_ns)
+                 for name in field_tools.NAMES for st in [(field_tools.BIN/name).lstat()])
+
+
+def checked_tools():
+    api.require(FIELD is not None and FIELD[0] == stamp())
+    return FIELD[1]
+
+
+_cache_lock = threading.Lock()
+_verified = {}
+
+
+def releases():
+    arch = field_tools.ARCH[platform.machine()]
+    result = {}
+    with _cache_lock:
+        for release in field_tools.OCP:
+            path = field_tools.directory(release, arch)
+            def fingerprint():
+                api.require(path.resolve(strict=True) == path and set(os.listdir(path)) == set(field_tools.CLIENTS))
+                return tuple((s.st_dev, s.st_ino, s.st_mode, s.st_size, s.st_ctime_ns)
+                             for name in (".", *field_tools.CLIENTS) for s in [(path/name).lstat()])
+            try:
+                before = fingerprint()
+                if _verified.get(release) != before:
+                    field_tools.verify(release)
+                    api.require(before == fingerprint())
+                    _verified[release] = before
+                result[release] = "Ready"
+            except FileNotFoundError:
+                result[release] = "Invalid" if path.is_symlink() or path.exists() else "Missing"
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                result[release] = "Invalid"
+    return result
 
 
 def identity():
@@ -65,20 +105,30 @@ def execute(conn, fields):
 
 
 def handle(conn, request):
+    if request == {"op":"catalog"}:
+        if IS_EE:
+            checked_tools()
+            return releases()
+        return api.exchange(api.EE, request, timeout=40)
     check = request == {"op": "probe"}
     if not check:
         fields = request["fields"]
         api.require(request["op"] == "run" and fields["simulation"] is True
                     and fields["cluster"]["route"]["executor"] == "Local")
     if IS_EE:
+        verified = checked_tools()
         if check:
-            return dict(identity(), tools={tool: shutil.which(tool, path="/opt/ee/bin:/usr/bin:/bin") is not None for tool in api.TOOLS})
+            return dict(identity(), toolchain=verified, tools={tool: shutil.which(tool, path="/opt/ee/bin:/usr/bin:/bin") is not None for tool in api.TOOLS})
         api.require(set(request) == {"op", "fields"})
+        item = fields["cluster"]
+        arch = field_tools.ARCH[platform.machine()]
+        api.require(item["toolchain"] == field_tools.selection(item["version"], arch, "Cache"))
         return execute(conn, fields)
     expected = content()
     response = api.exchange(api.EE, {"op": "probe"})
     expected["tools"] = response.pop("tools")
     api.tools_ok(expected["tools"])
+    api.require(response.pop("toolchain") == expected["toolchain"])
     api.require(response == dict(identity(), core="2.18.20"))
     if check:
         return expected
@@ -110,7 +160,10 @@ class Handler(socketserver.BaseRequestHandler):
 if __name__ == "__main__":
     api.require(IS_EE or sys.argv[1:] == ["engine"])
     api.require(os.getuid() == 1001 and identity()["core"] == "2.18.20")
-    if not IS_EE:
+    if IS_EE:
+        FIELD = (stamp(), field_tools.verify())
+        checked_tools()
+    else:
         content()
     path = Path(api.EE if IS_EE else api.ENGINE)
     os.umask(0o077)

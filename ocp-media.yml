@@ -1,0 +1,44 @@
+---
+- name: Prepare a separately transferable OpenShift client set
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    catalog: "{{ lookup('file', playbook_dir ~ '/backend/ocp-tools.json') | from_json }}"
+    mirror: "https://mirror.openshift.com/pub/openshift-v4/{{ 'x86_64' if tool_arch == 'amd64' else 'aarch64' }}/clients/ocp/{{ ocp }}"
+    destination: "{{ playbook_dir }}/artifacts/ocp/{{ ocp }}/{{ tool_arch }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ocp in catalog
+          - tool_arch in ['amd64', 'arm64'] and tool_arch in catalog[ocp]
+    - ansible.builtin.file:
+        path: "{{ destination }}"
+        state: directory
+        mode: '0755'
+    - name: Fetch only approved OCP archives when explicitly requested
+      ansible.builtin.get_url:
+        url: "{{ mirror }}/openshift-{{ item.name }}-linux-{{ ocp }}.tar.gz"
+        dest: "{{ destination }}/openshift-{{ item.name }}-linux-{{ ocp }}.tar.gz"
+        checksum: "sha256:{{ catalog[ocp][tool_arch][item.key][0] }}"
+        mode: '0644'
+        use_netrc: false
+        timeout: 150
+      loop: &archives
+        - {name: client, key: oc}
+        - {name: install, key: openshift-install}
+      register: fetched
+      retries: 3
+      delay: 5
+      until: fetched is succeeded
+      when: fetch_tools | default(false) | bool
+    - name: Check offline or downloaded archives against the reviewed catalog
+      ansible.builtin.stat:
+        path: "{{ destination }}/openshift-{{ item.name }}-linux-{{ ocp }}.tar.gz"
+        checksum_algorithm: sha256
+        get_mime: false
+        follow: false
+      loop: *archives
+      register: media
+      failed_when: not media.stat.isreg | default(false) or media.stat.checksum != catalog[ocp][tool_arch][item.key][0]

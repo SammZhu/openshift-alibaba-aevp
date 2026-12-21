@@ -78,3 +78,9 @@ GET workspace 同时返回 registry 和 queue。日志与任务可供三个角�
 ## 回归与限制
 
 [集成测试](../integration/portal.py) 独立启动回环端口，覆盖越权、错误租户、陈旧提交、配置回退、重复发布、审批顺序、损坏归档、过期令牌和浏览器角色界面。API Server 集成是另一套隔离测试。它使用实际 etcd 与 kube-apiserver，覆盖 CRD 准入、状态写回及读写授权。没有部署常驻 Operator，也没有配置生产 ACM 或真实客户 IAM。
+
+## Lite 租户部署目录
+
+四容器模式的 GET /api/v1/workspace 返回 management.workspace 当前状态及最近五张工单。只读就绪报告仅保留目录状态。POST /api/v1/ 下的 request-repair 仅收 digest，approve-repair、reject-repair、apply-repair 仅收 ticket。工程师申请和执行，另一复核身份审批。演练令牌代表角色，不能证明两个自然人独立操作。企业身份按主体摘要区分。
+
+迁移 014 在各租户库保存工单和操作主体。申请后十分钟有效，执行前核对指纹、申请人、审批人和活动作业，先提交 Failed 占位以防重放，复查成功后改为 Applied。只允许为本项目创建缺失的 deployments 或收紧到 0700。工单冲突返回 409，角色错误返回 403。恢复备份后先复核工单和目录，租户库历史不具备独立防删除能力。

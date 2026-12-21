@@ -1,0 +1,48 @@
+{
+  "4.20.50": {
+    "kubectl": "v1.33.3",
+    "amd64": {
+      "oc": [
+        "877c94c9065d7b966b76a4f09e7d91af1b15a9b731eb5474eaf811cd625a32f7",
+        "d59835bd25d3a0563bfe3d63ffacd2848229d2120a2e5416e70d75d560cd0b47"
+      ],
+      "openshift-install": [
+        "bb0c48c246bf0d06390d00e3d413be9978fc0beb391eb03d6731e1900d45a7a3",
+        "88c6110073d3222b2a1801d39aea411fa511fb13b77e23201427b6bec9bc7fe3"
+      ]
+    },
+    "arm64": {
+      "oc": [
+        "5fddc1534f8c4f12a749afe446e8d4d96b33c731ae697816a6c0f3107a40e435",
+        "5b04230f0bcb98a33d39e847d9479ec10631de79fd8cedd712684d874ac3b358"
+      ],
+      "openshift-install": [
+        "6479b6325e95513a98d501e1afeda97d586c6886c5b6734f998f71598a967195",
+        "cd7da04c76455cbd41b4f738a37d2868bf132b73156d1025762ced7ddcc93dcd"
+      ]
+    }
+  },
+  "4.20.49": {
+    "kubectl": "v1.33.3",
+    "amd64": {
+      "oc": [
+        "bcf31266f6ee9bb388a2167141425515065eb84399ea3f1669694a00b821851b",
+        "bc93e739798ae4870ae1df71152910e767a562ed93c193f2cbd72cb449440e65"
+      ],
+      "openshift-install": [
+        "be7b0d0c4112b4e5dd92072dfc1a0c58c866297f72f22f65912575b5232fa228",
+        "6d5bd801e059d47eff685ab0dc5b6aabb83b879e775cd1e5b526ea073402f478"
+      ]
+    },
+    "arm64": {
+      "oc": [
+        "82c4695b0044731209a3bcc96a78dfbabd5ab4e4c4211a78cb5eef0863ff06e9",
+        "c58a316f36b430375bd1777a1b9c05df386aed3e781e6e74f1f7648fd59d5864"
+      ],
+      "openshift-install": [
+        "5ecdcf5fb0d39d3fcdd2b7158c31ddad97ae8342e4a8d4eed0aac0660afef1e6",
+        "2355202f4e9d0abf58240800cc0ffc07f834f40c76ea7714c78086ad4308bdf7"
+      ]
+    }
+  }
+}

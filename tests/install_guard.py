@@ -113,8 +113,16 @@ def scheduling():
         attrs = guard.binding(domain,pins,gate["environment"])
         route = dict(domain=domain,template=attrs["template"],inventory=attrs["inventory"],
                      executor="AAP",constraints=attrs)
-        item = dict(route=route,region=region)
+        item = dict(route=route,region=region,version="4.20.50",targetArch="amd64",
+                    toolchain=guard.select(gate, "4.20.50", "amd64", domain))
         guard.validate_route(item,gate,pins)
+        refused(guard.validate_route,dict(item,version="4.20.49"),gate,pins)
+        report = dict(status="Verified",platform="amd64",versions={domain:"4.20.50"})
+        signed = dict(gate,reports=dict(gate["reports"],payload=report))
+        refused(guard.select,signed,"4.20.49","amd64",domain)
+        refused(guard.select,signed,"4.20.50","arm64",domain)
+        assert guard.select(signed,"4.20.50","amd64",domain) == item["toolchain"]
+        refused(guard.validate_route,dict(item,toolchain=dict(item["toolchain"],digest="0"*64)),gate,pins)
         client = SimpleNamespace(call=lambda path:workflow.describe(attrs["template"]))
         workflow.check_template(client,route)
         for k in attrs:
