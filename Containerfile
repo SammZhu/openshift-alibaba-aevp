@@ -26,6 +26,7 @@ RUN grep -v '^playwright==' requirements-ci.txt > /tmp/runtime.txt \
     && find . -type f \( -path '*.dist-info/licenses/*' -o -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cp --parents -t /licenses {} +
 ENV AEVP_PROFILES=/opt/aevp/artifacts/profiles ANSIBLE_LOCAL_TEMP=/tmp/portal-tmp ANSIBLE_REMOTE_TEMP=/tmp/portal-remote HOME=/tmp
 COPY ansible.cfg portal.yml metadata.yml ./
+COPY releases.yml ./
 COPY backend/ backend/
 COPY executor/aap.py executor/aap.py
 COPY config/ config/

@@ -6,7 +6,7 @@ from repository import Conflict
 def preview(key, doc):
     plan = doc["result"]["deployment"]
     targets = [dict(name=t["name"], domain=t["route"]["domain"], executor=t["route"]["executor"],
-                    version=t["version"], targetArch=t.get("targetArch"), toolchain=t.get("toolchain"),
+                    compatibility=t.get("compatibility"), version=t["version"], targetArch=t.get("targetArch"), toolchain=t.get("toolchain"),
                     region=t["region"], vpc=t["vpc"], workers=t["workers"], ccm=t["ccm"],
                     disk=t["driver"]["spec"]["disk"]["enabled"], nas=t["driver"]["spec"]["nas"]["enabled"])
                for t in plan["items"]]

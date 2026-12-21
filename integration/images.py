@@ -40,13 +40,13 @@ def verify(media, arch, domains, pins):
     require(arch in ("amd64","arm64") and media.is_absolute() and media.resolve(strict=True) == media)
     public = dict(capa=pins["capa"]["image"],csi=pins["csi"]["image"],ccm=CCM_IMAGE)
     revisions = dict(capa=pins["capa"]["commit"],csi=pins["csi"]["commit"],ccm=CCM_REVISION)
-    from field_tools import OCP
+    from field_tools import catalog
     versions = dict(core=pins["core"],plugin=pins["plugin"],
                     capa=pins["capa"]["tag"],csi=pins["csi"]["tag"],ccm=pins["ccm"])
     common = {}
     for domain, entries in domains.items():
         release = entries["ocp"]["version"]
-        require(release in OCP)
+        require(release in catalog())
         versions["ocp"] = release
         folder = media/domain
         require(not folder.is_symlink() and set(entries) == set(versions))

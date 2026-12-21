@@ -115,13 +115,14 @@ function selectEnvironments(p){
 }
 function configureTarget(p){
   const x=draft.clusters[activeDraft], priv=privateSlot(x)
+  const available=Object.keys(p.wizard.releases).filter(v=>!mediaReason(p.wizard,v,x.targetArch,priv?'apsara':'public'))
   const field=(k,label,choices,names={})=>'<label>'+label+selectBox('dep-'+k,choices,x[k],names)+'</label>'
   const toggle=(k,label)=>field(k,label,[true,false],{true:'启用',false:'停用'})
   return '<div class="row">'+draft.clusters.map((y,i)=>depButton('target',y.slot,i,i===activeDraft)).join('')+'</div>'+
     '<h2>'+cloudLabel(x)+' · '+(x.version?'OpenShift '+esc(x.version):'选择 OpenShift 版本')+'</h2><p>授权引用 '+esc(x.slot)+'/lab　·　3 个控制节点　·　内网镜像</p>'+
     '<div class="depGrid"><label>集群名称<input id="dep-name" maxlength="24" value="'+esc(x.name)+'"></label>'+
     field('targetArch','目标集群架构',p.wizard.architectures)+
-    field('version','OpenShift 版本',['',...Object.keys(p.wizard.releases)],{'':'请选择版本',...Object.fromEntries(Object.entries(p.wizard.releases).map(([v,s])=>[v,v+' · '+cacheLabel[s]]))})+
+    field('version','OpenShift 版本',['',...available],{'':'请选择版本',...Object.fromEntries(Object.entries(p.wizard.releases).map(([v,s])=>[v,v+' · '+lifecycle[p.wizard.media.matrix[v]?.state]+' · '+cacheLabel[s]]))})+
     field('executor','执行方式',['Local','AAP'],{Local:'Local · 独立 Ansible',AAP:'AAP · 工作流模拟'})+
     field('network','镜像仓库接入',priv?['helper','peering']:['jump'],{jump:'新建 VPC 与跳板机',helper:'已有 VPC 与 Helper',peering:'新建 VPC 与对等连接'})+
     field('region','地域',priv?['apsara-lab']:['cn-wulanchabu','cn-hangzhou'])+
@@ -133,6 +134,7 @@ function configureTarget(p){
     field('size','控制面系统盘 GiB',[120,160,200])+toggle('ccm','云控制器')+toggle('disk','CSI 云盘')+toggle('nas','CSI NAS')+
     field('verify','验证范围',x.disk?[0,1]:[0],{0:'平台检查',1:'首装验收 · 平台及云盘测试模拟'})+
     '</div><div class="feedback">'+x.zone+' 区 × '+x.rep+' 台 = '+x.zone*x.rep+' 台 Worker　·　'+
+    (x.version?esc(mediaReason(p.wizard,x.version,x.targetArch,priv?'apsara':'public')||lifecycle[p.wizard.media.matrix[x.version]?.state])+' · ':'')+
     '工具执行架构 '+esc(p.wizard.gate.environment?.arch??'待核对')+' · '+(x.version?cacheLabel[p.wizard.releases[x.version]]??'版本已移除':'待选择')+'。缺包时按随包指南导入后刷新。<br>'+
     (x.verify?'已预留 CSI 验收容量':'仅平台检查，九项验收需先选云盘验证并重新审批')+'<br>'+
     '首区临时 +1 · Worker 系统盘 40 GiB · 10 后审批创建身份 → 12 登记 → 巡检<br>'+
@@ -265,6 +267,7 @@ async function deploymentAction(b){
   if(cmd==='next')step++
   if(cmd==='assess'){
     if(draft.clusters.some(x=>!x.version))return notify('请为每个集群选择 OpenShift 版本。')
+    if(draft.clusters.some(x=>mediaReason(p.wizard,x.version,x.targetArch,privateSlot(x)?'apsara':'public')))return notify('版本不可用，请在版本与介质中心检查兼容性。')
     if(draft.clusters.some(x=>!['Ready','CatalogOnly'].includes(p.wizard.releases[x.version])))return notify('请先按随包指南导入对应工具，刷新后再复算。')
     if(!p.inventory?.collected||!p.inventory.fresh)return notify('请先在部署中心采集受控库存。')
     if(draft.clusters.some(x=>!p.references.some(r=>r.slot===x.slot+'/lab'&&r.state==='Active')))return notify('所选目标需要有效的 lab 授权。')
@@ -375,3 +378,51 @@ function dispatchPanel(t){
     (v?.meter?'<p>'+esc(v.meter.source||'现场网关')+' · '+esc(v.meter.domain)+' · '+esc(v.meter.cycle)+' UTC · '+v.meter.resources+' 个资源 · '+v.meter.pages+ (v.meter.source?' 份来源记录 · ':' 页 · ')+esc(new Date(v.captured*1000).toLocaleString())+'</p>':'')+
     (v?'<p>签名用量 #'+v.sequence+' · '+(v.released?'Portal 已双签释放 · 现场预留需独立核对':cost(v.monthlyFen)+(v.meter?' 本期已计费用 · ':' / 月 · ')+v.demand[0]+' ECS · '+v.demand[1]+' vCPU · '+v.demand[2]+' GiB 内存 · '+v.demand[3]+' GiB 磁盘')+'</p>':'<small>尚未导入现场用量</small>')+'</div>'
 }
+
+const lifecycle={Active:'可选',Deprecated:'即将退役',Blocked:'已禁用',Retired:'已退役'}
+let mediaDomain='public', mediaArch='amd64'
+function mediaReason(w,v,arch,domain){
+  const m=w.media, row=m.matrix[v]
+  if(!row)return '目录不可用或版本已移除'
+  if(!['Active','Deprecated'].includes(row.state))return lifecycle[row.state]
+  if(!row.targets.includes(arch)||!row.domains.includes(domain))return '超出兼容范围'
+  const mirror=m.mirrors.find(x=>x.arch===arch&&x.domain===domain&&x.version===v)
+  if(m.mirrors.length&&!mirror)return '缺少仓库核验'
+  for(const kind of ['images','payload']){
+    const r=w.gate.reports[kind]
+    if(r.status==='Rejected')return '介质报告被拒绝'
+    if(r.status==='Verified'&&(r.platform!==arch||r.versions[domain]!==v||
+       (mirror&&r.releases[domain]!==mirror.digest)))return '介质报告不符'
+  }
+  return ''
+}
+function media(){
+  const w=model.planning.wizard,m=w.media,p=w.pins
+  const stamp=t=>t?esc(new Date(t*1000).toISOString().replace('T',' ').slice(0,16))+' UTC':'未设置'
+  const state={Rejected:'目录验签或有效期检查失败，暂停部署',Verified:'已验签 · 修订 '+m.sequence,Builtin:'内置目录'}
+  const rows=Object.entries(m.matrix).map(([v,r])=>{
+    const reason=mediaReason(w,v,mediaArch,mediaDomain)
+    const mirror=m.mirrors.find(x=>x.arch===mediaArch&&x.domain===mediaDomain&&x.version===v)
+    return '<section class="panel" data-release-row><div class="space"><h3>OpenShift '+esc(v)+'</h3><b>'+esc(reason||lifecycle[r.state])+'</b></div>'+
+      '<p>kubectl '+esc(r.kubectl)+' · '+esc(cacheLabel[w.releases[v]]||'不可用')+' · '+(reason?'暂停选择':m.methods[mediaDomain].join(' / ')+' · Local / AAP')+'</p>'+
+      '<small>预警 '+stamp(r.warnAt)+'　退役 '+stamp(r.retireAt)+'<br>仓库摘要 '+(mirror?esc(mirror.digest.slice(0,23))+'…':'未提供')+'</small></section>'
+  }).join('')
+  const candidates=m.discoveries.filter(x=>x.arch===mediaArch)
+  return '<section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入集群部署 →</button></div>'+
+    '<p>目录到期 '+stamp(m.expires)+' · 工具运行架构 '+esc(w.gate.environment?.arch||'待核对')+' · 仅离线演练</p>'+
+    '<small>签名报告　镜像 '+esc(w.gate.reports.images.status)+'　完整载荷 '+esc(w.gate.reports.payload.status)+'　·　仓库检查仅覆盖清单与平台配置。</small></section>'+
+    '<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
+    '<div class="row"><label>云环境 '+selectBox('media-domain',['public','apsara'],mediaDomain,{public:'阿里云公有云',apsara:'Apsara'})+'</label>'+
+    '<label>目标架构 '+selectBox('media-arch',w.architectures,mediaArch)+'</label></div></section>'+
+    '<div id="release-matrix">'+(rows||'<p>请管理员检查目录和信任公钥。</p>')+'</div>'+
+    '<section class="panel"><h2>发行候选 · '+candidates.length+'</h2><p>在线发现的版本须经管理员审核，添加工具锁后才能进入矩阵。</p>'+
+    candidates.map(x=>'<p>'+esc(x.version)+' · '+esc(x.channel)+' · '+(m.matrix[x.version]?'已列入矩阵':'待审核')+' · '+esc(x.digest.slice(0,23))+'…</p>').join('')+
+    '<details><summary>如何更新离线介质</summary><p>准备机通过 releases.yml 获取、审核和签发目录。管理机按随包指南导入目录，再按运行架构导入客户端包，刷新数据后复算计划。请勿上传密钥。</p></details></section>'
+}
+document.addEventListener('change',e=>{
+  if(tab!=='media')return
+  if(e.target.id==='media-domain')mediaDomain=e.target.value
+  else if(e.target.id==='media-arch')mediaArch=e.target.value
+  else return
+  render()
+})

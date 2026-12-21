@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0,str(Path("backend").resolve()))
 import ee
 import field_tools
+import releases
 
 image = sys.argv[1]
 arch = json.loads(Path("src/architecture.json").read_bytes())["aliases"][platform.machine().lower()]
@@ -15,6 +16,7 @@ play = hashlib.sha256(json.dumps([Path("backend",f).read_text() for f in ("deplo
                                  separators=(",",":")).encode()).hexdigest()
 for domain in ("public","apsara"):
     item = dict(route=dict(executor="Local",template=None,domain=domain,inventory=domain+"-lab"),
+                targetArch=arch, compatibility=releases.decision(releases.center(),"4.20.50",arch,domain,"Agent-based","Local",{}),
                 toolchain=field_tools.selection("4.20.50",arch,"CatalogOnly"), method="Agent-based", version="4.20.50", region="apsara-lab" if domain=="apsara" else "cn-hangzhou",
                 ccm=True,workers=2,pools=[dict(replicas=2)],diskTest=False,
                 stages=[["platform-versions"],["05-verify-mirror" if domain=="public" else "apsara/mirror-build/05"],
@@ -27,6 +29,7 @@ for domain in ("public","apsara"):
     assert ee.run(image,arch,fields,lambda:False,lambda *x:changes.append(x)) == "Passed"
     assert changes == [(None,6,"Running")]
 for bad in (dict(simulation=False),dict(play="0"*64),
+            dict(cluster=dict(item,compatibility={})),
             dict(cluster=dict(item,version="4.20.49")),
             dict(cluster=dict(item,toolchain=dict(item["toolchain"],digest="0"*64)))):
     try:

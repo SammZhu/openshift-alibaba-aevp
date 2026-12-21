@@ -7,7 +7,7 @@ import time
 
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from field_tools import OCP
+from field_tools import catalog
 from delivery import LOCK, regular, require
 
 KINDS = ("images", "aap", "payload")
@@ -28,6 +28,8 @@ def record(kind, checks, platform, key):
     body = dict(kind=kind, lock=sha256(LOCK.read_bytes()).hexdigest(), platform=platform,
                 checks={domain:fingerprint(values) for domain,values in checks.items()}, issued=int(time.time()))
     if kind in ("images","payload"):
+        body["releases"] = {domain:(row["ocp"]["digest"] if kind=="images" else row["release"])
+                            for domain,row in checks.items()}
         body["versions"] = {domain:(row["ocp"] if kind=="images" else row)["version"]
                             for domain,row in checks.items()}
     if kind=="payload":
@@ -46,8 +48,10 @@ def verify(kind, path, trust):
     key.verify(bytes.fromhex(packet["signature"]),encode(body))
     fields = {"kind","checks","issued","lock","platform"}
     if kind in ("images","payload"):
-        fields.add("versions")
-        require(body["versions"].keys()==body["checks"].keys() and all(v in OCP for v in body["versions"].values()))
+        fields.update(("versions","releases"))
+        require(body["releases"].keys()==body["checks"].keys() and
+                all(re.fullmatch("sha256:[a-f0-9]{64}",v) for v in body["releases"].values()))
+        require(body["versions"].keys()==body["checks"].keys() and all(v in catalog() for v in body["versions"].values()))
     if kind=="payload":
         fields.update(("summary","companions"))
         require(body["companions"] == sha256(LOCK.with_name("companion-lock.json").read_bytes()).hexdigest())
@@ -59,7 +63,7 @@ def verify(kind, path, trust):
             require(set(parts)==set(public) and len(set(parts.values()))==3
                     and all(re.fullmatch("sha256:[a-f0-9]{64}",s) for s in parts.values())
                     and (parts==public if domain=="public" else not set(parts.values()).intersection(public.values())))
-            require(row["version"]==body["versions"][domain] and row.keys()=={"version","lock","images","references","release","provenance","components"}
+            require(row["release"]==body["releases"][domain] and row["version"]==body["versions"][domain] and row.keys()=={"version","lock","images","references","release","provenance","components"}
                     and fingerprint(row)==body["checks"][domain] and type(row["images"]) is int and row["images"]>0
                     and re.fullmatch("sha256:[a-f0-9]{64}",row["release"])
                     and all(re.fullmatch("[a-f0-9]{64}",row[k]) for k in ("lock","references"))
@@ -72,7 +76,7 @@ def verify(kind, path, trust):
             and all(re.fullmatch("[a-f0-9]{64}",v) for v in body["checks"].values()))
     return dict(status="Verified",platform=body["platform"],expires=body["issued"]+3600,
                 domains=sorted(body["checks"]),digest=fingerprint(packet),
-                **({"versions":body["versions"]} if "versions" in body else {}),**({"summary":body["summary"]} if kind=="payload" else {}))
+                **({"versions":body["versions"],"releases":body["releases"]} if "versions" in body else {}),**({"summary":body["summary"]} if kind=="payload" else {}))
 
 
 def reports():

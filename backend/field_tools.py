@@ -15,7 +15,15 @@ ARCH = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 MACHINE = {"amd64": 62, "arm64": 183}
 BIN = Path("/opt/ee/bin")
 NAMES = ("aliyun",)
-OCP = json.loads(Path(__file__).with_name("ocp-tools.json").read_text())
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import releases
+OCP = releases.BUILTIN
+
+
+def catalog():
+    return releases.snapshot()["tools"]
+
+
 CACHE = Path("/opt/ocp")
 CLIENTS = ("oc", "kubectl", "openshift-install")
 
@@ -38,7 +46,7 @@ def checksum(stream, dest=None, arch=None):
 
 
 def stage(arch, name, path, out, release=None):
-    archive_hash, binary_hash = (OCP[release] if release else LOCK)[arch][name]
+    archive_hash, binary_hash = (catalog()[release] if release else LOCK)[arch][name]
     wanted = {name}
     if name != "aliyun":
         wanted.add("README.md")
@@ -72,8 +80,9 @@ def expected(arch):
 
 
 def selection(release, arch, mode):
-    require(type(release) is str and release in OCP and arch in MACHINE and mode in ("Cache", "CatalogOnly"))
-    row = OCP[release]
+    tools = catalog()
+    require(type(release) is str and release in tools and arch in MACHINE and mode in ("Cache", "CatalogOnly"))
+    row = tools[release]
     versions = dict(oc=release, kubectl=row["kubectl"], **{"openshift-install":release})
     data = dict(release=release, arch=arch, versions=versions, archives=row[arch], mode=mode)
     data["digest"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -100,7 +109,7 @@ def verify(release=None, folder=None):
                 and not info.st_mode & 0o022 and os.access(file, os.X_OK))
         key = "oc" if name == "kubectl" else name
         with file.open("rb") as src:
-            require(checksum(src, arch=arch) == (OCP[release] if release else LOCK)[arch][key][1])
+            require(checksum(src, arch=arch) == (catalog()[release] if release else LOCK)[arch][key][1])
     commands = {"aliyun": ["version"], "oc": ["version", "--client"],
                 "kubectl": ["version", "--client"], "openshift-install": ["version"]}
     with tempfile.TemporaryDirectory() as home:
@@ -138,7 +147,9 @@ def publish(release, media):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "publish":
+    if sys.argv[1:] == ["catalog"]:
+        print(json.dumps(catalog()))
+    elif sys.argv[1] == "publish":
         print(json.dumps(dict(changed=publish(sys.argv[2], Path("/media")))))
     elif sys.argv[1] == "check":
         print(json.dumps(verify(sys.argv[2])))

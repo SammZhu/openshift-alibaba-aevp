@@ -32,7 +32,7 @@ podman kube play aevp-lite.yaml
 | oc 和 openshift-install | 每个集群按版本锁定。安装器另查发行架构 |
 | kubectl | 取自同版客户端包，按该包实际 Kubernetes 版本核对 |
 
-目录内 4.20.49 和 4.20.50 为离线演练样本，未认证其云端适配性。新增受信版本需更新目录和向导选项，回归并交付匹配代码。目录内切换无需重建 AEVP。工具架构使用执行机架构，目标架构用来检查目标介质。首装实机交接只支持 AMD64。源码演练只验证目录，真实 AAP 节点仍需单独准备。
+目录内 4.20.49 和 4.20.50 为离线演练样本，未认证其云端适配性。维护相同格式的新版本按[版本与介质中心](RELEASES.md)审核双架构工具锁、矩阵和版本策略，签发后按[随包步骤](../lite/README.md#导入已批准的目录)先导入目录，再导入归档。向导读取当前有效目录。目录内切换无需重建 AEVP。工具架构使用执行机架构，目标架构用来检查目标介质。首装实机交接只支持 AMD64。源码演练只验证目录，真实 AAP 节点仍需单独准备。
 
 不挂载 Podman 套接字，不包含 Apsara 专有命令。上游 00a 宿主机准备仍需现场复核。首次自动初始化、目录异常处理、独立暂存区及重启见[随包操作](../lite/README.md#部署目录修复)。部署目录检查和工单仅适用于四容器 Lite。
 
@@ -68,4 +68,4 @@ ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.50 -e tool_arch=amd64 -
 ansible-playbook -i localhost, verify-lite.yml -e expected_arch=amd64
 ```
 
-无 Podman 时可仅执行 `ansible-playbook -i localhost, verify-field.yml`，使用合成介质和临时目录测试拒绝路径。完整验收覆盖空缓存启动、两版共存、重复导入、审批后缓存漂移拦截、工具校验、Linux 本机暂存区、目录漂移和工单拒绝与重放、容器清单、版本锁、只读摘要、数据过期、回执不匹配、Local 双域审批与执行、EE 中断、停启和清理。浏览器回归使用[源码 Portal 测试](OPERATIONS.md#离线维护)。公开测试只证明离线链路，红帽数据库实际镜像、RHEL SELinux、RHDP 重建与云端安装另行验收。
+无 Podman 时可仅执行 `ansible-playbook -i localhost, verify-field.yml`，使用合成介质和临时目录测试拒绝路径。完整验收覆盖 Linux 签名目录热导入、空缓存启动、两版共存、重复导入、审批后缓存漂移拦截、工具校验、Linux 本机暂存区、目录漂移和工单拒绝与重放、容器清单、版本锁、只读摘要、数据过期、回执不匹配、Local 双域审批与执行、EE 中断、停启和清理。浏览器回归使用[源码 Portal 测试](OPERATIONS.md#离线维护)。公开测试只证明离线链路，红帽数据库实际镜像、RHEL SELinux、RHDP 重建与云端安装另行验收。

@@ -319,6 +319,8 @@ jobs:
           ref: ea8c5c09a80090d8163d337c3ff70547da77ba74
           path: .ansible/candidates/alibaba-cloud-csi-operator
           persist-credentials: false
+      - name: Exercise release catalogs, registry and offline import with loopback TLS
+        run: ansible-playbook -i localhost, verify-releases.yml
       - name: Verify real pinned sources, signing, execution isolation and deployment gates
         run: ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PWD/.ansible/projects" -e "candidate_root=$PWD/.ansible/candidates" -e test_sdk=true
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows

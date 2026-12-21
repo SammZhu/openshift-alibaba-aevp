@@ -114,6 +114,7 @@ def scheduling():
         route = dict(domain=domain,template=attrs["template"],inventory=attrs["inventory"],
                      executor="AAP",constraints=attrs)
         item = dict(route=route,region=region,version="4.20.50",targetArch="amd64",
+                    method="Agent-based",compatibility=guard.compatibility(gate,"4.20.50","amd64",domain,"Agent-based","AAP"),
                     toolchain=guard.select(gate, "4.20.50", "amd64", domain))
         guard.validate_route(item,gate,pins)
         refused(guard.validate_route,dict(item,version="4.20.49"),gate,pins)

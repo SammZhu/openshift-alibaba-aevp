@@ -8,6 +8,19 @@
     mirror: "https://mirror.openshift.com/pub/openshift-v4/{{ 'x86_64' if tool_arch == 'amd64' else 'aarch64' }}/clients/ocp/{{ ocp }}"
     destination: "{{ playbook_dir }}/artifacts/ocp/{{ ocp }}/{{ tool_arch }}"
   tasks:
+    - name: Require both the administrator trust and packet for an external catalog
+      ansible.builtin.assert:
+        that: (release_packet is defined) == (release_trust is defined)
+    - name: Resolve reviewed pins before obtaining archives
+      when: release_packet is defined
+      block:
+        - ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", -E, -B, "{{ playbook_dir }}/backend/release_io.py",
+                   tools, "{{ release_packet }}", "{{ release_trust }}"]
+          changed_when: false
+          register: verified
+        - ansible.builtin.set_fact:
+            catalog: "{{ verified.stdout | from_json }}"
     - ansible.builtin.assert:
         that:
           - not ansible_check_mode

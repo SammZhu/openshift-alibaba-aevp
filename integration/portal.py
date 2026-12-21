@@ -238,6 +238,11 @@ def tests():
         page.goto(server.origin)
         page.locator("#key").fill(keys["south"]["reviewer"])
         page.locator("#login").click()
+        page.locator("nav [data-tab=media]").click()
+        assert "兼容性矩阵" in page.locator("article").inner_text()
+        assert page.locator("[data-release-row]").count() == 2
+        page.locator("#media-domain").select_option("apsara")
+        assert "Assisted" not in page.locator("#release-matrix").inner_text()
         page.locator("nav [data-tab=management]").click()
         assert "未接入" in page.locator("article").inner_text()
         actions = page.evaluate("""() => workspaceActions({state:'Permissions',history:[

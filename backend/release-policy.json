@@ -1,0 +1,7 @@
+{
+  "lock": "ffdb01784f1bde5aa83f305db54211f8eec42f541bf67ed9fc5b9652d3bdad52",
+  "versions": {
+    "4.20.50": {"state":"Active","warnAt":0,"retireAt":0,"targets":["amd64","arm64"],"domains":["public","apsara"]},
+    "4.20.49": {"state":"Active","warnAt":0,"retireAt":0,"targets":["amd64","arm64"],"domains":["public","apsara"]}
+  }
+}

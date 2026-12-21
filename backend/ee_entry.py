@@ -34,7 +34,12 @@ def run():
         selected = fields["cluster"]["toolchain"]
         sys.path.insert(0, "/opt/check")
         import field_tools
-        version = fields["cluster"]["version"]
+        import releases
+        item = fields["cluster"]
+        version = item["version"]
+        if item["compatibility"] != releases.decision(releases.center(), version, item["targetArch"],
+                item["route"]["domain"], item["method"], item["route"]["executor"], {}):
+            raise ValueError()
         arch = field_tools.ARCH[platform.machine()]
         if selected != field_tools.selection(version, arch, selected["mode"]):
             raise ValueError()
