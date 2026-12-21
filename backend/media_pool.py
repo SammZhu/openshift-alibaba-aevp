@@ -6,6 +6,7 @@ import shutil
 import stat
 
 import psycopg
+from cryptography.exceptions import InvalidSignature
 from psycopg.types.json import Jsonb
 import releases
 from media_store import require
@@ -14,7 +15,7 @@ from repository import Conflict
 ENGINEER = ["request-storage", "cancel-storage", "release-storage"]
 REVIEWER = ["approve-storage", "reject-storage"]
 CATEGORIES = ("sha256", "staging", "partial", "restored", "archives", "other")
-ERRORS = (OSError, ValueError, TypeError, KeyError, Conflict, psycopg.Error)
+ERRORS = (OSError, ValueError, TypeError, KeyError, Conflict, InvalidSignature, psycopg.Error)
 
 
 def policy():
@@ -145,7 +146,9 @@ def preview(db, space, cfg):
         return dict(blocked=True)
     account = space.account
     tenant = cfg["tenants"][account]
+    from media_service import dependencies
     protected = set(tenant["maintenance"] + tenant["rollback"] + tenant["audit"])
+    protected.update(key for key,_ in dependencies(db))
     if media_batch.configured(account):
         protected.update(media_batch.compile_batch(account)[1])
     rows = db.execute("""SELECT m.digest,m.generation,m.size_bytes,u.identity,u.touched
@@ -181,11 +184,19 @@ def preview(db, space, cfg):
 def snapshot(db, space, actor):
     hits, fills, saved = map(int, db.execute("""SELECT coalesce(sum(hits),0),coalesce(sum(fills),0),
         coalesce(sum(reused_bytes),0) FROM media_usage""").fetchone())
-    result = dict(status="Disabled", hits=hits, fills=fills, saved=saved)
+    from media_service import summary
+    result = dict(status="Disabled", hits=hits, fills=fills, saved=saved, service=summary(db))
     try:
         cfg = policy()
         if cfg:
-            limits = capacity(db, space.lab/"media", space.account, cfg)
+            cached = db.execute("""SELECT limits,measured FROM media_capacity_sample
+                WHERE policy=%s AND measured>clock_timestamp()-interval '45 seconds'""",
+                (releases.digest(cfg),)).fetchone()
+            if cached:
+                limits = cached[0]
+                result["measured"] = cached[1].isoformat()
+            else:
+                limits = capacity(db, space.lab/"media", space.account, cfg)
             plan = preview(db, space, cfg)
             result.update(status="Ready", limits=limits, preview=plan, enabled=cfg["cleanup"],
                           grace=cfg["graceSeconds"], retention=cfg["retentionSeconds"])
@@ -204,7 +215,6 @@ def snapshot(db, space, actor):
 def handle(db, space, action, data, actor):
     import secrets
     import media_batch
-    import media_worker
     require(actor and action in ENGINEER+REVIEWER)
     db.execute("LOCK TABLE media_cleanup IN SHARE ROW EXCLUSIVE MODE")
     db.execute("""UPDATE media_cleanup SET phase='Expired',updated=clock_timestamp()
@@ -253,14 +263,27 @@ def handle(db, space, action, data, actor):
             updated=clock_timestamp() WHERE id=%s""", (actor,cfg["graceSeconds"],cfg["graceSeconds"],ident))
         return
     require(action == "release-storage")
+    require(db.execute("""INSERT INTO media_checks(id,state) VALUES (%s,'Queued')
+        ON CONFLICT DO NOTHING RETURNING id""", (ident,)).fetchone())
+
+
+def finalize(db, space, ident, item):
+    """Called only by the worker in its fenced final transaction."""
+    db.execute("LOCK TABLE media_batches,executions,site_runs,deployment_targets,installation_attempts IN SHARE ROW EXCLUSIVE MODE")
+    db.execute("LOCK TABLE media_objects IN EXCLUSIVE MODE")
+    db.execute("LOCK TABLE media_pins,media_usage,media_dependencies IN SHARE ROW EXCLUSIVE MODE")
+    cfg = policy()
+    require(cfg and cfg["cleanup"])
+    root = space.lab/"media"
+    capacity(db, root, space.account, cfg)
+    require(preview(db, space, cfg).get("item") == item)
     key = item["digest"]
     path = root/space.account/"sha256"/key
-    media_worker.verify_file(path, key, lambda: None)
     checked = path.lstat()
     # Fail closed if a reference, policy, inode or approval changed during verification.
     require(policy() == cfg and preview(db, space, cfg).get("item") == item)
     require(db.execute("""UPDATE media_cleanup SET phase='Released',updated=clock_timestamp()
-        WHERE id=%s AND expires>clock_timestamp() RETURNING id""", (ident,)).fetchone())
+        WHERE id=%s AND phase='Approved' AND expires>clock_timestamp() RETURNING id""", (ident,)).fetchone())
     require(db.execute("DELETE FROM media_objects WHERE store='PVC' AND digest=%s RETURNING digest",
                        (key,)).fetchone())
     db.execute("UPDATE media_usage SET identity=NULL WHERE digest=%s", (key,))

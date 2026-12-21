@@ -164,6 +164,46 @@
                 that:
                   - (inventory_result.stdout | from_json).Relinked == 1
                   - (inventory_result.stdout | from_json).Failed == 0
+            - name: Rebuild a disconnected dual-domain installation tree from independent signed replicas
+              ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python }}", tests/media_handoff.py]
+                chdir: "{{ playbook_dir }}"
+              register: dual
+              changed_when: false
+            - ansible.builtin.debug:
+                var: dual.stdout
+            - name: Capture the synthetic dual-domain management ledger
+              ansible.builtin.command:
+                argv: ["{{ pg_bin }}/pg_dump", --format=custom, --no-owner, --no-acl,
+                       -f, "{{ lab }}/north-test.dump", aevp_a1]
+            - ansible.builtin.stat:
+                path: "{{ lab }}/north-test.dump"
+                checksum_algorithm: sha256
+              register: test_dump
+            - ansible.builtin.include_tasks: persistence/operation.yml
+              vars:
+                operation: fingerprint
+                db_name: aevp_a1
+            - ansible.builtin.copy:
+                dest: "{{ lab }}/north-test.dump.json"
+                mode: '0600'
+                content: "{{ {'format':'aevp-pg/v1','database':'aevp_a1','sha256':test_dump.stat.checksum,'fingerprint':result.stdout} | to_nice_json }}"
+            - ansible.builtin.stat:
+                path: "{{ lab }}/north-test.dump.json"
+                checksum_algorithm: sha256
+              register: test_manifest
+            - name: Restore in a separate private instance without dispatch
+              ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python | dirname }}/ansible-playbook", -i, "localhost,", management-rebuild.yml,
+                       -e, media_tenant=north, -e, "recovery_archive={{ lab }}/north-test.dump",
+                       -e, "recovery_manifest_sha256={{ test_manifest.stat.checksum }}"]
+                chdir: "{{ playbook_dir }}"
+              environment:
+                AEVP_PG_BIN: "{{ pg_bin }}"
+                LC_ALL: "{{ lookup('env','LC_ALL') or lookup('env','LANG') or 'en_US.UTF-8' }}"
+              register: management_test
+            - ansible.builtin.assert:
+                that: management_test.stdout is search('"transfers"\s*:\s*1')
         - name: Start the isolated API or its integration tests
           ansible.builtin.include_tasks: backend/service.yml
           when: metadata_action in ['portal', 'api-test']

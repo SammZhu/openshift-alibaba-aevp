@@ -4,6 +4,10 @@
     path: "{{ lab_dir.path }}/secondary"
     state: directory
     mode: '0700'
+- name: Persist interrupted hashing and ambiguous cleanup on the original primary
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", integration/media_failover.py, seed]
+    chdir: "{{ playbook_dir }}"
 - name: Clone a streaming standby on the private primary socket
   ansible.builtin.command:
     argv: ["{{ pg_bin }}/pg_basebackup", -D, "{{ lab_dir.path }}/replica", -R, -X, stream, -c, fast]
@@ -14,6 +18,12 @@
         argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/replica", -l, "{{ lab_dir.path }}/replica.log",
                -o, "-c listen_addresses='' -k {{ lab_dir.path }}/secondary -p 5432", -w, start]
       register: replica
+    - name: Reject maintenance claims on the standby
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/media_failover.py, readonly]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        PGHOST: "{{ lab_dir.path }}/secondary"
     - name: Pause replay to reproduce a stale standby
       ansible.builtin.command:
         argv: ["{{ pg_bin }}/psql", -h, "{{ lab_dir.path }}/secondary", -XAt, -c, "SELECT pg_wal_replay_pause()"]
@@ -81,6 +91,12 @@
     - name: Promote the only remaining instance
       ansible.builtin.command:
         argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab_dir.path }}/replica", -w, promote]
+    - name: Fence stale workers and reconcile ambiguous cleanup on the promoted database
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", integration/media_failover.py, recover]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        PGHOST: "{{ lab_dir.path }}/secondary"
     - name: Permit reconciliation on the new writer
       ansible.builtin.file:
         path: "{{ lab_dir.path }}/promoted"

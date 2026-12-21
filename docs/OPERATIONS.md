@@ -221,6 +221,8 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
+管理机重建先按[双域交接指南](MEDIA-RECOVERY.md)在准备机导出两份签名副本，接收端分别核验并重建目录。新临时 PostgreSQL 实例验证管理库备份，原服务和未确认任务不自动接管。在新工作区启动时同时传入双域位置和独立公钥，复核 Portal 的验签时间和两域指纹。每租户默认两个本机校验线程，回收确认后查看进度及恢复事件。
+
 共用存储时先按[共享池指南](MEDIA-POOL.md)核对两租户配额和安全余量。管理员在生成批次和启动 Portal 时都传入 media_pool。打开「版本与介质 → 共享容量与清理」查看统计，临界水位先排查预留和断点。回收默认关闭，只有经过独立复核、宽限期和最终确认的单个缓存才可删除。故障时停服，核实挂载和备份，再用该页的 media_inventory=rebuild 恢复缺失链接并重验库存。
 
 批量还原优先按[离线批次指南](MEDIA-BATCH.md)在准备机运行 media-batch.yml，启动源码 Portal，依次完成申请、审批和进度核对。基础包与增量包按顺序登记，多目标共享同一内容库，审批前预留估算与审批时的实际预留分开展示。浏览器不处理大文件。批次涉及的卷与 PostgreSQL 须分别保全。

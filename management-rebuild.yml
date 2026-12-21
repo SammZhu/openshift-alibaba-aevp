@@ -1,0 +1,20 @@
+---
+- name: Verify one trusted Portal archive on a fresh, disposable management database
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pg_bin: "{{ lookup('env','AEVP_PG_BIN') }}"
+    ledger: "{{ playbook_dir }}/persistence/ledger.py"
+    operator_sample: public-lab
+    request_key: demo
+    observation: healthy
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode and not lookup('env','AEVP_CONTAINER')
+          - pg_bin.startswith('/') and not lookup('env','PGHOSTADDR') and not lookup('env','PGSERVICE')
+          - recovery_archive is match('^/.+[.]dump$')
+          - recovery_manifest_sha256 is match('^[a-f0-9]{64}$')
+          - media_tenant in ['north','south']
+    - ansible.builtin.include_tasks: persistence/management-rebuild.yml

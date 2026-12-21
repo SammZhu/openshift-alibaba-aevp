@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -51,4 +51,16 @@ assert all("media_pool=$POOL" in c for c in commands if "media-batch.yml" in c o
 for name in ("backend/service.yml","media-batch.yml","backend/media-inventory.yml"):
     assert "AEVP_MEDIA_POOL" in (root/name).read_text()
 assert "'rebuild'" in (root/"backend/media-inventory.yml").read_text()
+recovery=(root/"docs/MEDIA-RECOVERY.md").read_text()
+examples=[shlex.split(line) for line in recovery.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ansible-playbook ")]
+transfers=[c for c in examples if "media-handoff.yml" in c]
+assert len(transfers)==3
+for cmd,action in zip(transfers,["export","verify","rebuild"]):
+    assert {"handoff_action="+action,"media_tenant=north","public_replica=$PUBLIC_COPY","apsara_replica=$APSARA_COPY","handoff_trust=$HANDOFF_TRUST"}<=set(cmd)
+    assert ("handoff_key=$HANDOFF_KEY" in cmd)==(action=="export")
+    assert ("handoff_destination=$RESTORED" in cmd)==(action=="rebuild")
+assert any("management-rebuild.yml" in c and "recovery_manifest_sha256=$MANIFEST_SHA256" in c for c in examples)
+assert any("portal.yml" in c and "media_replicas=2" in c and "media_pool=$POOL" in c for c in examples)
+for name in ["media-handoff.yml","management-rebuild.yml","persistence/management-rebuild.yml"]:
+    assert yaml.safe_load((root/name).read_text())
 print("PASS: documented playbooks and",len(actions),"field actions")

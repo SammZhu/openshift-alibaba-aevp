@@ -40,7 +40,8 @@ def process(mode,account,root,ident,node):
     require(mode in ("validate","restore","verify"))
     database=worker.DATABASES[account]
     layout={}
-    cfg,graph,stamp,_,_=batch.compile_batch(account,layout)
+    dependencies={}
+    cfg,graph,stamp,_,_=batch.compile_batch(account,layout,dependencies)
     def fence(db):
         batch.checkpoint(db,ident,node,lock=True)
     def progress(count=None):
@@ -68,6 +69,9 @@ def process(mode,account,root,ident,node):
                     os.link(source,target,follow_symlinks=False)
                 fence(db)
                 require(not os.path.lexists(restored/ident))
+                with db.cursor() as cursor:
+                    cursor.executemany("INSERT INTO media_dependencies VALUES (%s,%s,%s,%s)",
+                        ((ident,name,domain,key) for (name,domain),keys in dependencies.items() for key in keys))
                 staging.rename(restored/ident)
                 batch.transition(db,ident,node,"Verify","Complete")
             return

@@ -2,6 +2,7 @@
 - name: Check the service settings
   ansible.builtin.assert:
     that:
+      - media_replicas | default(2) | string is match('^[1-4]$')
       - media_pool is not defined or (not sidecar and media_pool is match('^/') and media_policy is not defined)
       - portal_port | default(8765) | int >= 1024
       - portal_port | default(8765) | int <= 65535
@@ -10,6 +11,19 @@
   loop: [aevp_a1, aevp_b2]
   loop_control:
     loop_var: tenant_database
+- name: Independently verify both replicas and register a tenant receipt before serving
+  when: public_replica is defined or apsara_replica is defined or handoff_trust is defined
+  block:
+    - ansible.builtin.assert:
+        that:
+          - not sidecar and metadata_action == 'portal'
+          - media_tenant in ['north','south']
+          - public_replica is match('^/') and apsara_replica is match('^/')
+          - handoff_trust is match('^/')
+    - ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_handoff.py, attest,
+               "{{ media_tenant }}", "{{ public_replica }}", "{{ apsara_replica }}", "{{ handoff_trust }}"]
+        chdir: "{{ playbook_dir }}"
 - name: Reconcile approved media before serving the optional Operator lab
   when: media_policy is defined or media_inventory is defined
   block:
@@ -50,6 +64,7 @@
     chdir: "{{ playbook_dir }}"
   environment:
     AEVP_PG_BIN: "{{ pg_bin }}"
+    AEVP_MEDIA_REPLICAS: "{{ media_replicas | default(2) }}"
     AEVP_MEDIA_POOL: "{{ media_pool | default('') }}"
     AEVP_MEDIA_BATCH_NORTH: "{{ media_batch_north | default('') }}"
     AEVP_MEDIA_BATCH_SOUTH: "{{ media_batch_south | default('') }}"

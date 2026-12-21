@@ -16,6 +16,7 @@ import receipts
 import repairs
 import media_store
 import media_pool
+import media_service
 import media_batch
 from repository import Conflict, Repository
 import bootstrap
@@ -317,11 +318,17 @@ class Handler(BaseHTTPRequestHandler):
             with workspace.worker.lock:
                 if action == "backup":
                     with connect(workspace.database) as db:
+                        # Hold the maintenance lock across dump AND fingerprint capture.
+                        if not db.execute("SELECT pg_try_advisory_xact_lock(%s)", (media_service.LOCK,)).fetchone()[0]:
+                            raise Conflict()
                         if db.execute("""SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')
+                                UNION ALL SELECT 1 FROM media_checks WHERE state IN ('Queued','Verifying','Committing')
                                 UNION ALL SELECT 1 FROM media_batches WHERE phase IN ('Queued','Running','Cancelling')
                                 UNION ALL SELECT 1 FROM site_runs WHERE state IN ('Queued','Running')""").fetchone():
                             raise Conflict()
-                workspace.handle(action, data, server.validators, actor)
+                        workspace.handle(action, data, server.validators, actor)
+                else:
+                    workspace.handle(action, data, server.validators, actor)
             workspace.worker.wake.set()
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
@@ -351,9 +358,13 @@ class Portal(HTTPServer):
         if getattr(self,'sso',None):
             self.sso.provider.close()
         for space in getattr(self, "spaces", {}).values():
+            for replica in getattr(space,"replicas",[]):
+                replica.shutdown.set()
             space.worker.shutdown.set()
             space.worker.wake.set()
             space.worker.join()
+            for replica in getattr(space,"replicas",[]):
+                replica.join()
         super().server_close()
 
 
@@ -384,6 +395,11 @@ def create(lab, port, mirror=None, oidc_config=None, sso=False, tls=None):
     server.spaces = {name: Workspace(lab, name, mirror) for name in DATABASES}
     for space in server.spaces.values():
         space.worker = execution.Worker(space, server.validators)
+        count = int(os.environ.get("AEVP_MEDIA_REPLICAS","2"))
+        check(1 <= count <= 4)
+        space.replicas = [media_service.Replica(space) for _ in range(count)] if os.getenv("AEVP_MEDIA_POOL") else []
+        for replica in space.replicas:
+            replica.start()
         space.worker.start()
         space.worker.wake.set()
     server.expires = time.monotonic() + 3600
