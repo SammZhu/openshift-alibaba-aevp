@@ -202,6 +202,9 @@ def decorate(db, space, view, actor=None):
         active = (not view["external"] and submitted <= now < deadline and cap == doc["budget"] and head == doc["revision"]
                   and ("deployment" not in doc["result"] or doc["result"]["deployment"].get("gate") == view["wizard"]["gate"])
                   and any(r["digest"] == doc["assessment"] and r["current"] for r in view["history"]))
+        if "deployment" in doc["result"]:
+            active = active and all(view["wizard"]["releases"].get(i["version"]) in ("Ready","CatalogOnly")
+                                    and "toolchain" in i for i in doc["result"]["deployment"]["items"])
         preview = confirmation.current(db,key,doc,actor) if "deployment" in doc["result"] else None
         view["reviews"].append(dict(preview=preview, digest=key, manifest=doc, author=author, reviewer=reviewer, job=job,
                                     submitted=submitted.isoformat(), decided=decided.isoformat() if decided else None,

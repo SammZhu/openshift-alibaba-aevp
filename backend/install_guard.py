@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 import delivery
+import field_tools
 import readiness
 from bootstrap import digest
 from repository import Conflict
@@ -77,6 +78,35 @@ def admit(mode, gate):
     check(digest(gate) == digest(baseline()))
 
 
+def catalog(gate):
+    env = gate["environment"]
+    if not env:
+        return dict.fromkeys(field_tools.OCP, "Unavailable")
+    if "appliance" not in env:
+        return dict.fromkeys(field_tools.OCP, "CatalogOnly")
+    import appliance
+    try:
+        observed = appliance.exchange(appliance.ENGINE, {"op":"catalog"}, timeout=45)
+        check(observed.keys() == field_tools.OCP.keys() and all(
+            v in ("Ready","Missing","Invalid") for v in observed.values()))
+        return observed
+    except (OSError, ValueError, Conflict):
+        return dict.fromkeys(field_tools.OCP, "Unavailable")
+
+
+def select(gate, version, target, domain, available=None):
+    env = gate["environment"]
+    check(env and version in field_tools.OCP and target in ARCH["supported"])
+    mode = "Cache" if "appliance" in env else "CatalogOnly"
+    state = (catalog(gate) if available is None else available)[version]
+    check(state == ("Ready" if mode == "Cache" else "CatalogOnly"))
+    for kind in ("payload", "images"):
+        report = gate["reports"][kind]
+        if report["status"] == "Verified":
+            check(report["platform"] == target and report["versions"].get(domain) == version)
+    return field_tools.selection(version, env["arch"], mode)
+
+
 def binding(domain, pins, env):
     check(domain in ("public","apsara"))
     return dict(template=41 if domain == "public" else 42, inventory=domain+"-lab",
@@ -97,6 +127,7 @@ def validate_route(item, gate, pins):
     if provider == "AAP":
         wanted["constraints"] = expected
     check(digest(route) == digest(wanted))
+    check(item["toolchain"] == select(gate, item["version"], item["targetArch"], domain))
 
 
 def private(path):

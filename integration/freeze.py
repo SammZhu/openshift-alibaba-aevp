@@ -34,8 +34,14 @@ def freeze(args,archive,signature,release,media,authority,trust,path,key):
         require(not key and event["sequence"]>1 and fresh["expires"]>payload["expires"]
                 and any(p["body"]["state"] in ("Renewed","Authorized") for p in history[1:])
                 and dict(fresh,digest=payload["digest"],expires=payload["expires"])==payload)
-    require(source==gate["material"]
-            and scope["domain"] in payload["domains"] and payload["platform"]==gate["environment"]["arch"])
+    import field_tools
+    selected = receipt["toolchains"][scope["name"]]
+    version = values["openshift_version"]
+    require(source==gate["material"] and scope["domain"] in payload["domains"]
+            and payload["platform"] == selected["targetArch"] == "amd64"
+            and payload["versions"][scope["domain"]] == version
+            and selected["tools"] == field_tools.selection(version, gate["environment"]["arch"],
+                    "Cache" if "appliance" in gate["environment"] else "CatalogOnly"))
     signer=load_pem_public_key(regular(trust,4096))
     require(isinstance(signer,Ed25519PublicKey) and all(signer.public_bytes_raw()!=load_pem_public_key(regular(other,4096)).public_bytes_raw()
                 for other in [args[1],args[8],args[9],release,authority]))

@@ -11,4 +11,4 @@ COPY backend/deploy-local.yml backend/deploy-stage.yml backend/ee_entry.py ./
 USER 1001:1001
 ENTRYPOINT ["/opt/ee/bin/python","-I","-B","/opt/check/ee_entry.py"]
 COPY backend/appliance.py backend/engine.py /opt/check/
-COPY backend/field_tools.py backend/field-tools.json /opt/check/
+COPY backend/field_tools.py backend/field-tools.json backend/ocp-tools.json backend/cache.yml /opt/check/

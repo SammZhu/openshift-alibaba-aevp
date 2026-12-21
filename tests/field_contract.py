@@ -12,6 +12,7 @@ import field_tools as tools
 import workspace_guard as guard
 import host_space as host
 import engine
+import json
 
 
 def deny(fn, *args):
@@ -49,7 +50,17 @@ def archive(arch, variant):
                 assert (folder/"oc").read_bytes() == data
 
 
+assert set(tools.OCP) == set(json.loads(Path("src/plan-options.json").read_text())["config"]["openshift_version"])
+assert len(tools.OCP) >= 2
 for architecture in tools.MACHINE:
+    assert set(tools.LOCK[architecture]) == {"aliyun"}
+    for release in tools.OCP:
+        selected = tools.selection(release, architecture, "Cache")
+        assert tools.directory(release, architecture) == tools.CACHE/release/architecture/selected["digest"]
+        assert selected["versions"]["oc"] == selected["versions"]["openshift-install"] == release
+        assert set(selected["archives"]) == {"oc", "openshift-install"}
+        assert tools.selection(release, architecture, "CatalogOnly")["digest"] != selected["digest"]
+    deny(tools.selection,"../bad",architecture,"Cache")
     for failure in ["", "archive", "arch", "escape", "link", "target", "tool"]:
         archive(architecture, failure)
 
@@ -58,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools, "BIN", Path(tmp))
         (tools.BIN/binary).touch()
     with patch.object(engine, "FIELD", (engine.stamp(), "initial")):
         assert engine.checked_tools() == "initial"
-        (tools.BIN/"oc").write_bytes(b"changed")
+        (tools.BIN/"aliyun").write_bytes(b"changed")
         deny(engine.checked_tools)
 
 with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp).resolve()):

@@ -78,9 +78,10 @@ function management(){
       item('介质与宿主机权限','按安装方式检查磁盘、KVM、代理和工具，未修改宿主机。','待现场核对'))+
     panel('02　自动化与工程内容',
       item('自动化引擎 → 执行环境',connected?'Ansible '+env.core+' · '+env.arch+' · 任务摘要一致':pod?'检查 engine 和 ee 状态，恢复后刷新。':'源码或双容器模式使用原有执行路径。',connected?'可达':pod?'不可用':'未接入',connected)+
-      (connected?item('官方工具 · '+m.engine.toolchain.arch,Object.entries(m.engine.toolchain.versions).map(([k,v])=>k+' '+v).join(' / '),'摘要与版本已核对',true)+
+      (connected?item('基础工具 · '+m.engine.toolchain.arch,Object.entries(m.engine.toolchain.versions).map(([k,v])=>k+' '+v).join(' / '),'摘要与版本已核对',true)+
+      Object.entries(w.releases).map(([v,s])=>item('OpenShift '+esc(v),'oc、kubectl、openshift-install · '+esc(m.engine.toolchain.arch),cacheLabel[s],s==='Ready')).join('')+
       item('执行容器工具清单','已检测到 '+Object.keys(m.engine.tools).filter(k=>m.engine.tools[k]).join('、'),'仅检查路径',true)+
-      item('宿主机与专有云工具另行核对','未检测到 '+(Object.keys(m.engine.tools).filter(k=>!m.engine.tools[k]).join('、')||'无')+'。版本和授权需另行核对。','现场复核'):'')+
+      item('宿主机与专有云工具另行核对','未检测到 '+(Object.keys(m.engine.tools).filter(k=>!m.engine.tools[k]&&!['oc','kubectl','openshift-install'].includes(k)).join('、')||'无')+'。版本和授权需另行核对。','现场复核'):'')+
       item('三仓交付包',connected?m.engine.index.files+' 个文件 · 内容与版本锁一致，未验签':'查看下方目标版本，未确认包内容。',connected?'已核对':'待检查',connected)+
       item('安装工程 / CAPI / CSI',w.pins.source.slice(0,8)+' / '+w.pins.capa.tag+' / '+w.pins.csi.tag,'目标版本')+
       item('现场执行','云凭据、网络、配额、介质和现场授权尚未验证。','已锁定'))+
@@ -271,7 +272,7 @@ async function request(action='workspace',data,nextTab,probe=false){
     if(response.status===409&&action.endsWith('-repair'))return notify('请检查工单时效、当前目录归属、审批和活动作业后刷新。')
     if(response.status===409&&action.startsWith('site-'))return notify('请核对角色、公钥、签名、授权窗口、事件顺序和生成配置摘要。')
     if(response.status===409&&action==='link-evidence')return notify('报告与回执不匹配、身份冲突或已经签名。')
-    if(response.status===409&&action==='plan-deployment')return notify('请核对采集时间与所选目标的实验授权。')
+    if(response.status===409&&action==='plan-deployment')return notify('请核对工具缓存、目标介质版本和架构、采集时间与实验授权。')
     if(response.status===400&&action==='plan-deployment')return notify('请核对名称、区域、网络与组件组合。')
     if(response.status===409&&['run-install','run-deployment','confirm-deployment','retry'].includes(action))return notify('请刷新并核对审批、最终确认有效期与项目预留。')
     if(response.status===409&&action?.endsWith('-install'))return notify('计划、身份或预算已变化，请重新采集、复算并送审。')

@@ -10,6 +10,8 @@ spec:
     - {name: aevp-lite-portal-data, emptyDir: {}}
     - {name: aevp-lite-engine-socket, emptyDir: {}}
     - {name: aevp-lite-ee-socket, emptyDir: {}}
+    - name: aevp-lite-tools
+      persistentVolumeClaim: {claimName: aevp-lite-tools, readOnly: true}
   # The outer emptyDir may be re-owned on mount by another container.
   # Only the database identity creates the nested socket directory.
   initContainers:
@@ -36,6 +38,7 @@ spec:
       command: [/opt/ee/bin/python, -E, -B, /opt/check/engine.py, ee]
       volumeMounts:
         - {name: aevp-lite-ee-socket, mountPath: /run/aevp-ee}
+        - {name: aevp-lite-tools, mountPath: /opt/ocp, readOnly: true}
     - name: engine
       image: localhost/aevp-automation:dev
       imagePullPolicy: Never

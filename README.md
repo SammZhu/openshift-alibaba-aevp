@@ -20,7 +20,7 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
-**P0-O · [现场工具与受控修复](docs/LITE.md#工具链与修复)**　Lite 执行镜像预置阿里云 CLI 3.3.15、oc 和 openshift-install 4.20.50、kubectl v1.33.3。首次启动自动准备租户部署目录。目录异常时暂停部署，由工程师申请、复核员批准后原申请人执行。可选的[管理机暂存区](lite/README.md#管理机暂存区)通过单独的容器化 Ansible 管理。现场凭据、安装介质和实机权限仍需单独准备。
+**P0-O · [现场工具与受控修复](docs/LITE.md#工具链与修复)**　Lite 基础执行镜像预置阿里云 CLI 3.3.15，空工具缓存即可启动。向导按集群选择 OpenShift 版本和目标架构，按[随包指南](lite/README.md#按版本导入工具)导入对应的 oc、kubectl 和 openshift-install。Local 与 AAP 模拟调度使用相同的版本锁。首次启动自动准备租户部署目录。目录异常时暂停部署，由工程师申请、复核员批准后原申请人执行。可选的[管理机暂存区](lite/README.md#管理机暂存区)通过单独的容器化 Ansible 管理。现场凭据、安装介质和实机权限仍需单独准备。
 
 **P0-N · [首装验收](docs/ACCESS.md#双签验收)**　两域离线演练覆盖阶段交接、只读集群健康检查、上游回归报告、资产审核签名和验收复核。无现场时运行[离线回归](docs/CLOSURE.md#离线回归)。状态契约升级至 v4，存量账本按原版对账。未启动安装或实机验证。
 
@@ -226,7 +226,7 @@ ansible-playbook -i localhost, verify-metadata.yml
 | [openshift-capi-alicloud](https://github.com/SammZhu/openshift-capi-alicloud) | Worker 生命周期与 ECS 归属保护 |
 | [alibaba-cloud-csi-operator](https://github.com/SammZhu/alibaba-cloud-csi-operator) | CSI 驱动生命周期与存储保护 |
 
-目录取自 [alibaba-openshift 合并 #136 后的 main 提交](https://github.com/SammZhu/alibaba-openshift/tree/5170e3de64aa6037005f40825109091bf72d6267)，含 57 个 Playbook 文件、79 个文档执行键、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。展示组合为 OCP 4.20.50、CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
+目录取自 [alibaba-openshift 合并 #136 后的 main 提交](https://github.com/SammZhu/alibaba-openshift/tree/5170e3de64aa6037005f40825109091bf72d6267)，含 57 个 Playbook 文件、79 个文档执行键、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。演练目录提供 OCP 4.20.49 和 4.20.50，组件基线为 CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
 
 ## 开发与验证
 

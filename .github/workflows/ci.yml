@@ -88,6 +88,8 @@ jobs:
         run: |
           ansible-playbook -i localhost, lite-build.yml -e "projects_root=$PWD/.ansible/projects" -e fetch_tools=true -e export_lite=true
           (cd artifacts/lite && sha256sum -c SHA256SUMS && podman load -i lite.tar)
+          ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.49 -e tool_arch=${{ matrix.arch }} -e fetch_tools=true
+          ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.50 -e tool_arch=${{ matrix.arch }} -e fetch_tools=true
           ansible-playbook -i localhost, verify-lite.yml -e expected_arch=${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:

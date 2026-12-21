@@ -21,7 +21,7 @@ TOOLS = BASE_TOOLS + ("ansible-playbook", "ssh", "rsync", "gzip", "kubectl", "al
 def tools_ok(tools):
     require(isinstance(tools, dict) and set(tools) == set(TOOLS)
             and all(type(value) is bool for value in tools.values())
-            and all(tools[name] for name in TOOLS if name not in ("apsara-rpc", "apsara-oss", "podman")))
+            and all(tools[name] for name in TOOLS if name not in ("apsara-rpc", "apsara-oss", "podman", *field_tools.CLIENTS)))
 
 
 def require(valid):

@@ -56,6 +56,11 @@ assert m["engine"]["tools"]["ansible-playbook"] and m["engine"]["tools"]["aliyun
 assert m["engine"]["toolchain"]["versions"] == json.loads(Path("backend/field-tools.json").read_bytes())["version"]
 assert m["engine"]["toolchain"]["live"] is False
 assert gate["rehearsal"] and gate["environment"]["appliance"] == m["engine"]
+if action == "empty":
+    assert set(planning["wizard"]["releases"].values()) == {"Missing"}
+    assert all(not m["engine"]["tools"][key] for key in ("oc","kubectl","openshift-install"))
+    sys.exit()
+assert all(planning["wizard"]["releases"][v] == "Ready" for v in ("4.20.49","4.20.50")), planning["wizard"]["releases"]
 if action == "restart":
     assert m["workspace"]["history"][0]["phase"] == "Applied"
     assert planning["deployments"][0]["id"] == state.read_text()
@@ -104,12 +109,29 @@ for slot in ("public-lab/lab", "apsara-lab/lab"):
 request("set-budget", "reviewer", dict(version=planning["budget"]["version"], monthlyFen=8000000))
 p = request("collect-inventory", "engineer", {})["planning"]
 wizard = dict(hubMode="isolated", clusters=p["wizard"]["defaults"][:2])
+wizard["clusters"][0]["version"] = "4.20.49"
+wizard["clusters"][1].update(version="4.20.50",executor="AAP")
 item = request("plan-deployment", "engineer", dict(inventory=p["inventory"]["digest"], wizard=wizard))["planning"]["history"][0]
 review = request("freeze-install", "engineer", dict(digest=item["digest"]))["planning"]["reviews"][0]
+compiled = review["manifest"]["result"]["deployment"]["items"]
+assert [i["toolchain"]["release"] for i in compiled] == ["4.20.49","4.20.50"]
+assert all(i["toolchain"]["mode"] == "Cache" for i in compiled)
 key = dict(digest=review["digest"])
 request("approve-install", "reviewer", key)
 preview = request(role="engineer")["planning"]["reviews"][0]["preview"]["digest"]
 request("confirm-deployment", "engineer", dict(key, preview=preview))
+# An operator-side drift after approval must block dispatch before any reservation.
+def flip(tool, old, new):
+    base = "/opt/ocp/{release}/{arch}/{digest}/".format(**tool)
+    subprocess.run(["podman","run","--rm","--network=none","--pull=never","--cap-drop=all",
+                    "-v",pod+"-tools:/opt/ocp","--entrypoint=/usr/bin/mv","localhost/aevp-field-ee:dev",
+                    base+old,base+new],check=True)
+
+for target in compiled:
+    flip(target["toolchain"],"oc","held")
+    denied("run-deployment","engineer",key)
+    assert request()["planning"]["reserved"]["active"] == 0
+    flip(target["toolchain"],"held","oc")
 job = request("run-deployment", "engineer", key)["planning"]["deployments"][0]
 state.write_text(job["id"])
 for attempt in range(90):
@@ -119,4 +141,4 @@ for attempt in range(90):
     time.sleep(1)
 assert job["phase"] == "Succeeded", job["phase"]
 assert [row["completed"] for row in job["targets"]] == [6, 6]
-print("Local public + Apsara via Portal, engine and EE · NOT_TESTED")
+print("Local public + AAP Apsara via Portal, engine and EE · NOT_TESTED")

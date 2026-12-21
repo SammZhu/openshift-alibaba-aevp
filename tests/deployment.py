@@ -22,6 +22,20 @@ def assess(wizard):
 
 inventory = json.loads(Path("fixtures/inventory.json").read_bytes())
 samples = deploy_plan.capabilities()["defaults"]
+assert all(t["version"] == "" for t in samples)
+for sample in samples:
+    sample["version"] = "4.20.50"
+assert set(planning.OPTIONS["config"]["openshift_version"]) == set(deploy_plan.guard.field_tools.OCP)
+for release in deploy_plan.guard.field_tools.OCP:
+    for target_arch in ("amd64","arm64"):
+        def compiled(executor):
+            target = dict(samples[0], version=release, targetArch=target_arch, executor=executor)
+            return assess(dict(hubMode="isolated",clusters=[target]))["deployment"]["items"][0]
+        local, remote = compiled("Local"), compiled("AAP")
+        assert local["toolchain"] == remote["toolchain"]
+        assert local["targetArch"] == target_arch and local["toolchain"]["release"] == release
+        assert local["toolchain"]["mode"] == "CatalogOnly"
+
 for index, method in [(0, "Assisted"), (0, "Agent-based"), (1, "Agent-based")]:
     for disk in (True, False):
         target = dict(samples[index], name="new-lab", method=method, disk=disk, nas=not disk)
@@ -47,7 +61,7 @@ for n in (1,2):
 assert capacity.totals(holds)[1] == ["目标已预留"]
 assert assess(dict(hubMode="shared", clusters=[samples[0],dict(samples[1],net=0)]))["blocked"]
 for invalid in [dict(network="helper"), dict(executor="AWX"), dict(method="Shell"), dict(name="{{lookup}}"), dict(zone=True),
-                dict(name="a/b"), dict(model=0), dict(ccm=1), dict(template=40), dict(nas="true"),
+                dict(version="latest"), dict(targetArch="s390x"), dict(version=""), dict(name="a/b"), dict(model=0), dict(ccm=1), dict(template=40), dict(nas="true"),
                 dict(disk=False,verify=1), dict(domain="arbitrary"), dict(rep=30), dict(slot="apsara-lab")]:
     try:
         assess(dict(hubMode="isolated",clusters=[dict(samples[0],**invalid)]))

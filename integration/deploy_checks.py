@@ -20,9 +20,12 @@ def exercise(page, server, request, keys, wait_for, finished):
     request("set-budget", "reviewer", dict(version=budget["version"], monthlyFen=8000000))
     p = request("collect-inventory", "engineer", {})["planning"]
     wizard = dict(hubMode="isolated", clusters=p["wizard"]["defaults"][:2])
+    assert all(c["version"] == "" for c in wizard["clusters"])
+    for target in wizard["clusters"]:
+        target["version"] = "4.20.50"
     data = dict(inventory=p["inventory"]["digest"], wizard=wizard)
     request("plan-deployment", "viewer", data, 403)
-    for delta in [dict(executor="Shell"), dict(name="../path"), dict(extra_vars={}), dict(model=True),
+    for delta in [dict(version=""),dict(version="latest"),dict(targetArch="other"),dict(executor="Shell"), dict(name="../path"), dict(extra_vars={}), dict(model=True),
                   dict(region="apsara-lab"), dict(slot="arbitrary"), dict(verify=2), dict(rep=0)]:
         bad = deepcopy(data)
         bad["wizard"]["clusters"][0].update(delta)
@@ -47,18 +50,22 @@ def exercise(page, server, request, keys, wait_for, finished):
         current_gate.get_by_text(f"已验签 · {p['wizard']['gate']['material']['files']} 个源码文件",exact=True).wait_for()
     page.locator("[data-deploy=new]").click()
     page.locator("[data-deploy=next]").click()
+    assert page.locator("#dep-version").input_value() == ""
+    page.locator("#dep-version").select_option("4.20.49")
     page.locator("#dep-name").fill("new-public")
     page.locator("#dep-method").select_option("Agent-based")
     assert page.locator("#dep-name").input_value() == "new-public"
     page.locator("#dep-rep").select_option("2")
     page.locator("#dep-verify").select_option("1")
     page.locator('[data-deploy=target][data-id="1"]').click()
+    page.locator("#dep-version").select_option("4.20.50")
     page.locator("#dep-name").fill("new-private")
     page.locator("#dep-executor").select_option("AAP")
     page.locator("#dep-verify").select_option("1")
     view = send("plan-deployment","[data-deploy=assess]")
     planned = view["history"][0]
     local, aap = planned["deployment"]["items"]
+    assert [i["toolchain"]["release"] for i in (local,aap)] == ["4.20.49","4.20.50"]
     assert local["workers"] == 4 and local["name"] == "new-public" and local["route"]["executor"] == "Local"
     assert "07-install-cluster-agent" in local["stages"][2]
     assert aap["name"] == "new-private" and "apsara/12/12" in aap["stages"][4]

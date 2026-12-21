@@ -7,7 +7,7 @@
 - name: Validate the pinned installation and target domain
   ansible.builtin.assert:
     that:
-      - cluster.version == '4.20.50'
+      - cluster.version == cluster.toolchain.release
       - cluster.method in ['Assisted','Agent-based']
       - cluster.route.domain == 'public' or cluster.method == 'Agent-based'
       - "'platform-versions' in cluster.stages[0]"

@@ -16,6 +16,12 @@
           - cluster.route.executor == 'Local'
           - cluster.route.domain in ['public', 'apsara']
           - cluster.route.template is none
+          - cluster.version == cluster.toolchain.release
+          - cluster.version == cluster.toolchain.versions.oc
+          - cluster.version == cluster.toolchain.versions['openshift-install']
+          - cluster.toolchain.arch in ['amd64','arm64']
+          - cluster.toolchain.mode in ['CatalogOnly','Cache']
+          - cluster.toolchain.digest is match('^[0-9a-f]{64}$')
           - cluster.stages | length == 6
           - checkpoint is integer and 0 <= checkpoint < 6
     - name: Process approved stages in order

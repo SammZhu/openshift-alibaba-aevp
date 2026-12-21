@@ -27,7 +27,7 @@ class Store:
 os.umask(0o077)
 pins=json.loads(LOCK.read_bytes())
 samples=deploy_plan.capabilities()["defaults"]
-form=dict(hubMode="isolated",clusters=[dict(samples[0],executor="Local",verify=1),dict(samples[1],executor="AAP",verify=1)])
+form=dict(hubMode="isolated",clusters=[dict(samples[0],version="4.20.50",executor="Local",verify=1),dict(samples[1],version="4.20.50",executor="AAP",verify=1)])
 plan=deploy_plan.compile_plan(form)
 result=planning.calculate(plan,json.loads(Path("fixtures/inventory.json").read_bytes()),Store())
 targets=project(dict(account="north",request=plan,result=result))
@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (parent/name).write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
         (parent/(name+".pem")).write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
         if name=="media":
-            summaries={t["domain"]:dict(lock="a"*64,images=12,references="b"*64,release="sha256:"+"d"*64,
+            summaries={t["domain"]:dict(version=t["variables"]["openshift_version"],lock="a"*64,images=12,references="b"*64,release="sha256:"+"d"*64,
                        components=({k:"sha256:"+str(i)*64 for i,k in enumerate(("capa","csi","ccm"),1)}
                                    if t["domain"]=="apsara" else dict(capa=pins["capa"]["image"],csi=pins["csi"]["image"],ccm=readiness.CCM_IMAGE)),
                        provenance="e"*64 if t["domain"]=="apsara" else None) for t in targets}
@@ -57,7 +57,10 @@ with tempfile.TemporaryDirectory() as tmp:
     material.main("build",sys.argv[1],package)
     material.main("sign",package,parent/"release",signature)
     payload=readiness.verify("payload",parent/"payload",parent/"media.pem")
-    body["gate"]=dict(material=delivery.verify(package,signature,release),environment=dict(arch="amd64"),
+    body["toolchains"]={i["name"]:dict(targetArch=i["targetArch"], tools=i["toolchain"])
+                        for i in result["deployment"]["items"]}
+    body["gate"]=dict(material=delivery.verify(package,signature,release),
+                      environment=dict(arch=result["deployment"]["gate"]["environment"]["arch"]),
                       live=False,rehearsal=True,reasons=["NoLiveAdapter"],reports=dict(payload=payload))
     bundle=parent/"receipt.json"
     bundle.write_text(json.dumps(dict(receipt=body,digest=receipts.digest(body),proof=receipts.signed(signer,body)["signature"])))

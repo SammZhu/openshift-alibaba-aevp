@@ -12,10 +12,10 @@ from readiness import CCM_REVISION, encode, fingerprint
 import images
 
 COMPANIONS = json.loads(LOCK.with_name("companion-lock.json").read_bytes())
-RELEASE = "4.20.50"
 
 
-def metadata(directory, manifest):
+
+def metadata(directory, manifest, version):
     # Supported profile: regular files, unambiguous release metadata, uncompressed or gzip layers.
     wanted = {"image-references","release-metadata"}
     result = {}
@@ -47,7 +47,7 @@ def metadata(directory, manifest):
             require(images.transfer.digest(stream,path.stat().st_size)[:2] == (layer["digest"][7:],layer["size"]))
     release = result["release-metadata"]
     stream = result["image-references"]
-    require(release["version"] == RELEASE and stream["metadata"]["name"] == RELEASE
+    require(release["version"] == version and stream["metadata"]["name"] == version
             and stream["kind"] == "ImageStream" and stream["apiVersion"] == "image.openshift.io/v1")
     refs = {}
     for tag in stream["spec"]["tags"]:
@@ -101,12 +101,12 @@ def verify(media, arch, domains, pins, trust, report_key, builder):
             images.scan(folder/name,arch,locked)
         require(len({v["digest"] for v in entries.values()})==len(entries))
         manifest = images.scan(folder/"ocp",arch,entries["ocp"]["digest"],manifest_only=True)
-        refs = metadata(folder/"ocp",manifest)
+        refs = metadata(folder/"ocp",manifest,entries["ocp"]["version"])
         exact(folder/"payload",refs)
         for name,ref in refs.items():
             images.scan(folder/"payload"/name,arch,ref.split("@")[1])
         signer = provenance(folder,arch,entries,pins,trust,report_key,builder) if private else None
-        summary[domain] = dict(lock=fingerprint(entries),images=len(refs),references=fingerprint(refs),
+        summary[domain] = dict(version=entries["ocp"]["version"],lock=fingerprint(entries),images=len(refs),references=fingerprint(refs),
                                release=entries["ocp"]["digest"],provenance=signer,
                                components={k:entries[k]["digest"] for k in ("capa","csi","ccm")})
     return summary

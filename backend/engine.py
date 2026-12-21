@@ -35,6 +35,34 @@ def checked_tools():
     return FIELD[1]
 
 
+_cache_lock = threading.Lock()
+_verified = {}
+
+
+def releases():
+    arch = field_tools.ARCH[platform.machine()]
+    result = {}
+    with _cache_lock:
+        for release in field_tools.OCP:
+            path = field_tools.directory(release, arch)
+            def fingerprint():
+                api.require(path.resolve(strict=True) == path and set(os.listdir(path)) == set(field_tools.CLIENTS))
+                return tuple((s.st_dev, s.st_ino, s.st_mode, s.st_size, s.st_ctime_ns)
+                             for name in (".", *field_tools.CLIENTS) for s in [(path/name).lstat()])
+            try:
+                before = fingerprint()
+                if _verified.get(release) != before:
+                    field_tools.verify(release)
+                    api.require(before == fingerprint())
+                    _verified[release] = before
+                result[release] = "Ready"
+            except FileNotFoundError:
+                result[release] = "Invalid" if path.is_symlink() or path.exists() else "Missing"
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                result[release] = "Invalid"
+    return result
+
+
 def identity():
     folder = Path(__file__).resolve().parent
     return dict(play=api.play_digest(folder), machine=platform.machine(), live=False,
@@ -77,6 +105,11 @@ def execute(conn, fields):
 
 
 def handle(conn, request):
+    if request == {"op":"catalog"}:
+        if IS_EE:
+            checked_tools()
+            return releases()
+        return api.exchange(api.EE, request, timeout=40)
     check = request == {"op": "probe"}
     if not check:
         fields = request["fields"]
@@ -87,6 +120,9 @@ def handle(conn, request):
         if check:
             return dict(identity(), toolchain=verified, tools={tool: shutil.which(tool, path="/opt/ee/bin:/usr/bin:/bin") is not None for tool in api.TOOLS})
         api.require(set(request) == {"op", "fields"})
+        item = fields["cluster"]
+        arch = field_tools.ARCH[platform.machine()]
+        api.require(item["toolchain"] == field_tools.selection(item["version"], arch, "Cache"))
         return execute(conn, fields)
     expected = content()
     response = api.exchange(api.EE, {"op": "probe"})

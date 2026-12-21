@@ -24,7 +24,9 @@
           - manifest.spec.containers | map(attribute='securityContext.runAsUser') | list == [1001,1001,1001,26]
           - manifest.spec.containers | selectattr('ports','defined') | map(attribute='ports') | flatten == [{'hostIP':'127.0.0.1','hostPort':8765,'containerPort':8765}]
           - manifest.spec.volumes | selectattr('emptyDir','defined') | length == 5
-          - manifest.spec.volumes | length == 5
+          - manifest.spec.volumes | length == 6
+          - manifest.spec.volumes[-1].persistentVolumeClaim.readOnly
+          - manifest.spec.containers[0].volumeMounts[-1] == {'name':'aevp-lite-tools','mountPath':'/opt/ocp','readOnly':true}
           - manifest.spec.containers | selectattr('securityContext.allowPrivilegeEscalation') | list | length == 0
           - "'podman.sock' not in manifest | string"
     - name: Exercise integrity, invalid host reports, transport limits and cancellation
@@ -45,10 +47,31 @@
               - instance is match('^aevp-n-[0-9a-f]{12}$')
               - fixture_image in lookup('file',scratch.path ~ '/fixture.yaml')
               - "'registry.redhat.io' not in lookup('file',scratch.path ~ '/fixture.yaml')"
+        - name: Create a unique empty cache without touching operator volumes
+          ansible.builtin.command:
+            argv: [podman, volume, create, "{{ instance }}-tools"]
+          register: volume
         - name: Run the user entry point
           ansible.builtin.command:
             argv: [podman, kube, play, "{{ scratch.path }}/fixture.yaml"]
           register: created
+        - name: Require a usable Portal without preselected OCP media
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", tests/lite.py, "{{ instance }}", empty, "{{ scratch.path }}"]
+            chdir: "{{ playbook_dir }}"
+        - name: Import two concurrent native toolsets and repeat the first import
+          ansible.builtin.command:
+            argv: [podman, run, --rm, --pull=never, --read-only, --network=none, --cap-drop=all,
+                   --security-opt=no-new-privileges, "--tmpfs=/tmp:rw,nosuid,nodev,mode=1777",
+                   -e, HOME=/tmp, -e, "AEVP_OCP={{ item }}",
+                   -v, "{{ instance }}-tools:/opt/ocp",
+                   -v, "{{ playbook_dir }}/artifacts/ocp/{{ item }}/{{ expected_arch }}:/media:ro,Z",
+                   --entrypoint=/opt/ee/bin/ansible-playbook, localhost/aevp-field-ee:dev, -i, "localhost,", /opt/check/cache.yml]
+          loop: ["4.20.49","4.20.50","4.20.49"]
+          loop_control:
+            index_var: iteration
+          register: imported
+          failed_when: imported.rc != 0 or (iteration == 2 and 'changed=0' not in imported.stdout)
         - name: Run the actual Portal API and complete both domains
           ansible.builtin.command:
             argv: ["{{ ansible_playbook_python }}", tests/lite.py, "{{ instance }}", run, "{{ scratch.path }}"]
@@ -98,6 +121,10 @@
           ansible.builtin.command:
             argv: [podman, kube, down, "{{ scratch.path }}/fixture.yaml"]
           when: created is defined and created.rc | default(1) == 0
+        - name: Remove only the test cache
+          ansible.builtin.command:
+            argv: [podman, volume, rm, "{{ instance }}-tools"]
+          when: volume is defined and volume.rc | default(1) == 0
         - ansible.builtin.file:
             path: "{{ scratch.path }}"
             state: absent

@@ -1,0 +1,40 @@
+---
+- name: Prepare the selected native OpenShift client set in a dedicated Podman volume
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    ocp: "{{ lookup('env','AEVP_OCP') }}"
+    catalog: "{{ lookup('file',playbook_dir ~ '/ocp-tools.json') | from_json }}"
+    arch: "{{ {'aarch64':'arm64','x86_64':'amd64'}[lookup('pipe','uname -m')] }}"
+  tasks:
+    - name: Require an explicit catalog release and the native unprivileged identity
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - lookup('pipe','id -u') | int == 1001
+          - ocp in catalog and arch in catalog[ocp]
+    - name: Verify each mounted archive before staging
+      ansible.builtin.stat:
+        path: "/media/openshift-{{ item.name }}-linux-{{ ocp }}.tar.gz"
+        checksum_algorithm: sha256
+        get_mime: false
+        get_attributes: false
+        follow: false
+      loop:
+        - {name: client, key: oc}
+        - {name: install, key: openshift-install}
+      register: archive
+      failed_when: not archive.stat.isreg | default(false) or archive.stat.checksum != catalog[ocp][arch][item.key][0]
+    - name: Stage only verified native binaries and atomically publish into a fresh digest directory
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -I, -B, /opt/check/field_tools.py, publish, "{{ ocp }}"]
+      register: published
+      changed_when: published.rc == 0 and (published.stdout | from_json).changed
+    - name: Verify final paths and client version output with no network
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -I, -B, /opt/check/field_tools.py, check, "{{ ocp }}"]
+      changed_when: false
+      register: verified
+    - ansible.builtin.debug:
+        msg: "{{ verified.stdout | from_json }}"

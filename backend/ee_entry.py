@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import platform
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,16 @@ def run():
         env = dict(HOME=home,TMPDIR=home,LANG="C.UTF-8",PATH="/opt/ee/bin:/usr/bin:/bin",
                    ANSIBLE_PYTHON_INTERPRETER=sys.executable,ANSIBLE_LOCAL_TEMP=home+"/tmp",
                    ANSIBLE_REMOTE_TEMP=home+"/remote",PYTHONDONTWRITEBYTECODE="1")
+        selected = fields["cluster"]["toolchain"]
+        sys.path.insert(0, "/opt/check")
+        import field_tools
+        version = fields["cluster"]["version"]
+        arch = field_tools.ARCH[platform.machine()]
+        if selected != field_tools.selection(version, arch, selected["mode"]):
+            raise ValueError()
+        if selected["mode"] == "Cache":
+            field_tools.verify(version)
+            env["PATH"] = str(field_tools.directory(version, arch)) + ":" + env["PATH"]
         result = subprocess.run(["/opt/ee/bin/ansible-playbook","-i","localhost,","deploy-local.yml","-e",
                                  json.dumps(fields)],env=env,timeout=60,stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

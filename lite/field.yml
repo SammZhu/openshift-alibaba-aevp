@@ -63,11 +63,7 @@
   vars:
     pins: "{{ lookup('file',playbook_dir ~ '/backend/field-tools.json') | from_json }}"
     media: "{{ playbook_dir }}/.ansible/o-media/{{ native_arch }}"
-    ocp: "{{ pins.version.oc }}"
-    mirror: "https://mirror.openshift.com/pub/openshift-v4/{{ 'x86_64' if native_arch == 'amd64' else 'aarch64' }}/clients/ocp/{{ ocp }}"
     archives:
       - key: aliyun
         base: "https://github.com/aliyun/aliyun-cli/releases/download/v{{ pins.version.aliyun }}"
         file: "aliyun-cli-linux-{{ pins.version.aliyun }}-{{ native_arch }}.tgz"
-      - {key: oc, base: "{{ mirror }}", file: "openshift-client-linux-{{ ocp }}.tar.gz"}
-      - {key: openshift-install, base: "{{ mirror }}", file: "openshift-install-linux-{{ ocp }}.tar.gz"}
