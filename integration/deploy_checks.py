@@ -73,6 +73,11 @@ def exercise(page, server, request, keys, wait_for, finished):
     assert all("acm" not in i["stages"][5] and "gitops" not in i["stages"][5] for i in (local,aap))
     page.locator("[data-deploy=freeze]").wait_for()
     frozen = send("freeze-install","[data-deploy=freeze]")["reviews"][0]["digest"]
+    storage = request()["planning"]["mediaStorage"]
+    assert storage["plans"] >= 1 and storage["protected"] >= 2
+    with connect(space.database) as db:
+        pins = {v[0] for v in db.execute("SELECT digest FROM media_pins WHERE frozen=%s",(frozen,))}
+        assert pins == {p[0] for item in (local,aap) for p in item["toolchain"]["archives"].values()}
     payload = dict(digest=frozen)
     request("run-deployment","engineer",payload,409)
     request("approve-install","engineer",payload,403)

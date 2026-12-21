@@ -1,6 +1,6 @@
 # 准备机介质缓存
 
-本阶段支持 OpenShift 客户端包和安装器归档。管理员使用 ocp-media.yml，浏览器不传输文件。已有 Lite 导入命令保持不变。Operator 多 Pod 存储、自动清理、OCI 层和集群使用关系仍在路线图中。
+本阶段支持 OpenShift 客户端包和安装器归档。管理员使用 ocp-media.yml，浏览器不传输文件。已有 Lite 导入命令保持不变。[Operator 离线演练](OPERATOR-MEDIA.md)可读取这里的已验证文件。实际跨 Pod 挂载、自动清理、OCI 层和集群使用关系仍待实施。
 
 ## 首次准备和复用
 

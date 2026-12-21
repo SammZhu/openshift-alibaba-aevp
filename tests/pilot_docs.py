@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -30,4 +30,9 @@ for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" fo
                     order.append(action)
 assert actions==seen,actions-seen
 assert order[-7:]==["prove-jobs","cluster-health","sign-measurements","index-evidence","evidence","attest","countersign"]
+import json
+doc=(root/"docs/OPERATOR-MEDIA.md").read_text()
+example=json.loads(re.findall(r"^```json\n(.*?)^```",doc,re.M|re.S)[0])
+assert example["digest"] == json.loads((root/"backend/ocp-tools.json").read_bytes())["4.20.50"]["arm64"]["oc"][0]
+assert "media_policy=" in doc and "media_tenant=north" in doc and "media_worker_id=" in doc
 print("PASS: documented playbooks and",len(actions),"field actions")

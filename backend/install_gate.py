@@ -12,6 +12,7 @@ import receipts
 import site_events
 import native
 import planning as p
+import media_store
 from repository import Conflict
 from secret_store import ProjectStore, SecretReader, SyntheticGateway
 
@@ -66,6 +67,7 @@ def recheck(db, space, frozen, decision, lock=True):
     now = db.execute("SELECT clock_timestamp()").fetchone()[0]
     check(status == decision and submitted <= now < submitted + timedelta(hours=1))
     check(digest(manifest(db, space, doc["assessment"], now)) == digest(doc))
+    media_store.verify_pins(db, frozen, doc)
     return doc, author
 
 
@@ -103,6 +105,7 @@ def handle(db, space, action, data, actor):
         doc = manifest(db, space, key, db.execute("SELECT clock_timestamp()").fetchone()[0])
         db.execute("""INSERT INTO frozen_plans(digest,assessment,manifest,author)
                       VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""", (digest([doc, actor]), key, Jsonb(doc), actor))
+        media_store.pin(db, digest([doc, actor]), doc)
         return
     if action in ("run-install", "run-deployment", "confirm-deployment"):
         from execution import enqueue

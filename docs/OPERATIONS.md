@@ -221,6 +221,8 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
+[Operator 共享介质指南](OPERATOR-MEDIA.md)说明如何用管理员策略在启动时复用准备机归档或核验只读仓库。未配置时仍可打开「版本与介质」查看库存与冻结计划保护数量。共享卷声明由临时控制面创建，实际内容使用本地模拟目录。
+
 返回默认形态时运行以下命令。
 
 ```sh

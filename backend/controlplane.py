@@ -139,6 +139,13 @@ class Mirror:
         self.admin = admin
         self.kinds = install(admin, processes, ["north-demo", "south-demo"])
         self.owned = {}
+        import media_volume
+        self.volumes = {ns:media_volume.provision(admin,ns) for ns in ("north-demo","south-demo")}
+
+    def volume(self, account):
+        import media_volume
+        ns = account+"-demo"
+        return media_volume.inspect(self.admin, ns, self.volumes[ns])
 
     def reconcile(self, documents):
         from repository import Conflict
