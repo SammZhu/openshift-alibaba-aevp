@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():

@@ -12,3 +12,11 @@
       register: checks
     - ansible.builtin.debug:
         var: checks.stdout
+    - name: Exercise content-addressed preparation, parallel downloads, references and capacity limits
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/media_cache.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: media_checks
+    - ansible.builtin.debug:
+        var: media_checks.stdout

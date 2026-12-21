@@ -6,8 +6,28 @@
   vars:
     catalog: "{{ lookup('file', playbook_dir ~ '/backend/ocp-tools.json') | from_json }}"
     mirror: "https://mirror.openshift.com/pub/openshift-v4/{{ 'x86_64' if tool_arch == 'amd64' else 'aarch64' }}/clients/ocp/{{ ocp }}"
-    destination: "{{ playbook_dir }}/artifacts/ocp/{{ ocp }}/{{ tool_arch }}"
+    store: "{{ media_root | default(playbook_dir ~ '/artifacts') }}"
+    destination: "{{ store }}/ocp/{{ ocp }}/{{ tool_arch }}"
+    reference_name: "{{ media_ref | default('ocp-' ~ (ocp | replace('.', '-')) ~ '-' ~ tool_arch) }}"
+    operation: "{{ media_action | default('prepare') }}"
   tasks:
+    - name: Choose preparation or read-only inventory
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - operation in ['prepare', 'inventory']
+          - store is match('^/')
+    - name: Reconcile cache usage and references without downloading anything
+      when: operation == 'inventory'
+      block:
+        - aevp_media:
+            action: inventory
+            root: "{{ store }}"
+            limit_bytes: "{{ media_limit_bytes | default(0) }}"
+          register: inventory_report
+        - ansible.builtin.debug:
+            var: inventory_report
+        - ansible.builtin.meta: end_play
     - name: Require both the administrator trust and packet for an external catalog
       ansible.builtin.assert:
         that: (release_packet is defined) == (release_trust is defined)
@@ -26,32 +46,54 @@
           - not ansible_check_mode
           - ocp in catalog
           - tool_arch in ['amd64', 'arm64'] and tool_arch in catalog[ocp]
-    - ansible.builtin.file:
-        path: "{{ destination }}"
-        state: directory
-        mode: '0755'
-    - name: Fetch only approved OCP archives when explicitly requested
-      ansible.builtin.get_url:
-        url: "{{ mirror }}/openshift-{{ item.name }}-linux-{{ ocp }}.tar.gz"
-        dest: "{{ destination }}/openshift-{{ item.name }}-linux-{{ ocp }}.tar.gz"
-        checksum: "sha256:{{ catalog[ocp][tool_arch][item.key][0] }}"
-        mode: '0644'
-        use_netrc: false
-        timeout: 150
-      loop: &archives
-        - {name: client, key: oc}
-        - {name: install, key: openshift-install}
+    - name: Resolve both expected archive digests before any cache writes
+      ansible.builtin.set_fact:
+        media_pins:
+          client: "{{ catalog[ocp][tool_arch]['oc'][0] }}"
+          install: "{{ catalog[ocp][tool_arch]['openshift-install'][0] }}"
+    - name: Reuse verified local archives before considering a network request
+      aevp_media:
+        action: ensure
+        root: "{{ store }}"
+        version: "{{ ocp }}"
+        arch: "{{ tool_arch }}"
+        owner: "{{ reference_name }}"
+        hashes: "{{ media_pins }}"
+        kind: "{{ item }}"
+        mirror: "{{ mirror }}"
+        ca: "{{ media_ca | default('') }}"
+        seed: "{{ media_seed | default('') }}"
+        network: "{{ fetch_tools | default(false) | bool }}"
+        limit_bytes: "{{ media_limit_bytes | default(0) }}"
+        reserve_bytes: "{{ media_reserve_bytes | default(0) }}"
+      loop: &archives [client, install]
       register: fetched
-      retries: 3
-      delay: 5
+      retries: "{{ 2 if fetch_tools | default(false) | bool else 0 }}"
+      delay: 3
       until: fetched is succeeded
-      when: fetch_tools | default(false) | bool
+    - name: Report verified source and size
+      ansible.builtin.debug:
+        msg: "{{ item.kind }} · {{ item.origin }} · {{ item.size }} bytes"
+      loop: "{{ fetched.results }}"
+      loop_control:
+        label: "{{ item.kind }}"
     - name: Check offline or downloaded archives against the reviewed catalog
       ansible.builtin.stat:
-        path: "{{ destination }}/openshift-{{ item.name }}-linux-{{ ocp }}.tar.gz"
+        path: "{{ destination }}/openshift-{{ item }}-linux-{{ ocp }}.tar.gz"
         checksum_algorithm: sha256
         get_mime: false
         follow: false
       loop: *archives
       register: media
-      failed_when: not media.stat.isreg | default(false) or media.stat.checksum != catalog[ocp][tool_arch][item.key][0]
+      failed_when: not media.stat.isreg | default(false) or media.stat.checksum != media_pins[item]
+    - name: Pin a complete media set only after verifying both archives
+      aevp_media:
+        action: bind
+        root: "{{ store }}"
+        version: "{{ ocp }}"
+        arch: "{{ tool_arch }}"
+        hashes: "{{ media_pins }}"
+        owner: "{{ reference_name }}"
+      register: pinned_media
+    - ansible.builtin.debug:
+        msg: "Verified media set · {{ pinned_media.reference }}"

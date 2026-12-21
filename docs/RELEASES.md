@@ -72,7 +72,7 @@ ansible-playbook -i localhost, releases.yml -e release_action=verify \
 
 ## 离线交接与恢复
 
-仅传递已核对的 release-input 目录和所选归档。按**执行机架构**选择工具。下例如需联网下载，在 ocp-media.yml 命令末尾追加 `-e fetch_tools=true`，否则核对已有 artifacts/ocp/4.20.50/amd64 文件。此步骤不会下载完整发行载荷。
+仅传递已核对的 release-input 目录和所选归档。按**执行机架构**选择工具。下例如需联网下载，在 ocp-media.yml 命令末尾追加 `-e fetch_tools=true`，否则只使用已有 artifacts/ocp/4.20.50/amd64 文件或本地已核验的对象。首次导入会写入[准备机缓存](MEDIA-CACHE.md)，介质集引用须在两份归档均核验后建立。此步骤不会下载完整发行载荷。
 
 ```sh
 ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.50 -e tool_arch=amd64 \
