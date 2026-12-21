@@ -146,6 +146,10 @@ def preview(db, space, cfg):
         return dict(blocked=True)
     account = space.account
     tenant = cfg["tenants"][account]
+    from media_continuity import feed
+    external, stamp_id = feed(db, account)
+    if external["state"] == "Blocked":
+        return dict(blocked=True, reason="Feed")
     from media_service import dependencies
     protected = set(tenant["maintenance"] + tenant["rollback"] + tenant["audit"])
     protected.update(key for key,_ in dependencies(db))
@@ -176,14 +180,13 @@ def preview(db, space, cfg):
         count += 1
         size += length
         if not item:
-            stamp = releases.digest([account, cfg, key, generation, owned, st.st_ctime_ns, touched.isoformat()])
+            stamp = releases.digest([account, cfg, stamp_id, key, generation, owned, st.st_ctime_ns, touched.isoformat()])
             item = dict(digest=key, size=length, revision=stamp, touched=touched.isoformat())
     return dict(blocked=False, count=count, bytes=size, item=item)
 
 
 def snapshot(db, space, actor):
-    hits, fills, saved = map(int, db.execute("""SELECT coalesce(sum(hits),0),coalesce(sum(fills),0),
-        coalesce(sum(reused_bytes),0) FROM media_usage""").fetchone())
+    hits, fills, saved = map(int, db.execute("""SELECT hits,fills,saved FROM media_totals""").fetchone())
     from media_service import summary
     result = dict(status="Disabled", hits=hits, fills=fills, saved=saved, service=summary(db))
     try:
@@ -240,7 +243,7 @@ def handle(db, space, action, data, actor):
     db.execute("LOCK TABLE media_batches,executions,site_runs IN SHARE ROW EXCLUSIVE MODE")
     # Also exclude verified cache hits holding SELECT FOR SHARE until usage commits.
     db.execute("LOCK TABLE media_objects IN EXCLUSIVE MODE")
-    db.execute("LOCK TABLE media_pins,media_usage IN SHARE ROW EXCLUSIVE MODE")
+    db.execute("LOCK TABLE media_pins,media_usage,media_feed IN SHARE ROW EXCLUSIVE MODE")
     media_batch.expire(db)
     cfg = policy()
     require(cfg and cfg["cleanup"])
@@ -271,7 +274,7 @@ def finalize(db, space, ident, item):
     """Called only by the worker in its fenced final transaction."""
     db.execute("LOCK TABLE media_batches,executions,site_runs,deployment_targets,installation_attempts IN SHARE ROW EXCLUSIVE MODE")
     db.execute("LOCK TABLE media_objects IN EXCLUSIVE MODE")
-    db.execute("LOCK TABLE media_pins,media_usage,media_dependencies IN SHARE ROW EXCLUSIVE MODE")
+    db.execute("LOCK TABLE media_pins,media_usage,media_dependencies,media_feed IN SHARE ROW EXCLUSIVE MODE")
     cfg = policy()
     require(cfg and cfg["cleanup"])
     root = space.lab/"media"
@@ -287,6 +290,8 @@ def finalize(db, space, ident, item):
     require(db.execute("DELETE FROM media_objects WHERE store='PVC' AND digest=%s RETURNING digest",
                        (key,)).fetchone())
     db.execute("UPDATE media_usage SET identity=NULL WHERE digest=%s", (key,))
+    from media_continuity import feed
+    require(feed(db,space.account)[0]["state"] != "Blocked")
     # Recheck the directory entry after the database writes as well.
     current = path.lstat()
     require(path.resolve(strict=True) == path and current == checked

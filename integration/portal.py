@@ -234,6 +234,8 @@ def batch_checks(browser):
         request("approve-storage","engineer",{},403)
         request("release-storage","reviewer",{},403)
         assert "双域交接回执" in page.locator("#media-activity").inner_text()
+        assert "外部集群依赖" in page.locator("#media-pool").inner_text()
+        assert "离线通知" in page.locator("#media-pool").inner_text()
         assert "告警与恢复事件" in page.locator("#media-activity").inner_text()
         assert "只读，回收已关闭" in page.locator("#media-pool").inner_text()
         assert not page.locator("[data-action=request-storage]").count()

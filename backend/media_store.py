@@ -102,7 +102,8 @@ def snapshot(db):
 def estimate(db, graph, free):
     # Manifest-only OCI probes and remote GET receipts cannot satisfy local file needs.
     ready=dict(db.execute("""SELECT digest,size_bytes FROM media_objects
-        WHERE store='PVC' AND phase='Ready' AND observed>clock_timestamp()-interval '1 hour'"""))
+        WHERE store='PVC' AND phase='Ready' AND digest=ANY(%s)
+        AND observed>statement_timestamp()-interval '1 hour'""", (list(graph),)))
     missing={key:size for key,(size,_) in graph.items() if ready.get(key)!=size}
     needed=sum(missing.values())
     reserve=max(missing.values(),default=0)

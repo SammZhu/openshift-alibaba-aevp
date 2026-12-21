@@ -234,6 +234,7 @@ with connect(db_name) as db:
     assert store.claim(db,"PVC",key,"pod-c")[3]==3
     with db.transaction(force_rollback=True):
         deny(db.execute,"DELETE FROM media_objects WHERE digest=%s",(key,))
+    db.execute("UPDATE media_objects SET phase='Failed',holder=NULL,deadline=NULL WHERE digest=%s",(key,))
 print("PASS: tenant PVC, HTTPS OCI/OSS/S3 reads, concurrent workers, reuse, expiry, fencing and recovery")
 
 # Recreate an older installation manifest in a private schema and replay the actual migration.

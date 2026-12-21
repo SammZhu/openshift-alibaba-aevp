@@ -16,6 +16,8 @@ ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator -e portal_a
 
 企业回归在两个独立 PostgreSQL 进程间暂停与恢复 WAL 回放，确认复制追平后停止旧主库，再提升备库。断言只读备库不能接任务、新执行者接管后旧代次无效、提交结果不明时不重复删除。介质专项使用临时目录和合成签名，断开源目录并移除交接私钥后恢复两个域。覆盖错租户、错域、错误公钥、损坏文件、覆盖拒绝、回执隔离及管理库指纹验证。
 
+介质专项还会执行[签名依赖、通知与库存压力测试](MEDIA-CONTINUITY.md)，并在源测试库停机后从两个独立归档恢复到新的私有 PostgreSQL 实例。演练核对两租户行指纹、独立 Git 历史、测试签名身份和全部 Ready PVC 文件，清除原卷所有权、旧采样并使旧的远程就绪记录过期。新实例遇到未决执行或清理任务时拒绝启动。用回环 Portal 验证查看者不能提交、工程师提案、复核员批准、租户隔离、服务重启和旧会话失效。成功时输出 `PASS: source fenced`。全部使用合成数据，不继承企业 SSO、审计存储、客户密钥、生产流量或历史派发权。单租户手动备份验证仍用下方管理库入口。
+
 ## 交接前准备
 
 1. 按[载荷指南](MEDIA-SYNC.md)生成同架构且同时含 public、apsara 的双域文件树和签名报告、索引。Apsara 必须包含重建来源证明。设置 IMAGE_MEDIA 为该树的绝对物理路径。也可选用已成功还原两域的[批次目录](MEDIA-BATCH.md)。工具包、企业目录和安装凭据另行保全。
@@ -43,6 +45,8 @@ ansible-playbook -i localhost, media-handoff.yml -e handoff_action=rebuild -e me
   -e "public_replica=$PUBLIC_COPY" -e "apsara_replica=$APSARA_COPY" -e "handoff_trust=$HANDOFF_TRUST" \
   -e "handoff_destination=$RESTORED"
 ```
+
+若接收中断且目标尚未发布，以同一租户、同一目录和同一 inventory 重跑上面的 rebuild。父目录须由当前用户独占，支持目录锁、硬链接、目录同步和原子改名。接收端重验副本及暂存目录中的已完成文件，重新复制半写对象。任何多余路径、链接异常或文件损坏都会阻止发布。保留异常暂存目录供复核，改用全新目标，核实空间后再试。若目标已存在，先核对结果，禁止覆盖。验收模拟进程突然退出和半写文件，真实存储掉电仍需现场验证。
 
 只按签名图指定的路径重建。两个域在同级暂存目录内核实后一起发布。将 IMAGE_MEDIA 指向 RESTORED，按[载荷核验](READINESS.md)再次确认上游来源和版本锁。若要纳入受管内容库，沿用[批次审批](MEDIA-BATCH.md)，按原文件或分卷登记，工具归档独立核对。重建不会直接向缓存、仓库或数据库写入就绪状态。
 

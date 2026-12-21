@@ -1,0 +1,11 @@
+---
+media_continuity:
+  north:
+    feed:
+      path: /srv/aevp/feeds/north.json
+      trust: /srv/aevp/trust/north.pem
+      clusters: [public/demo, apsara/lab]
+    spool: /srv/aevp/events
+    subscriptions:
+      oncall: [Water, Feed, Recovery]
+      audit: [Cleanup]

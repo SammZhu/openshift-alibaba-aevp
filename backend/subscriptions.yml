@@ -1,0 +1,8 @@
+---
+- name: Allocate tenant inboxes
+  ansible.builtin.file:
+    path: "{{ channel.value.spool }}/{{ channel.key }}/{{ item }}"
+    state: directory
+    mode: '0700'
+    follow: false
+  loop: "{{ channel.value.subscriptions.keys() | list }}"

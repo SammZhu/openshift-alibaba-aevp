@@ -1,0 +1,27 @@
+---
+- name: Capture the synthetic dual-domain management ledger
+  ansible.builtin.command:
+    argv: ["{{ pg_bin }}/pg_dump", --format=custom, --no-owner, --no-acl,
+           -f, "{{ lab }}/{{ account }}-test.dump", "{{ tenant_database }}"]
+- ansible.builtin.stat:
+    path: "{{ lab }}/{{ account }}-test.dump"
+    checksum_algorithm: sha256
+  register: test_dump
+- ansible.builtin.include_tasks: operation.yml
+  vars:
+    operation: fingerprint
+    db_name: "{{ tenant_database }}"
+- ansible.builtin.copy:
+    dest: "{{ lab }}/{{ account }}-test.dump.json"
+    mode: '0600'
+    content: "{{ {'format':'aevp-pg/v1','database':tenant_database,'sha256':test_dump.stat.checksum,'fingerprint':result.stdout} | to_nice_json }}"
+- ansible.builtin.stat:
+    path: "{{ lab }}/{{ account }}-test.dump.json"
+    checksum_algorithm: sha256
+  register: test_manifest
+- ansible.builtin.set_fact:
+    manifests: "{{ manifests | default({}) | combine({account: test_manifest.stat.checksum}) }}"
+- name: Freeze the tenant Git history independently of SQL
+  ansible.builtin.command:
+    argv: [git, bundle, create, "{{ lab }}/{{ account }}.bundle", --all]
+    chdir: "{{ lab }}/{{ account }}/git"

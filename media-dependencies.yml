@@ -1,0 +1,23 @@
+---
+- name: Validate and sign an independently collected cluster dependency set on the trusted producer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require explicit, local source and tenant signing authority
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - media_continuity[media_tenant].feed is mapping
+          - cluster_source is match('^/')
+          - cluster_signer is match('^/')
+          - cluster_revision | string is match('^[1-9][0-9]{0,18}$')
+    - name: Check the declared scope and publish one authenticated snapshot atomically
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_continuity.py,
+               "{{ media_tenant }}", "{{ cluster_source }}", "{{ cluster_signer }}", "{{ cluster_revision }}"]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        AEVP_CONTINUITY: "{{ media_continuity | to_json }}"
+      no_log: true

@@ -221,6 +221,8 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
+外部集群依赖由[受信签发和通知指南](MEDIA-CONTINUITY.md)中的 `media-dependencies.yml` 发布。启动源码 Portal 时加载同一租户的导入和订阅配置。遇到外部清单阻断，保留已有保护并暂停回收。出现投递重试时检查私有目录和空间。运行[离线回归](MEDIA-RECOVERY.md#回归入口)可在新建临时环境演练双租户管理平台接管。
+
 管理机重建先按[双域交接指南](MEDIA-RECOVERY.md)在准备机导出两份签名副本，接收端分别核验并重建目录。新临时 PostgreSQL 实例验证管理库备份，原服务和未确认任务不自动接管。在新工作区启动时同时传入双域位置和独立公钥，复核 Portal 的验签时间和两域指纹。每租户默认两个本机校验线程，回收确认后查看进度及恢复事件。
 
 共用存储时先按[共享池指南](MEDIA-POOL.md)核对两租户配额和安全余量。管理员在生成批次和启动 Portal 时都传入 media_pool。打开「版本与介质 → 共享容量与清理」查看统计，临界水位先排查预留和断点。回收默认关闭，只有经过独立复核、宽限期和最终确认的单个缓存才可删除。故障时停服，核实挂载和备份，再用该页的 media_inventory=rebuild 恢复缺失链接并重验库存。
