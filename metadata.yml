@@ -147,6 +147,23 @@
               vars:
                 media_tenant: south
                 media_inventory: audit
+            - name: Exercise capacity races, approval and failure recovery on disposable files
+              ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python }}", tests/media_governance.py, "{{ lab }}"]
+                chdir: "{{ playbook_dir }}"
+              changed_when: false
+              register: governance
+            - ansible.builtin.debug:
+                var: governance.stdout_lines
+            - ansible.builtin.include_tasks: backend/media-inventory.yml
+              vars:
+                media_tenant: south
+                media_inventory: rebuild
+                media_pool: "{{ lab }}/pool.json"
+            - ansible.builtin.assert:
+                that:
+                  - (inventory_result.stdout | from_json).Relinked == 1
+                  - (inventory_result.stdout | from_json).Failed == 0
         - name: Start the isolated API or its integration tests
           ansible.builtin.include_tasks: backend/service.yml
           when: metadata_action in ['portal', 'api-test']

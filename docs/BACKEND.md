@@ -10,7 +10,7 @@
 
 [旧版 Podman 双容器部署](STANDALONE.md)通过私有 Unix 套接字访问独立的 Red Hat PostgreSQL 16，Portal 仅保留客户端。数据库不发布端口，宿主机仅在回环地址发布 Portal。
 
-服务为 north、south 两个固定演练租户各创建一个数据库、一个 Git 仓库和独立备份目录。每个租户都在自己的副本内重放 retail / retail-demo 样例。相同的集群名、命名空间或请求键不能用于跨库选择目标。服务端从令牌确定工作区，只返回该库的摘要，禁止客户端指定数据库名、仓库路径、命令、租户或归档位置。HTTP 入口串行处理请求，每租户有一个后台线程执行本地任务。默认无外部访问。管理员可预置[只读 mTLS 连接](STANDALONE.md#可选只读连接)。容器内监听应用端口，仅向主机回环地址发布。
+服务为 north、south 两个固定演练租户各创建一个数据库、一个 Git 仓库和独立备份目录。每个租户都在自己的副本内重放 retail / retail-demo 样例。相同的集群名、命名空间或请求键不能用于跨库选择目标。服务端从令牌确定工作区，仅返回本租户明细和可选的共享池总量，禁止客户端指定数据库名、仓库路径、命令、租户或归档位置。HTTP 入口串行处理请求，每租户有一个后台线程执行本地任务。默认无外部访问。管理员可预置[只读 mTLS 连接](STANDALONE.md#可选只读连接)。容器内监听应用端口，仅向主机回环地址发布。
 
 这是单机开发模式。所有演练身份由同一操作系统用户持有，后端数据库连接共用本机实验管理员，租户边界在应用层执行。默认模式的临时访问令牌通过本机 HTTP 使用，保存在页面内存中。退出按钮清空页面内存，已签发的令牌仍可在本次服务有效期内使用。不要暴露端口、转发服务或上传 sessions.json。源码模式可单独启用 [OIDC 访问令牌校验](ENTERPRISE.md#在-portal-体验-oidc)，每次请求验证本地固定公钥和授权映射，禁用默认会话。工作区响应增加 identity.provider 和 identity.subjectHash。上线前需企业 IdP 联调、TLS、独立数据库权限、凭据轮换与撤权、审计、防重放和独立审批人验证。
 
@@ -25,6 +25,9 @@
 | 方法与路径 | 角色 | 输入及结果 |
 | --- | --- | --- |
 | GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态、planning 评估历史、授权元数据、费率、预算、最近 20 份冻结清单、reserved 活动预留汇总与 receipts 最近 40 次已结束的尝试 |
+| POST request-storage | engineer | planning.mediaStorage.pool.preview.item 中的 revision。只申请预览中的一项 |
+| POST approve-storage 或 reject-storage | reviewer | id，复核人须与申请人不同 |
+| POST cancel-storage 或 release-storage | engineer | id，仅申请人可撤回或在批准宽限期后执行回收。过期、文件漂移及引用变化拒绝执行 |
 | POST collect-inventory | engineer | 空对象。仅服务端只读采集可生成供送审的双云快照 |
 | POST set-budget | reviewer | version 和 monthlyFen。版本从 0 开始，人民币分须为正整数 |
 | POST freeze-install | engineer | digest 为评估摘要。验证费用、库存和授权后生成独立冻结摘要 |

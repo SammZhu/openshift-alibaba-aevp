@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -41,4 +41,14 @@ assert set(example)=={"media_"+key for key in ("tenant","output","capacity","res
 assert all(t["version"] in json.loads((root/"backend/ocp-tools.json").read_text()) for t in example["media_targets"])
 assert 'media-batch.yml -e "@$BATCH_VARS"' in batch and "media_batch_north=$BATCH_FILE" in batch
 assert "media_batch_north" in (root/"backend/service.yml").read_text()
+pool=(root/"docs/MEDIA-POOL.md").read_text()
+policy=json.loads((root/"backend/media-pool.example.json").read_text())
+assert not policy["cleanup"] and set(policy["tenants"])=={"north","south"}
+commands=[shlex.split(line) for line in pool.splitlines() if line.startswith("ansible-playbook ")]
+assert any("media_inventory=rebuild" in c and "media_tenant=north" in c and "portal_runtime=Operator" in c for c in commands)
+assert all("media_pool=$POOL" in c for c in commands if "media-batch.yml" in c or
+           ("portal.yml" in c and not any(a.startswith("portal_action=") for a in c)))
+for name in ("backend/service.yml","media-batch.yml","backend/media-inventory.yml"):
+    assert "AEVP_MEDIA_POOL" in (root/name).read_text()
+assert "'rebuild'" in (root/"backend/media-inventory.yml").read_text()
 print("PASS: documented playbooks and",len(actions),"field actions")

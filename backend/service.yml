@@ -2,6 +2,7 @@
 - name: Check the service settings
   ansible.builtin.assert:
     that:
+      - media_pool is not defined or (not sidecar and media_pool is match('^/') and media_policy is not defined)
       - portal_port | default(8765) | int >= 1024
       - portal_port | default(8765) | int <= 65535
 - name: Provision each independent tenant database
@@ -49,6 +50,7 @@
     chdir: "{{ playbook_dir }}"
   environment:
     AEVP_PG_BIN: "{{ pg_bin }}"
+    AEVP_MEDIA_POOL: "{{ media_pool | default('') }}"
     AEVP_MEDIA_BATCH_NORTH: "{{ media_batch_north | default('') }}"
     AEVP_MEDIA_BATCH_SOUTH: "{{ media_batch_south | default('') }}"
     LC_ALL: "{{ lookup('env','LC_ALL') or lookup('env','LANG') or 'en_US.UTF-8' }}"
