@@ -1,0 +1,29 @@
+---
+- name: Preserve or recover a signed checkpoint history on a separately mounted volume
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require explicit scope, revision and a new destination for recovery
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - witness_action in ['archive','inspect','recover']
+          - media_tenant in ['north','south']
+          - media_continuity[media_tenant].checkpoint is mapping
+          - witness_copy is match('^/')
+          - cluster_revision | string is match('^[1-9][0-9]{0,18}$')
+          - witness_action != 'recover' or (witness_restore is match('^/') and witness_digest is match('^[0-9a-f]{64}$'))
+    - name: Verify every signed record and publish only a verified new tree
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_checkpoint.py, protect,
+               "{{ media_tenant }}", "{{ witness_action }}", "{{ witness_copy }}", "{{ cluster_revision }}",
+               "{{ witness_digest | default('') }}", "{{ witness_restore | default('') }}"]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        AEVP_CONTINUITY: "{{ media_continuity | to_json }}"
+      changed_when: witness_action != 'inspect'
+      register: witness_result
+    - name: Return only the independent approval fields
+      ansible.builtin.debug:
+        msg: "{{ witness_result.stdout | from_json }}"

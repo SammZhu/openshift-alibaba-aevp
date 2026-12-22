@@ -20,6 +20,8 @@ ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator -e portal_a
 
 恢复测试会先回放一对历史数据库和签名清单，独立目录保留更高序号。确认阻断后，恢复对应的新清单并复核新旧记录。管理平台重启时移除来源配置也必须继续阻断清理。按[测量说明](MEDIA-ASSURANCE.md#先测量)解读真实文件统计、可读恢复时间和恢复点间隔。正式接管前须从独立复核方确认检查点未随数据库回滚，检查发件箱和网关消费记录，保持旧服务隔离。
 
+[全量恢复与故障演练](MEDIA-RESILIENCE.md)说明额外空间、可选 SSH 中继、检查点保全和双域只读对账。默认本地回归覆盖全量合成树及 Ready PVC 样本。
+
 ## 交接前准备
 
 1. 按[载荷指南](MEDIA-SYNC.md)生成同架构且同时含 public、apsara 的双域文件树和签名报告、索引。Apsara 必须包含重建来源证明。设置 IMAGE_MEDIA 为该树的绝对物理路径。也可选用已成功还原两域的[批次目录](MEDIA-BATCH.md)。工具包、企业目录和安装凭据另行保全。

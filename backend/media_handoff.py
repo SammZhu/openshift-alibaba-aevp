@@ -49,11 +49,10 @@ def clone(src, dest, key, size):
         os.fsync(target.fileno())
 
 
-def verify(source, trust, body, graph):
+def authenticate(source, trust, body):
     directory(source)
     directory(source/"objects")
     check({p.name for p in source.iterdir()}=={"objects","transfer.json"})
-    check({p.name for p in (source/"objects").iterdir()}==set(graph))
     packet = parse(read(source/"transfer.json"))
     fields(packet,"body signature")
     check(encode(packet["body"])==encode(body))
@@ -62,6 +61,11 @@ def verify(source, trust, body, graph):
     anchor = serialization.load_pem_public_key(read(os.environ["AEVP_READINESS_TRUST"],4096))
     check(isinstance(anchor,Ed25519PublicKey) and anchor.public_bytes_raw()!=public.public_bytes_raw())
     public.verify(bytes.fromhex(packet["signature"]),encode(body))
+
+
+def verify(source, trust, body, graph):
+    authenticate(source,trust,body)
+    check({p.name for p in (source/"objects").iterdir()}==set(graph))
     for key,(size,_) in graph.items():
         check(worker.verify_file(source/"objects"/key,key,lambda: None)==size)
 

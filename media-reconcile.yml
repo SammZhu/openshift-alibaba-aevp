@@ -1,0 +1,36 @@
+---
+- name: Compare the signed public and Apsara inventories without repairing replicas
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require independent replicas and the same trusted payload as media-handoff.yml
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - public_replica is match('^/') and apsara_replica is match('^/')
+          - public_replica != apsara_replica
+          - handoff_trust is match('^/')
+          - lookup('env','AEVP_MEDIA_INDEX') is match('^/')
+          - lookup('env','AEVP_PAYLOAD_REPORT') is match('^/')
+          - lookup('env','AEVP_READINESS_TRUST') is match('^/')
+    - name: Authenticate manifests before hashing the files in each domain
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_reconcile.py,
+               "{{ media_tenant }}", "{{ public_replica }}", "{{ apsara_replica }}", "{{ handoff_trust }}"]
+        chdir: "{{ playbook_dir }}"
+      register: comparison
+      changed_when: false
+    - ansible.builtin.debug:
+        msg: "{{ comparison.stdout | from_json }}"
+    - name: Write a fresh report outside both replicas if requested
+      when: reconciliation_report is defined
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_reconcile.py, save,
+               "{{ reconciliation_report }}", "{{ public_replica }}", "{{ apsara_replica }}"]
+        stdin: "{{ comparison.stdout | b64encode }}"
+        chdir: "{{ playbook_dir }}"
+    - name: Stop on any missing, damaged or unexpected object
+      ansible.builtin.assert:
+        that: (comparison.stdout | from_json).consistent

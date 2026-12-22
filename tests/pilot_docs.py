@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -88,4 +88,20 @@ assert set(yaml.safe_load((root/"backend/acm-reader.example.yml").read_text())["
 for file,keyword in [("backend/service.yml","AEVP_MEDIA_MEASUREMENTS"),("metadata.yml","media_file_count"),
                      ("media-dependencies.yml","backend/media_acm.py"),("media-checkpoint.yml","backend/media_checkpoint.py")]:
     assert keyword in (root/file).read_text()
+guide=(root/"docs/MEDIA-RESILIENCE.md").read_text()
+commands=[set(shlex.split(line)) for line in guide.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ansible-playbook ")]
+for action in ("archive","inspect","recover"):
+    required={"media-witness.yml","@$ASSURANCE","media_tenant=north","witness_action="+action,
+              "witness_copy=$OFFSITE","cluster_revision=$REVISION"}
+    if action=="recover":
+        required.update({"witness_restore=$NEW_WITNESS","witness_digest=$WITNESS_DIGEST"})
+    assert any(required<=cmd for cmd in commands)
+for required in [{"verify-operator-media.yml","media_relay=relay1","$RELAY_INVENTORY"},
+                 {"media-reconcile.yml","public_replica=$PUBLIC_COPY","apsara_replica=$APSARA_COPY",
+                  "handoff_trust=$HANDOFF_TRUST","reconciliation_report=$COMPARISON"},
+                 {"portal.yml","media_pool=$POOL","@$ASSURANCE","media_measurements=$MEASUREMENTS"}]:
+    assert any(required<=cmd for cmd in commands)
+assert sample["perSecond"]==2
+relay=yaml.safe_load(guide.split("```yaml")[1].split("```")[0])
+assert relay["all"]["children"]["aevp_relays"]["hosts"]["relay1"]["ansible_connection"]=="ssh"
 print("PASS: documented playbooks and",len(actions),"field actions")

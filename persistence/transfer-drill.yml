@@ -1,0 +1,66 @@
+---
+- name: Check that the outgoing file still matches the synthetic dataset
+  ansible.builtin.stat:
+    path: "{{ lab }}/inventory.pack"
+    follow: false
+    checksum_algorithm: sha256
+  register: outgoing
+- ansible.builtin.assert:
+    that:
+      - outgoing.stat.isreg
+      - outgoing.stat.checksum == (physical.stdout | from_json).packDigest
+      - outgoing.stat.size == (physical.stdout | from_json).bytes
+- name: Start measurement on the controller after the source is fenced
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", -c, "import time; print(time.monotonic_ns())"]
+  register: transfer_clock
+  changed_when: false
+- ansible.builtin.copy:
+    content: "{{ transfer_clock.stdout }}"
+    dest: "{{ lab }}/transfer-start"
+    mode: '0600'
+- name: Transfer the complete local synthetic pack to the isolated receiver
+  when: media_relay is not defined
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ lab }}/inventory.pack"
+    dest: "{{ recovery_root.path }}/incoming.pack"
+    mode: '0600'
+- name: Round-trip the synthetic pack through the explicitly selected SSH inventory node
+  when: media_relay is defined
+  block:
+    - name: Allocate a new private relay directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /tmp
+        prefix: aevp-transfer-
+      delegate_to: "{{ media_relay }}"
+      register: relay
+    - name: Send only the fixed synthetic byte stream
+      ansible.builtin.copy:
+        src: "{{ lab }}/inventory.pack"
+        dest: "{{ relay.path }}/sample.pack"
+        mode: '0600'
+      delegate_to: "{{ media_relay }}"
+    - name: Return the stream to a new local receiver and validate the transfer
+      ansible.builtin.fetch:
+        src: "{{ relay.path }}/sample.pack"
+        dest: "{{ recovery_root.path }}/incoming.pack"
+        flat: true
+        validate_checksum: true
+      delegate_to: "{{ media_relay }}"
+  always:
+    - name: Remove only the allocated relay directory
+      ansible.builtin.file:
+        path: "{{ relay.path }}"
+        state: absent
+      delegate_to: "{{ media_relay }}"
+      when: relay.path is defined and relay.path is match('^/tmp/aevp-transfer-[a-zA-Z0-9_]+$')
+- name: Rebuild every object and hardlink and verify the full restored tree
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", tests/media_restore.py, "{{ lab }}", "{{ recovery_root.path }}",
+           "{{ 'ssh' if media_relay is defined else 'local' }}"]
+    chdir: "{{ playbook_dir }}"
+  register: full_inventory
+- ansible.builtin.debug:
+    var: full_inventory.stdout

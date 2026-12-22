@@ -17,6 +17,7 @@ import repairs
 import media_store
 import media_pool
 import media_service
+import media_dispatch
 import media_batch
 from repository import Conflict, Repository
 import bootstrap
@@ -321,6 +322,9 @@ class Handler(BaseHTTPRequestHandler):
                         # Hold the maintenance lock across dump AND fingerprint capture.
                         if not db.execute("SELECT pg_try_advisory_xact_lock(%s)", (media_service.LOCK,)).fetchone()[0]:
                             raise Conflict()
+                        # Dispatchers lock this row only for claims and acknowledgements.
+                        # Keep the dump and row fingerprint on the same side of both.
+                        db.execute("SELECT singleton FROM media_dispatch FOR UPDATE")
                         if db.execute("""SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')
                                 UNION ALL SELECT 1 FROM media_checks WHERE state IN ('Queued','Verifying','Committing')
                                 UNION ALL SELECT 1 FROM media_batches WHERE phase IN ('Queued','Running','Cancelling')
@@ -398,6 +402,8 @@ def create(lab, port, mirror=None, oidc_config=None, sso=False, tls=None):
         count = int(os.environ.get("AEVP_MEDIA_REPLICAS","2"))
         check(1 <= count <= 4)
         space.replicas = [media_service.Replica(space) for _ in range(count)] if os.getenv("AEVP_MEDIA_POOL") else []
+        if space.replicas and media_service.continuity.settings(space.account).get("gateway"):
+            space.replicas.extend(media_dispatch.Dispatcher(space) for _ in range(2))
         for replica in space.replicas:
             replica.start()
         space.worker.start()

@@ -39,4 +39,20 @@ assert verified==usage["sha256"]
 result = dict(files=count,bytes=verified,hardlinks=(count+9)//10,writeSeconds=round(write,4),
               scanSeconds=round(scan,4),verifySeconds=round(elapsed,4))
 (lab/"measurements.json").write_text(json.dumps(result))
-print(json.dumps(result))
+
+# Fixed-size synthetic objects, with a deterministic order and hardlink layout.
+# No SQL dumps, installation files, keys or external paths enter this stream.
+h = hashlib.sha256()
+with (lab/"inventory.pack").open("xb") as out:
+    for i in range(count):
+        key = hashlib.sha256(hashlib.sha256(i.to_bytes(8,"big")).digest()*128).hexdigest()
+        data = (cache/key).read_bytes()
+        assert len(data)==4096 and hashlib.sha256(data).hexdigest()==key
+        if i%10==0:
+            assert (links/key).samefile(cache/key)
+        h.update(data)
+        out.write(data)
+    out.flush()
+    os.fsync(out.fileno())
+(lab/"pack.sha256").write_text(h.hexdigest())
+print(json.dumps(dict(result,packDigest=h.hexdigest())))

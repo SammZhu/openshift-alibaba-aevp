@@ -107,7 +107,9 @@ def verify():
             media_worker.verify_file(cache/key,key,lambda:None)
             assert media_worker.execute(account,root/"media",dict(store="PVC",digest=key,source=str(cache/key)),
                                         "takeover",refresh=True,audit=True) == "Reused"
+    assert (root/"recovered-inventory").is_dir()
     previous = None
+    switch_start = time.monotonic_ns()
     for restart in (False,True):
         portal = server.create(root,0)
         thread = Thread(target=portal.serve_forever,daemon=True)
@@ -137,7 +139,9 @@ def verify():
                     assert feed["revision"]>0 and feed["state"]=="Blocked"
                 else:
                     assert feed["revision"]==0 and feed["state"]=="Disabled"
-            if not restart:
+            if restart:
+                restarted = time.monotonic_ns()
+            else:
                 ready = time.monotonic_ns()
                 data = dict(head=heads["north"],replicas=4)
                 call("north","viewer","propose",data,status=403)
@@ -147,6 +151,7 @@ def verify():
                 assert approved["repository"]["head"] == proposal
                 heads["north"] = proposal
                 previous = sessions["north"]["viewer"]
+                restart_start = time.monotonic_ns()
         finally:
             portal.shutdown()
             thread.join()
@@ -154,8 +159,9 @@ def verify():
     start = int((source/"outage").read_text())
     marker = int((source/"checkpoint-time").read_text())
     assert ready>start>marker
-    metrics = json.loads((source/"measurements.json").read_text())
-    metrics.update(format="aevp-recovery/v1",synthetic=True,lostCanaries=2,
+    metrics = json.loads((root/"full.json").read_text())
+    metrics.update(format="aevp-recovery/v2",synthetic=True,lostCanaries=2,
+                   switchSeconds=round((ready-switch_start)/1e9,4),restartSeconds=round((restarted-restart_start)/1e9,4),
                    rtoSeconds=round((ready-start)/1e9,3),rpoSeconds=round((start-marker)/1e9,3))
     (source.parent/"media-recovery.json").write_text(json.dumps(metrics))
     print(json.dumps(metrics))

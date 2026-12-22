@@ -423,13 +423,28 @@ function poolPanel(p){
   const c=svc.continuity,feed=c.feed
   html+='<h3>外部集群依赖</h3><p role="status">'+({Disabled:'未配置 · 沿用本地与人工清单',Verified:'已验签',Blocked:'等待有效清单 · 暂停清理'}[feed.state])+
     ' · 最近导入 '+feed.clusters+' 个集群 · 版本 '+feed.revision+(feed.expires?' · 到期 '+esc(feed.expires):'')+'</p>'+
-    '<p>'+(feed.source==='ACM'?'ACM · 校验双版本文件图':'文件清单 · 采集方负责完整性')+' · 独立检查点 '+({Matched:'已匹配',Missing:'缺失或不匹配',Disabled:'未配置'}[feed.guard])+'</p>'+
+    '<p>'+(feed.source==='ACM'?'ACM · 校验双版本文件图':'文件清单 · 采集方负责完整性')+' · 独立检查点 '+({Matched:'已匹配',Missing:'缺失或不匹配',Disabled:'未配置'}[feed.guard])+(feed.offsite?' · 要求异地副本匹配':'')+'</p>'+
     '<h3>'+(c.gateway?'企业告警网关':'离线通知')+'</h3><p>'+ (Object.entries(c.subscriptions).map(([name,topics])=>esc(name)+'（'+topics.map(t=>({Water:'水位',Feed:'清单',Recovery:'恢复',Cleanup:'回收'}[t])).join('、')+'）').join(' · ')||'未订阅')+
     ' · 已投递 '+c.sent+' · 待投递 '+c.pending+' · 其中重试 '+c.retry+'</p>'+
     '<p>已确认消费 '+c.acked+' · '+(c.retentionDays?'确认后保留至少 '+c.retentionDays+' 天':'未启用自动清理事件')+'</p>'
+  if(c.gateway) html+='<p>本租户投递上限 '+c.perSecond+' 次/秒 · 失败后退避 5 至 320 秒</p>'
+  const failures={Timeout:'请求超时',Receipt:'回执无效',Transport:'连接异常',Expired:'投递租约失效'}
+  html+=c.dispatch.map(q=>'<p>'+esc(q.subscription)+' · 积压 '+q.pending+' 条 · 队首已尝试 '+q.attempts+' 次 · '+
+    (q.active?'投递中':(failures[q.failure]||'等待投递')+' · 最早 '+q.waitSeconds+' 秒后可投递')+'</p>').join('')
+  const recon=c.reconciliation
+  html+='<h3>跨域库存对账</h3>'
+  if(!recon||recon.rejected) html+='<small>'+(recon?'报告过期或无效，请重新对账':'未加载对账报告')+'</small>'
+  else html+='<p role="status">'+(recon.consistent?'两域符合签名清单':'发现差异，暂停使用该副本')+
+    ' · 共有对象通过 '+recon.both+' / '+recon.common+' · '+esc(new Date(recon.checked*1000).toISOString())+'</p>'+
+    ['public','apsara'].map(k=>{const d=recon[k];return '<p>'+(k==='public'?'公有云':'Apsara')+
+      ' · 通过 '+d.valid+' / '+d.expected+' · 缺失 '+d.missing+' · 损坏 '+d.corrupt+' · 额外 '+d.extra+'</p>'}).join('')
   const metrics=c.measurements
   html+='<h3>离线接管演练</h3>'+(metrics&&!metrics.rejected?
     '<p>合成文件 '+metrics.files.toLocaleString()+' 个 · '+size(metrics.bytes)+' · 扫描 '+metrics.scanSeconds+' 秒 · 校验 '+metrics.verifySeconds+' 秒</p>'+
+    (metrics.format==='aevp-recovery/v2'?'<p>全量恢复 '+metrics.restoredFiles.toLocaleString()+' 个文件 · '+metrics.hardlinks+' 个硬链接 · '+
+      (metrics.transport==='ssh'?'SSH 中继往返':'本机传输')+' '+metrics.transferSeconds+' 秒 · 重建 '+metrics.restoreSeconds+
+      ' 秒 · 复验 '+metrics.rehashSeconds+' 秒</p><p>Portal 切换 '+metrics.switchSeconds+' 秒 · 重启至可读 '+metrics.restartSeconds+' 秒</p>':
+      '<p>旧版报告，未包含全量文件恢复</p>')+
     '<p>实测恢复时间 '+metrics.rtoSeconds+' 秒（RTO 对照） · 恢复点间隔 '+metrics.rpoSeconds+' 秒（RPO 对照） · 未恢复探针 '+metrics.lostCanaries+' 条</p>':
     '<small>'+(metrics?'演练报告校验失败':'尚未加载演练报告')+'</small>')
   html+='<div id="media-activity"><h3>近 24 小时 · 增量统计</h3>'+

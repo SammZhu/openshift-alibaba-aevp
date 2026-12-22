@@ -3,7 +3,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import ssl
-from threading import Thread
+import subprocess
+import time
+from threading import Thread, Event
+from types import SimpleNamespace
+import media_dispatch as dispatch
 from unittest.mock import patch
 
 import media_continuity as flow
@@ -15,6 +19,7 @@ from ledger import connect
 
 def exercise(lab):
     calls = []
+    started, resume = Event(), Event()
     class Consumer(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
@@ -23,8 +28,11 @@ def exercise(lab):
             packet = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             key = self.headers["Idempotency-Key"]
             assert key==releases.digest(packet)
+            if packet["subscription"]=="slow":
+                started.set()
+                resume.wait(6)
             calls.append(key)
-            receipt = dict(tenant="north" if len(calls)==1 else "south",subscription="ops",event=key,status="Consumed")
+            receipt = dict(tenant="north" if len(calls)==1 else "south",subscription=packet["subscription"],event=key,status="Consumed")
             self.send_response(200)
             self.send_header("Content-Type","application/json")
             self.end_headers()
@@ -43,31 +51,91 @@ def exercise(lab):
                    subscriptions={"ops":["Water"]},retentionDays=7)
         os.environ["AEVP_CONTINUITY"] = json.dumps(dict(south=cfg))
         flow.validate(True)
+        with patch.object(subprocess,"run",side_effect=subprocess.TimeoutExpired("fixture",8)):
+            assert dispatch.transmit(cfg["gateway"],{})=="Timeout"
+        for invalid in (0,11,True,"1"):
+            with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(south=dict(cfg,perSecond=invalid)))):
+                try:
+                    flow.validate(True)
+                except ValueError:
+                    continue
+                raise AssertionError("unbounded dispatch setting")
+        def reserve():
+            with connect("aevp_b2") as db:
+                db.execute("UPDATE media_dispatch SET next_slot=now()")
+                return dispatch.claim(db,"south")
+        def send(job):
+            return dispatch.transmit(cfg["gateway"],job[1])
         with connect("aevp_b2") as db:
             media_service.event(db,"Water","Warning")
             media_service.event(db,"Water","Normal")
             first,last = [row[0] for row in db.execute("SELECT alert FROM media_outbox WHERE subscription='ops' ORDER BY alert")]
+        with connect("aevp_b2") as backup,connect("aevp_b2") as contender:
+            backup.execute("SELECT singleton FROM media_dispatch FOR UPDATE")
+            assert dispatch.claim(contender,"south") is None
+        job = reserve()
+        assert job[1]["id"]==first and send(job)=="Receipt"
         with connect("aevp_b2") as db:
-            flow.deliver(db,"south")
-            assert flow.status(db)["acked"]==0
+            assert dispatch.complete(db,job,"Receipt")
+            head, = flow.status(db)["dispatch"]
+            assert head["failure"]=="Receipt" and head["waitSeconds"]>0 and head["pending"]==2
             db.execute("UPDATE media_outbox SET due=now() WHERE subscription='ops'")
-        with connect("aevp_b2") as db,db.transaction(force_rollback=True):
-            flow.deliver(db,"south")
-            assert flow.status(db)["acked"]==1
+        lost = reserve()
+        assert send(lost) is None
         with connect("aevp_b2") as db:
-            flow.deliver(db,"south")
-            assert len(calls)==3 and len(set(calls))==1
+            assert dispatch.claim(db,"south") is None
+            db.execute("UPDATE media_outbox SET due=now() WHERE subscription='ops'")
+        retried = reserve()
+        assert send(retried) is None and len(calls)==3 and len(set(calls))==1
+        with connect("aevp_b2") as db:
+            assert not dispatch.complete(db,lost)
+            assert dispatch.complete(db,retried)
             media_gateway.expire(db,7)
             assert flow.status(db)["acked"]==1
             db.execute("UPDATE media_outbox SET delivered=now()-interval '8 days' WHERE alert=%s",(first,))
             media_gateway.expire(db,7)
             assert not db.execute("SELECT id FROM media_alerts WHERE id=%s",(first,)).fetchone()
             assert db.execute("SELECT 1 FROM media_outbox WHERE alert=%s AND delivered IS NULL",(last,)).fetchone()
+        job = reserve()
+        assert send(job) is None
         with connect("aevp_b2") as db:
-            flow.deliver(db,"south")
-            assert flow.status(db)["acked"]==1 and len(calls)==4 and len(set(calls))==2
+            assert dispatch.complete(db,job)
             db.execute("UPDATE media_outbox SET delivered=now()-interval '8 days' WHERE alert=%s",(last,))
             media_gateway.expire(db,7)
             assert flow.status(db)["acked"]==1
+        cfg.update(perSecond=1,subscriptions={"slow":["Water"],"zsecond":["Water"]})
+        os.environ["AEVP_CONTINUITY"] = json.dumps(dict(south=cfg))
+        with connect("aevp_b2") as db:
+            media_service.event(db,"Water","Critical")
+            db.execute("UPDATE media_dispatch SET next_slot=now()")
+            slow = dispatch.claim(db,"south")
+            assert slow and dispatch.claim(db,"south") is None
+        # Hold one real HTTP request open. Another replica must still acquire maintenance.
+        space = SimpleNamespace(database="aevp_b2",account="south",lab=lab)
+        with connect(space.database) as db:
+            db.execute("UPDATE media_outbox SET due=now(),lease=NULL WHERE subscription IN ('slow','zsecond')")
+            db.execute("UPDATE media_dispatch SET next_slot=now()")
+        workers = [dispatch.Dispatcher(space) for _ in range(2)]
+        try:
+            for worker in workers:
+                worker.start()
+            assert started.wait(5)
+            assert media_service.cycle(space,"parallel")
+            for _ in range(50):
+                with connect(space.database) as db:
+                    if flow.status(db)["acked"]==2:
+                        break
+                time.sleep(.08)
+            else:
+                raise AssertionError("second subscription stalled")
+            with connect(space.database) as db:
+                assert any(row["active"] for row in dispatch.monitor(db))
+        finally:
+            resume.set()
+            for worker in workers:
+                worker.shutdown.set()
+                worker.join(12)
+        with connect(space.database) as db:
+            assert flow.status(db)["acked"]==3
         server.shutdown()
-    print("PASS: HTTPS receipt binding, crash redelivery, ordered ack and pending/latest retention")
+    print("PASS: paced claims, fenced crash redelivery, independent HTTPS and maintenance, latest retention")

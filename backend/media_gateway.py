@@ -56,3 +56,15 @@ def expire(db,days):
         DELETE FROM media_outbox WHERE alert IN (SELECT id FROM eligible) RETURNING alert
     )
     DELETE FROM media_alerts WHERE id IN (SELECT alert FROM removed)""",(days,))
+
+
+if __name__=="__main__":
+    import sys
+    try:
+        print(send(*r.parse(sys.stdin.buffer.read())))
+    except TimeoutError:
+        sys.exit(3)
+    except OSError:
+        sys.exit(2)
+    except Exception:
+        sys.exit(1)

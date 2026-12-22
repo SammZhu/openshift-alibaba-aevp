@@ -8,6 +8,9 @@ media_continuity:
     checkpoint:
       directory: /srv/aevp/witness/north
       trust: /srv/aevp/trust/witness.pem
+    # Enable only after publishing the matching verified copy and comparison.
+    # offsite: /mnt/independent/north/rev-42
+    # reconciliation: /srv/aevp/reports/north-42.json
     acm:
       trust: /srv/aevp/trust/readiness.pem
       bindings:
@@ -36,4 +39,5 @@ media_continuity:
     subscriptions:
       oncall: [Water, Feed, Recovery]
       audit: [Cleanup]
+    perSecond: 2
     retentionDays: 90
