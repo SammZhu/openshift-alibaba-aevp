@@ -196,7 +196,11 @@ assert shlex.split(extract[len('PG_IMAGE="$('):-2])==[
 portal=next(c for c in manifest["containers"] if c["name"]=="portal")
 assert portal["ports"]==[dict(hostIP="127.0.0.1",hostPort=8765,containerPort=8765)]
 assert 'ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 "$DEMO"' in compact
-ssh_calls=[shlex.split(line) for line in compact.splitlines() if line.startswith("ssh ")]
+ssh_calls=[shlex.split(line) for line in compact.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ssh ")]
+first_contact,=[cmd for cmd in ssh_calls if "StrictHostKeyChecking=ask" in cmd]
+assert first_contact[-1]=="node" and {"HostKeyAlgorithms=ssh-ed25519","ForwardAgent=no",
+    "PreferredAuthentications=publickey","UpdateHostKeys=no"}<=set(first_contact)
+assert "rpm -q podman" in compact
 assert ["ssh","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ForwardAgent=no","node"] in ssh_calls
 jump,=[cmd for cmd in ssh_calls if "-J" in cmd]
 assert jump==["ssh","-J","rh-demo-bastion","-N","-o","ForwardAgent=no","-o","ExitOnForwardFailure=yes",

@@ -20,10 +20,24 @@
 ssh -o ForwardAgent=no rh-demo-bastion
 ```
 
-在 Bastion 内核对目标后执行。若预置信任或免密访问不可用，先向平台核实。
+在 Bastion 内核对目标。部分订单只有 inventory，未安装 Ansible。对 INI 格式可用下列命令检查目标是否位于 nodes 组，仅输出匹配结果。检查解析地址与该节点的 inventory 一致后再连接。容量复算仍在 Mac 执行。
+
+```sh
+awk '/^\[/ {group=($1=="[nodes]")} group && $1=="node" {found=1} END {if (!found) exit 1; print "node in nodes"}' /opt/field-content/inventory
+getent ahostsv4 node
+```
+
+已有可信节点记录时执行下列命令。
 
 ```sh
 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no node
+```
+
+某些临时环境只预置了用户登录密钥，SSH 配置不会保存节点主机密钥。在确认没有旧密钥冲突、已通过可信渠道取得节点 ED25519 指纹时，可在 Bastion 的交互终端用下列一次性连接代替上一步。提示时输入核准的完整 SHA256 指纹，每次重连都要核对。仅允许预配置的公钥认证。若出现指纹变化、无法核实或免密失败，暂停并联系平台。不要将跳板机的指纹用于节点。
+
+```sh
+ssh -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=ask -o UserKnownHostsFile=/dev/null \
+  -o UpdateHostKeys=no -o ForwardAgent=no -o PreferredAuthentications=publickey node
 ```
 
 **直连模式**　仅在工作站已有到运行机的可信 SSH 别名时用下列命令。
@@ -47,6 +61,7 @@ df -i / "$HOME" /var/tmp
 getenforce
 ss -ltn 'sport = :8765'
 command -v podman
+rpm -q podman
 ```
 
 - 确认 RHEL 9、非 root、8 个可用 CPU、没有占用 8765 的监听器。AMD64 要支持 x86-64-v3，运行 `LC_ALL=C /lib64/ld-linux-x86-64.so.2 --help`，检查 x86-64-v3 行有 supported。ARM64 则按 arm64 全套重新配对。保留 SELinux 和防火墙策略。
