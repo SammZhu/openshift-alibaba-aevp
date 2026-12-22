@@ -12,7 +12,21 @@
 
 ## 1. 先检查主机
 
-先核对 RH Demo 控制台的 CPU、标称内存、磁盘和到期时间。获得主机检查授权后在 Mac 上将 DEMO 设为真实 SSH 别名，首次连接通过独立渠道确认指纹。下例不含连接材料。
+先核对 RH Demo 控制台的 CPU、标称内存、磁盘和到期时间。获得主机检查授权后按实际拓扑选一条路径。首次连接通过独立渠道核对主机指纹。遇到记录变化或无法核对时暂停。示例只使用本机已配置的 SSH 别名，用户名、入口地址和端口按本次订单设置，密码只在交互提示中输入。
+
+**RH Demo RHEL Base 跳板模式**　Mac 先连接 Bastion，再使用跳板上预配置的 SSH 访问工作节点。下例仅适用于单台工作节点名为 node 的订单。在 Bastion 上只核实 inventory 中的 nodes 分组和目标，避免输出包含变量的完整 inventory。主机检查、Podman 与 Lite 均在 node 上执行，bastions 属于控制端。
+
+```sh
+ssh -o ForwardAgent=no rh-demo-bastion
+```
+
+在 Bastion 内核对目标后执行。若预置信任或免密访问不可用，先向平台核实。
+
+```sh
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no node
+```
+
+**直连模式**　仅在工作站已有到运行机的可信 SSH 别名时用下列命令。
 
 ```sh
 export DEMO=rh-demo-aevp
@@ -125,7 +139,15 @@ grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
 df -B1 --output=target,avail /var/log "$HOME" "$GRAPH" "$VOLUMES" "$TEMP_DIR"
 ```
 
-5. **Mac 工作站** 另开终端设置 DEMO 后建立隧道，保持会话。浏览器仅访问 [本地 Portal](http://127.0.0.1:8765/)。Host 和 Origin 必须匹配，若本机端口冲突先核对占用，不要改用公网地址或关闭校验。
+5. **Mac 工作站** 另开终端，按拓扑只建立一条隧道，保持会话。浏览器仅访问 [本地 Portal](http://127.0.0.1:8765/)。Host 和 Origin 必须匹配，若本机端口冲突先核对占用，不要改用公网地址或关闭校验。
+
+跳板模式下，先在已验证的 node 上用 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 取得节点指纹。下例假设两端允许 SSH 转发，Mac 可独立认证到 node，且本机 SSH 别名 rh-demo-node 已配置节点用户和 HostName node。首次连接逐跳核对指纹。跳板上的免密登录不会自动传递给 Mac。转发终点为 node 的回环地址，保持 Bastion 的 8080 和 8443 不承载 Portal。
+
+```sh
+ssh -J rh-demo-bastion -N -o ForwardAgent=no -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 rh-demo-node
+```
+
+直连模式下使用运行机别名。
 
 ```sh
 export DEMO=rh-demo-aevp

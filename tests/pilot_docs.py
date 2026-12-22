@@ -196,5 +196,10 @@ assert shlex.split(extract[len('PG_IMAGE="$('):-2])==[
 portal=next(c for c in manifest["containers"] if c["name"]=="portal")
 assert portal["ports"]==[dict(hostIP="127.0.0.1",hostPort=8765,containerPort=8765)]
 assert 'ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 "$DEMO"' in compact
+ssh_calls=[shlex.split(line) for line in compact.splitlines() if line.startswith("ssh ")]
+assert ["ssh","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ForwardAgent=no","node"] in ssh_calls
+jump,=[cmd for cmd in ssh_calls if "-J" in cmd]
+assert jump==["ssh","-J","rh-demo-bastion","-N","-o","ForwardAgent=no","-o","ExitOnForwardFailure=yes",
+              "-L","127.0.0.1:8765:127.0.0.1:8765","rh-demo-node"]
 assert "podman kube down" not in compact and "podman system prune" not in compact
 print("PASS: documented playbooks and",len(actions),"field actions")
