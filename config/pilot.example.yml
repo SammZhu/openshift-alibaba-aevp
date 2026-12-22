@@ -1,0 +1,14 @@
+---
+media_tenant: north
+pilot_profile:
+  version: "4.20.50"
+  arch: amd64
+  method: Assisted
+  budgetFen: 2000000
+  cpu: 8
+  memoryGiB: 32
+  freeGiB: 450
+  requiredGiB: 400
+  hours: 12
+  windowHours: 48
+  networks: ["192.168.0.0/16"]

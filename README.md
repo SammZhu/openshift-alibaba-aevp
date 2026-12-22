@@ -20,6 +20,8 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
+**[RH Demo 与乌兰察布试点准备](docs/PILOT-READINESS.md)**　准备机按指南创建私有 REPORTS 目录，运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。源码 Portal 在环境就绪中心复算合成报告。独立观察机支持定时检查和确认后保留策略，换机续传先探测共享卷，大包重建可单独续签并核对切换记录。首次现场只读发现和变更分别授权。
+
 **[独立监控、持久续传与副本切换](docs/MEDIA-TAKEOVER.md)**　源码管理端可用 Ansible 在独立主机检查心跳、投递备用通知，在支持跨机锁的共享卷上恢复冻结文件传输。双域修复后另行签批，通过管理机介质重建复验再启用。Portal 只展示本租户摘要。下方介质回归包含合成故障测试。
 
 **[积压处置、巡检与修复审批](docs/MEDIA-OPERATIONS.md)**　按[回归前提](docs/MEDIA-RECOVERY.md#回归入口)准备后运行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000 -e media_mib=16 -e media_cut=true -e media_rounds=2`。在源码 Portal 查看暂停的订阅、检查点历史、双域差异和各轮重建时间。独立签名批准后可在新目录重建副本，原目录保持不变。

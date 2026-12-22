@@ -1,0 +1,22 @@
+---
+- name: Review a bounded retention window independently of scheduled delivery
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - notification_action in ['preview','prune']
+          - watch_directory is match('^/')
+          - 1 <= retention_days | int <= 3650
+          - notification_action == 'preview' or approved_retention is match('^[a-f0-9]{64}$')
+    - name: Recompute receipt digests under the observer lock before any removal
+      ansible.builtin.command:
+        argv: "{{ [ansible_playbook_python,'-E','-B','backend/media_retention.py',media_tenant,watch_directory,retention_days | string] + ([approved_retention] if notification_action == 'prune' else []) }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: notification_action == 'prune'
+      register: retention
+    - ansible.builtin.debug:
+        msg: "{{ retention.stdout | from_json }}"

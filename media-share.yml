@@ -1,0 +1,53 @@
+---
+- name: Check a dedicated mounted filesystem before transferring a frozen pack
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    simulation: "{{ share_mode | default('Pair') == 'Simulation' }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - share_mode | default('Pair') in ['Pair','Simulation']
+          - share_peer == 'localhost' if simulation else (share_peer in groups.get('aevp_peers',[]) and hostvars[share_peer].ansible_connection | default('') == 'ssh')
+          - transfer_root is match('^/[a-zA-Z0-9_./-]+$')
+          - transfer_source is match('^/[a-zA-Z0-9_./-]+$')
+          - transfer_bytes | string is match('^[1-9][0-9]{0,15}$')
+          - transfer_id is match('^[a-z0-9][a-z0-9-]{0,47}$')
+          - transfer_sha256 is match('^[a-f0-9]{64}$')
+          - share_receipt is match('^/')
+    - ansible.builtin.set_fact:
+        challenge_id: "{{ lookup('password','/dev/null length=32 chars=0123456789abcdef') }}"
+    - name: Hold the same directory lock used by the transfer journal
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/share_probe.py, primary,
+               "{{ transfer_root }}", "{{ transfer_source }}", "{{ transfer_bytes }}", "{{ challenge_id }}"]
+        chdir: "{{ playbook_dir }}"
+      async: 140
+      poll: 0
+      register: primary
+    - name: Prove the peer is blocked first and can acquire only after release
+      ansible.builtin.script:
+        cmd: "backend/share_probe.py peer {{ transfer_root | quote }} {{ transfer_source | quote }} {{ transfer_bytes | quote }} {{ challenge_id }}"
+        executable: python3
+      delegate_to: "{{ share_peer }}"
+      register: peer
+    - name: Require the original writer to observe the peer's durable marker
+      ansible.builtin.async_status:
+        jid: "{{ primary.ansible_job_id }}"
+      register: result
+      until: result.finished
+      retries: 20
+      delay: 1
+    - name: Check identities, clocks and samples and retain the preflight result
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_share.py, "{{ media_tenant }}",
+               "{{ transfer_id }}", "{{ transfer_root }}", "{{ transfer_source }}", "{{ transfer_bytes }}",
+               "{{ transfer_sha256 }}", "{{ share_mode | default('Pair') }}", "{{ challenge_id }}", "{{ share_receipt }}"]
+        chdir: "{{ playbook_dir }}"
+        stdin: "{{ [result.stdout | from_json,peer.stdout | from_json] | to_json }}"
+      register: outcome
+    - ansible.builtin.debug:
+        msg: "{{ outcome.stdout | from_json }}"

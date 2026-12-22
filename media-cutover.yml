@@ -8,10 +8,14 @@
         that:
           - not ansible_check_mode
           - media_tenant in ['north','south']
-          - switch_action in ['plan','approve','switch','rollback','recover']
-          - switch_action != 'approve' or switch_signer is match('^/')
-          - switch_action == 'approve' or switch_signer is not defined
+          - switch_action in ['plan','approve','switch','rollback','recover','stage','challenge','renew','activate','audit']
+          - switch_action not in ['approve','renew'] or switch_signer is match('^/')
+          - switch_action in ['approve','renew'] or switch_signer is not defined
           - switch_action == 'plan' or approved_plan is match('^[a-f0-9]{64}$')
+          - switch_action not in ['challenge','renew'] or switch_challenge is match('^/')
+          - switch_action not in ['activate','renew'] or switch_extension is match('^/')
+          - switch_action != 'renew' or (challenge_digest is match('^[a-f0-9]{64}$') and 1800 <= extension_seconds | int <= 86400)
+          - switch_action != 'audit' or audit_head is match('^[a-f0-9]{64}$')
           - item is match('^/[^\s]+$')
       loop: ["{{ media_route }}", "{{ handoff_trust }}", "{{ switch_trust }}", "{{ switch_request }}",
              "{{ switch_approval }}", "{{ fallback_public }}", "{{ fallback_apsara }}",
@@ -36,13 +40,28 @@
         argv: "{{ route_cli + ['approve'] + route_args + [approved_plan,switch_signer] }}"
         chdir: "{{ playbook_dir }}"
       no_log: true
+    - name: Issue a separate signed grant bound to this completed rebuild
+      when: switch_action == 'renew'
+      ansible.builtin.command:
+        argv: "{{ route_cli + ['renew'] + route_args + [approved_plan,switch_challenge,challenge_digest,switch_signer,extension_seconds | string,switch_extension] }}"
+        chdir: "{{ playbook_dir }}"
+      no_log: true
+    - name: Export a challenge, activate one renewed trial or verify the retained chain head
+      when: switch_action in ['challenge','activate','audit']
+      block:
+        - ansible.builtin.command:
+            argv: "{{ route_cli + [switch_action] + route_args + [approved_plan, switch_challenge if switch_action == 'challenge' else (switch_extension if switch_action == 'activate' else audit_head)] }}"
+            chdir: "{{ playbook_dir }}"
+          register: extension
+        - ansible.builtin.debug:
+            msg: "{{ extension.stdout | from_json }}"
     - name: Fence other attempts before entering the trial
-      when: switch_action == 'switch'
+      when: switch_action in ['switch','stage']
       ansible.builtin.command:
         argv: "{{ route_cli + ['begin'] + route_args + [approved_plan] }}"
         chdir: "{{ playbook_dir }}"
     - name: Rehearse the management consumer and publish only after both domains pass
-      when: switch_action == 'switch'
+      when: switch_action in ['switch','stage']
       block:
         - ansible.builtin.command:
             argv: ["{{ ansible_playbook_python | dirname }}/ansible-playbook", -i, "localhost,", media-handoff.yml,
@@ -56,9 +75,14 @@
         - ansible.builtin.command:
             argv: "{{ route_cli + ['commit'] + route_args }}"
             chdir: "{{ playbook_dir }}"
+          when: switch_action == 'switch'
           register: activated
         - ansible.builtin.debug:
             msg: "{{ activated.stdout | from_json }}"
+          when: switch_action == 'switch'
+        - ansible.builtin.debug:
+            msg: Rebuilt. Keep consumers stopped until an independent renewal and activation or recovery.
+          when: switch_action == 'stage'
       rescue:
         - name: Require an intact fallback or leave the trial blocked
           ansible.builtin.command:

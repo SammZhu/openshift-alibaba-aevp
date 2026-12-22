@@ -1,0 +1,33 @@
+---
+- name: Compile a synthetic RH Demo and public cloud rehearsal without contacting either environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - pilot_output is match('^/')
+          - pilot_profile is mapping
+          - pilot_profile.arch in ['amd64','arm64']
+          - pilot_profile.method in ['Assisted','Agent-based']
+    - name: Recompute the Local installation, release lock, peak requirements and rehearsal limits
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/pilot_readiness.py,
+               "{{ media_tenant }}", "{{ pilot_output }}"]
+        chdir: "{{ playbook_dir }}"
+        stdin: "{{ pilot_profile | to_json }}"
+      register: rehearsal
+      no_log: true
+    - ansible.builtin.set_fact:
+        assessment: "{{ rehearsal.stdout | from_json }}"
+    - ansible.builtin.debug:
+        msg: "{{ assessment }}"
+    - name: Keep all field authorization and acceptance gates closed
+      ansible.builtin.assert:
+        that:
+          - not assessment.live
+          - assessment.verdict == 'NOT_TESTED'
+          - not assessment.blockers
+        fail_msg: "Offline rehearsal blocked {{ assessment.blockers }}"

@@ -437,18 +437,21 @@ function poolPanel(p){
     '队首等待 '+q.ageSeconds+' 秒 · '+(q.overdue?'超过积压阈值 · ':'')+
     (q.blocked?'目标或订阅变化，请核对原配置':q.active?'投递中':q.held?'已暂停 · 待复核 '+(failures[q.failure]||'')+
       button('redrive-alert','复核并重试',q.redrive):(failures[q.failure]||'等待投递')+' · 最早 '+q.waitSeconds+' 秒后可投递')+'</p>').join('')
-  const {watch,transfer,route}=c.operations||{}
+  const {watch,transfer,route,share}=c.operations||{}
   const faults={Backlog:'告警积压',Checkpoint:'检查点异常',Feed:'清单异常',Water:'容量异常',Missing:'心跳缺失',Invalid:'心跳无效',Stale:'心跳超时'}
   const unavailable='未配置或记录缺失、失效，请核查独立操作端'
-  if(watch||transfer||route) html+='<h3>介质接管</h3>'
+  if(watch||transfer||route||share) html+='<h3>介质接管</h3>'
   if(watch) html+='<p>独立监控 · '+(watch.rejected?unavailable:
-    (watch.faults.map(k=>faults[k]).join('、')||'心跳正常')+' · 待发送 '+watch.pending+' · '+esc(new Date(watch.checked*1000).toISOString()))+'</p>'
+    (watch.faults.map(k=>faults[k]).join('、')||'心跳正常')+' · 待发送 '+watch.pending+' · 保留 '+watch.retained+' · 已清理 '+watch.purged+' · '+esc(new Date(watch.checked*1000).toISOString()))+'</p>'
+  if(share) html+='<p>共享卷预检 · '+(share.rejected?unavailable:
+    (share.mode==='Pair'?'双节点探测通过，接管前复核任务匹配':'同机演练，不能用于接管')+' · '+esc(new Date(share.checked*1000).toISOString()))+'</p>'
   if(transfer) html+='<p>持久传输 · '+(transfer.rejected?unavailable:
     '任期 '+transfer.epoch+' · '+(transfer.expired?'租约到期，核对后接管':{Running:'写入中',Paused:'已暂停',Complete:'已校验发布'}[transfer.status])+
     ' · '+transfer.offset+' / '+transfer.size+' 字节 <progress value="'+transfer.offset+'" max="'+transfer.size+'"></progress>')+'</p>'
   if(route) html+='<p>双域切换 · '+(route.rejected?unavailable:
     '第 '+route.generation+' 代 · '+{Testing:'复验中，禁止取用',Active:'复验通过',Reverted:'已回退'}[route.status]+
     ' · '+esc(new Date(route.checked*1000).toISOString()))+'</p>'
+  if(route?.head) html+='<p>切换审计摘要 · <code>'+esc(route.head)+'</code> · 请与独立留存记录核对</p>'
   const recon=c.reconciliation
   html+='<h3>跨域库存对账</h3>'
   if(!recon||recon.rejected) html+='<small>'+(recon?'报告过期或无效，请重新对账':'未加载对账报告')+'</small>'

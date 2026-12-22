@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -111,12 +111,27 @@ for book,inputs in [("media-watch.yml",watch),("media-transfer.yml",copy),("medi
     assert inputs["media_tenant"]=="north" and yaml.safe_load((root/book).read_text())
     assert all(k in (root/book).read_text() for k in inputs)
 assert any({"media-watch.yml","@$WATCH"}<=c for c in commands)
-assert any({"media-transfer.yml","@$TRANSFER","transfer_host=manager-b","transfer_epoch=$EPOCH"}<=c for c in commands)
+assert any({"media-transfer.yml","@$TRANSFER","transfer_host=manager-b","transfer_epoch=$EPOCH","share_receipt=$SHARE"}<=c for c in commands)
 for mode in ("plan","approve","switch","recover","rollback"):
     cmd,=[c for c in commands if {"media-cutover.yml","@$SWITCH","switch_action="+mode}<=c]
     assert ("switch_signer=$REVIEW_KEY" in cmd)==(mode=="approve")
     assert ("approved_plan=$DIGEST" in cmd)==(mode!="plan")
 assert any({"media-handoff.yml","media_route=$ROUTE","handoff_action=verify","handoff_trust=$HANDOFF_TRUST"}<=c for c in commands)
+pilot=(root/"docs/PILOT-READINESS.md").read_text()
+calls=[set(shlex.split(line)) for line in pilot.splitlines() if line.startswith("ansible-playbook ")]
+for args in ({"pilot-readiness.yml","@config/pilot.example.yml","pilot_output=$REPORTS/pilot.json"},
+             {"media-share.yml","$PEERS","share_peer=manager-b","share_receipt=$SHARE","@$TRANSFER"},
+             {"media-share.yml","share_peer=localhost","share_mode=Simulation","share_receipt=$SIMULATION"}):
+    assert any(args<=cmd for cmd in calls)
+for action in ("render","enable","status","stop"):
+    assert any({"media-schedule.yml","schedule_action="+action,"watch_config=$WATCH","media_tenant=north"}<=cmd for cmd in calls)
+for action in ("preview","prune"):
+    call,=[cmd for cmd in calls if {"media-notifications.yml","notification_action="+action,"@$WATCH"}<=cmd]
+    assert ("approved_retention=$RETENTION" in call)==(action=="prune")
+for action,extra in {"stage":set(),"challenge":{"switch_challenge=$CHALLENGE"},
+                     "renew":{"challenge_digest=$CHALLENGE_DIGEST","extension_seconds=7200","switch_signer=$REVIEW_KEY","switch_extension=$EXTENSION"},
+                     "activate":{"switch_extension=$EXTENSION"},"audit":{"audit_head=$HEAD_DIGEST"}}.items():
+    assert any(extra|{"media-cutover.yml","switch_action="+action,"@$SWITCH","approved_plan=$DIGEST"}<=cmd for cmd in calls)
 guide=(root/"docs/MEDIA-OPERATIONS.md").read_text()
 commands=[set(shlex.split(line)) for line in guide.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ansible-playbook ")]
 for mode in ("plan","approve","apply"):

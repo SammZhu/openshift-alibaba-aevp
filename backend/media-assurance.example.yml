@@ -6,6 +6,8 @@ media_continuity:
     # watch: /srv/observer
     # transfer: /srv/transfers/north-pilot
     # route: /srv/routes/north
+    # share: /srv/reports/share.json
+    # pilot: /srv/reports/pilot.json
     feed:
       path: /srv/aevp/feeds/north.json
       trust: /srv/aevp/trust/producer.pem

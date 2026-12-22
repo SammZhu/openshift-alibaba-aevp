@@ -3,6 +3,8 @@
   hosts: localhost
   connection: local
   gather_facts: false
+  environment:
+    AEVP_SHARE_RECEIPT: "{{ share_receipt | default('') }}"
   tasks:
     - ansible.builtin.assert:
         that:

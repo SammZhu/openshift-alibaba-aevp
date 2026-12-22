@@ -49,6 +49,46 @@ with tempfile.TemporaryDirectory() as tmp:
     assert check(True)["sequence"]==4 and check(True)["sent"]==4
     assert json.loads((out/"north-4.event").read_bytes())["kind"]=="Recovery"
 
+    config = root/"watch.json"
+    config.write_text(json.dumps(dict(media_tenant="north",heartbeat=str(beats),watch_directory=str(out))))
+    config.chmod(0o600)
+    units = play("media-schedule.yml",True,schedule_action="render",watch_config=str(config))
+    assert "OnUnitInactiveSec=30s" in units and "media-watch.yml" in units
+    play("media-notifications.yml",False,watch_directory=str(out),notification_action="preview",retention_days=1)
+    import media_retention
+    import releases
+    from unittest.mock import patch
+    # Drive the HTTPS path using the same strict receiver contract, without external traffic.
+    import media_watch
+    remote = root/"private"
+    remote.mkdir(mode=0o700)
+    gateway = dict(origin="https://gateway.invalid",ca="/never",token="/never")
+    with patch("media_dispatch.transmit",return_value=None):
+        for ts in (0,int(time.time()),0):
+            pulse("north",ts)
+            media_watch.inspect("north",beats,remote,gateway)
+            if ts or not (remote/"north-2.event").exists():
+                media_watch.notify("north",remote,gateway)
+    assert media_retention.review(remote,"north",1)["eligible"]==0
+    ack = remote/"north-1.ack"
+    record = json.loads(ack.read_bytes())
+    ack.write_bytes(releases.encode(dict(record,consumed=int(time.time())-172800)))
+    first = media_retention.review(remote,"north",1)
+    assert first["eligible"]==1
+    opts = dict(watch_directory=str(remote),retention_days=1)
+    assert first["digest"] in play("media-notifications.yml",True,notification_action="preview",**opts)
+    play("media-notifications.yml",False,notification_action="prune",approved_retention="b"*64,**opts)
+    with patch.object(media_retention,"finish",side_effect=OSError("simulated lost disk")):
+        try:
+            media_retention.review(remote,"north",1,first["digest"])
+        except OSError:
+            pass
+        else:
+            raise AssertionError("expected interrupt")
+    play("media-notifications.yml",True,notification_action="prune",approved_retention=first["digest"],**opts)
+    assert not ack.exists() and not (remote/"north-1.event").exists()
+    assert (remote/"north-2.event").exists() and (remote/"north-3.event").exists()
+    play("media-notifications.yml",False,notification_action="prune",approved_retention=first["digest"],**opts)
     source = root/"source"
     data = b"x"*copy.CHUNK+b"tail"
     source.write_bytes(data)
@@ -57,29 +97,47 @@ with tempfile.TemporaryDirectory() as tmp:
                transfer_sha256=sha,transfer_bytes=len(data),transfer_chunks=1)
     def transfer(host,epoch=0,success=True):
         return play("media-transfer.yml",success,transfer_host=host,transfer_epoch=epoch,**cfg)
+    receipt = root/"receipt"
+    play("media-share.yml",True,share_peer="localhost",share_mode="Simulation",share_receipt=str(receipt),**cfg)
+    assert json.loads(receipt.read_bytes())["mode"]=="Simulation"
+    play("media-transfer.yml",False,transfer_host="one",share_receipt=str(receipt),**cfg)
     transfer("one")
     folder = root/"north-pilot"
     part,progress = folder/"partial",folder/"progress"
     assert len(part.read_bytes())==copy.CHUNK and not (folder/"pack").exists()
     args = ["north","pilot","one",str(root),str(source),len(data),sha,1,64,1]
-    rival = [*args[:2],"two",*args[3:]]
     part.write_bytes(b"z"*copy.CHUNK)
-    reject(lambda:copy.run("claim",rival))
+    reject(lambda:copy.run("claim",args))
     part.write_bytes(data[:copy.CHUNK])
     claim = copy.run("claim",args)
     assert claim["epoch"]==2 and claim["token"] not in progress.read_text()
-    transfer("two",2,False)
+    transfer("one",2,False)
     state = json.loads(progress.read_bytes())
     progress.write_text(json.dumps(dict(state,until=int(time.time())-1)))
     with part.open("ab") as f:
         f.write(b"t")
-    transfer("two",1,False)
+    transfer("two",2,False)
+    transfer("one",1,False)
+    import media_share
+    import share_probe
+    from media_journal import store
+    pair = root/"synthetic-pair"
+    test_pair = dict(json.loads(receipt.read_bytes()),mode="Pair",nodes=[share_probe.node(),"a"*64])
+    store(pair,dict(test_pair,checked=int(time.time())-3601))
+    reject(lambda:media_share.check_receipt(pair,"north",test_pair["scope"]))
+    store(pair,test_pair)
+    reject(lambda:media_share.check_receipt(pair,"north","b"*64))
+    reject(lambda:media_share.check_receipt(pair,"north",test_pair["scope"],"b"*64))
+    with patch.object(share_probe,"node",return_value="other"):
+        reject(lambda:media_share.check_receipt(pair,"north",json.loads(pair.read_bytes())["scope"]))
+    cfg["share_receipt"]=str(pair)
     assert str(copy.CHUNK) in transfer("two",2)
     assert (folder/"pack").read_bytes()==data
     reject(lambda:copy.run("copy",args,claim["token"]))
     transfer("two")
     (folder/"pack").write_bytes(b"broken")
     transfer("two",success=False)
+    cfg.pop("share_receipt")
     cfg.update(transfer_sha256="0"*64,transfer_id="wrong",transfer_chunks=2)
     transfer("one",success=False)
     assert not (root/"north-wrong/pack").exists()

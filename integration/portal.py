@@ -222,6 +222,27 @@ def batch_checks(browser):
     from release_checks import test as signed_media
     from media_batches import fixture
 
+    # The later synthetic signed batch covers Apsara only. Exercise the public
+    # wizard against the original catalog before entering that isolated fixture.
+    import pilot_readiness
+    import yaml
+    from unittest.mock import patch
+    profile = yaml.safe_load((ROOT/"config/pilot.example.yml").read_text())["pilot_profile"]
+    pilot = lab/"pilot"
+    pilot.write_text(json.dumps(dict(format="aevp-pilot/v1",tenant="north",checked=int(time.time()),
+                                     profile=profile,result=pilot_readiness.calculate(profile))))
+    pilot.chmod(0o600)
+    with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(north=dict(pilot=str(pilot))))):
+        page=browser.new_page()
+        page.goto(server.origin)
+        page.locator("#key").fill(keys["north"]["engineer"])
+        page.locator("#login").click()
+        page.locator("nav [data-tab=management]").click()
+        assert "RH Demo → 乌兰察布" in page.locator("article").inner_text()
+        assert "模拟峰值" in page.locator("article").inner_text()
+        assert "pilot" not in request(account="south")["planning"]["mediaStorage"]["pool"]["service"]["continuity"]["operations"]
+        page.close()
+
     def exercise(cfg,source,blobs):
         report = lab/"recovery-report.json"
         import time
@@ -236,11 +257,13 @@ def batch_checks(browser):
         for filename,kind,values in [
                 ("north.watch","watch",dict(sequence=5,sent=3,checked=int(time.time()),faults=["Stale"])),
                 ("progress","copy",dict(size=60,offset=22,epoch=3,until=0,status="Paused")),
-                ("route","route",dict(generation=2,checked=int(time.time()),status="Reverted"))]:
+                ("route","route",dict(generation=2,checked=int(time.time()),status="Reverted",head="e"*64)),
+                ("probe","shared",dict(mode="Simulation",checked=int(time.time())))]:
             path = receipts/filename
             path.write_text(json.dumps(dict(format="aevp-"+kind+"/v1",tenant="north",**values)))
             path.chmod(0o600)
         os.environ["AEVP_CONTINUITY"] = json.dumps(dict(north=dict(reconciliation=str(reconciliation),
+            share=str(receipts/"probe"),
             watch=str(receipts),transfer=str(receipts),route=str(receipts))))
         report.write_text(json.dumps(dict(format="aevp-recovery/v2",synthetic=True,files=10000,
             restoredFiles=10000,transport="local",transferSeconds=1,restoreSeconds=4,rehashSeconds=1,switchSeconds=2,restartSeconds=3,
@@ -271,7 +294,7 @@ def batch_checks(browser):
         assert "离线接管演练" in page.locator("#media-pool").inner_text()
         assert "36.5 秒" in page.locator("#media-pool").inner_text()
         assert "17.5 秒" in page.locator("#media-pool").inner_text()
-        for label in ("心跳超时","待发送 2","任期 3","22 / 60 字节","第 2 代","已回退",
+        for label in ("同机演练","保留 5","切换审计摘要","心跳超时","待发送 2","任期 3","22 / 60 字节","第 2 代","已回退",
                       "全量恢复","本机传输","Portal 切换","跨域库存对账","损坏 1","检查点巡检","定位差异","重复重建","中位数 26.000"):
             assert label in page.locator("#media-pool").inner_text()
         request("redrive-alert","viewer",{},403)
