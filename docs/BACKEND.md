@@ -27,7 +27,7 @@
 | GET workspace | 全部 | 当前租户、角色、权限、作业、最近事件、Git 版本、提案差异、备份摘要、platform 计划与状态、planning 评估历史、授权元数据、费率、预算、最近 20 份冻结清单、reserved 活动预留汇总与 receipts 最近 40 次已结束的尝试 |
 | POST request-storage | engineer | planning.mediaStorage.pool.preview.item 中的 revision。只申请预览中的一项 |
 | POST approve-storage 或 reject-storage | reviewer | id，复核人须与申请人不同 |
-| POST cancel-storage 或 release-storage | engineer | id，仅申请人可撤回或在批准宽限期后提交一次后台校验。完成状态查 planning.mediaStorage.pool.service.checks，小时增量、事件和交接回执分别见 windows、alerts、handoff。continuity 返回外部清单状态、版本、集群数、过期时间、订阅主题及投递、待投递和重试数。feed.source 和 feed.guard 显示来源与检查点，gateway、acked、retentionDays 显示网关策略与现存消费确认数，measurements 仅供查看合成接管报告，API 不接受路径或签名密钥。过期、文件漂移及引用变化拒绝执行 |
+| POST cancel-storage 或 release-storage | engineer | id，仅申请人可撤回或在批准宽限期后提交一次后台校验。完成状态查 planning.mediaStorage.pool.service.checks，小时增量、事件和交接回执分别见 windows、alerts、handoff。continuity 的 dispatch 返回订阅队首、重试与积压，feed.offsite 标记异地校验，reconciliation 提供双域诊断，measurements 支持 v1 和全量恢复 v2。[字段和处置](MEDIA-RESILIENCE.md)。continuity 返回外部清单状态、版本、集群数、过期时间、订阅主题及投递、待投递和重试数。feed.source 和 feed.guard 显示来源与检查点，gateway、acked、retentionDays 显示网关策略与现存消费确认数，measurements 仅供查看合成接管报告，API 不接受路径或签名密钥。过期、文件漂移及引用变化拒绝执行 |
 | POST collect-inventory | engineer | 空对象。仅服务端只读采集可生成供送审的双云快照 |
 | POST set-budget | reviewer | version 和 monthlyFen。版本从 0 开始，人民币分须为正整数 |
 | POST freeze-install | engineer | digest 为评估摘要。验证费用、库存和授权后生成独立冻结摘要 |

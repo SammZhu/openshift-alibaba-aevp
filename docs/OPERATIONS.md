@@ -221,6 +221,8 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
+[全量接管与库存对账](MEDIA-RESILIENCE.md)提供网关限流与重试监控、异地检查点保全和恢复、双域副本对账及可选 SSH 中继。先按[回归前提](MEDIA-RECOVERY.md#回归入口)准备工具，在仓库根执行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000`。查看 artifacts/media-recovery.json 中的传输、重建、复验和 Portal 切换分段。只有使用获准中继才传输合成包到指定节点。
+
 [ACM 接入与接管测量](MEDIA-ASSURANCE.md)提供只读采集、签名图复算、独立检查点、告警网关及保留策略。先用 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000` 运行隔离回归。配置企业模式时先在受信端采集，再用另一把密钥通过 `media-checkpoint.yml` 独立批准，最后在接收端核对 Portal 状态。来源或检查点异常时禁止回收。网关重试先核对消费回执和订阅目标。
 
 文件模式的外部集群依赖由[受信签发和通知指南](MEDIA-CONTINUITY.md)中的 `media-dependencies.yml` 发布。启动源码 Portal 时加载同一租户的导入和订阅配置。遇到外部清单阻断，保留已有保护并暂停回收。出现投递重试时检查私有目录和空间。运行[离线回归](MEDIA-RECOVERY.md#回归入口)可在新建临时环境演练双租户管理平台接管。

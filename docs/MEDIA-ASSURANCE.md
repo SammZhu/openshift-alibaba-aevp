@@ -12,7 +12,7 @@ ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=100
 
 - `artifacts/media-benchmark.json` 是 SQL 样本与多进程计数。另一个文件 `artifacts/media-recovery.json` 记录实际文件写入、按 inode 去重的扫描、逐文件 SHA-256 校验及双租户接管测量。只采用本次任务成功后的报告。CI 将两者保存在 media-inventory-benchmark 制品中。
 - rtoSeconds 从写完最后一个停机探针开始，包含停库、隔离重建、双租户恢复、身份和介质核验，直到两个租户通过首轮认证读取。后续 Git 审批及二次重启也须通过才输出报告。
-- rpoSeconds 为最后一组已恢复探针至模拟中断的时间差。备份后另写两条探针并确认未被恢复，lostCanaries 为 2。两个时间都使用同机单调时钟。文件压力目录独立于接管的 Ready PVC 样本。上述测量供对照 RTO、RPO 目标，未包含生产 DNS、跨机传输或完整压力目录的恢复。
+- rpoSeconds 为最后一组已恢复探针至模拟中断的时间差。备份后另写两条探针并确认未被恢复，lostCanaries 为 2。两个时间都使用同机单调时钟。v2 报告已包含全量合成文件树恢复和独立 Ready PVC 样本，默认在本机传输。详见[分段测量和 SSH 中继](MEDIA-RESILIENCE.md)。生产 DNS 与真实流量切换另行验证。
 
 只查看报告时执行下面的命令。打开「版本与介质 → 共享容量与清理 → 离线接管演练」。报告是演练数据，不参与审批。
 
@@ -61,6 +61,8 @@ ansible-playbook -i localhost, media-checkpoint.yml -e "@$ASSURANCE" -e media_te
 将独立检查点和已批准清单分别发布到接收端。检查点须使用独立故障域，Portal 只读挂载且映射到运行用户，保留私有文件权限。最新签名记录必须与清单的租户、序号和正文摘要一致。更新期间若文件不一致则暂停清理。不得将检查点目录随 PostgreSQL 一起回滚。若两者同时回退，系统无法独立发现。目录缺失、记录损坏或序号不明时停用回收，从复核方恢复最新可信记录。禁止重新初始化空目录绕过历史。
 
 ## 网关与接收端
+
+[异地检查点与告警隔离](MEDIA-RESILIENCE.md)说明可选 offsite、reconciliation、perSecond 设置、只读对账和故障处置。
 
 按[共享池指南](MEDIA-POOL.md#配置和启动)设置 POOL，初次接入保持 cleanup 为 false。网关与目录订阅二选一。配置 gateway.origin 为 HTTPS 根地址，ca 指向独立 CA，token 指向短期令牌文件。接收端使用与采集方相同的版本目录，不配置任何私钥。启动后会自动投递新事件，须预先确认网关授权。无可用网关时可将 gateway 和 retentionDays 同时移除，按目录示例设置 spool。
 

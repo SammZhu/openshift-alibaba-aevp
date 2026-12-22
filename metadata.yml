@@ -37,6 +37,14 @@
       ansible.builtin.assert:
         that: lab_name == ('web' if metadata_action == 'portal' else 'web-test-' ~ (portal_runtime | default('Standalone') | lower))
       when: metadata_action in ['portal','api-test']
+    - name: Require a dedicated SSH relay explicitly selected from the inventory
+      when: metadata_action == 'media-test' and media_relay is defined
+      ansible.builtin.assert:
+        that:
+          - media_relay in groups.get('aevp_relays', [])
+          - media_relay not in ['localhost','127.0.0.1','::1']
+          - hostvars[media_relay].ansible_connection | default('') == 'ssh'
+          - hostvars[media_relay].ansible_host | default(media_relay) not in ['localhost','127.0.0.1','::1']
     - name: Allocate a fresh regression database even after an interrupted run
       when: metadata_action in ['api-test','media-test']
       block:

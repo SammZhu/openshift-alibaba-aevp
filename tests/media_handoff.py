@@ -22,7 +22,8 @@ def exercise(media, report, graph):
     # the isolated copy's pins, never expose a test switch in product code.
     for name in ("backend","persistence","fixtures","operator"):
         shutil.copytree(repo/name,lab/name,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
-    shutil.copyfile(repo/"media-handoff.yml",lab/"media-handoff.yml")
+    for name in ("media-handoff.yml","media-reconcile.yml"):
+        shutil.copyfile(repo/name,lab/name)
     policy = json.loads((lab/"policy").read_text())
     public = dict(policy["domains"]["apsara"])
     policy["domains"]["public"] = public
@@ -58,7 +59,7 @@ def exercise(media, report, graph):
         if action=="export":
             args.update(image_media=str(media),handoff_key=str(key))
         cli = Path(sys.executable).with_name("ansible-playbook")
-        run = subprocess.run([cli,"-i","localhost,","media-handoff.yml","-e",json.dumps(args)],
+        run = subprocess.run([cli,"-i","localhost,","media-reconcile.yml" if action=="compare" else "media-handoff.yml","-e",json.dumps(args)],
                              env=env,cwd=lab,text=True,capture_output=True,timeout=110)
         assert (run.returncode==0)==success,run.stdout[-1300:]+run.stderr[-400:]
     import media_acm_contract
@@ -67,6 +68,12 @@ def exercise(media, report, graph):
     key.unlink()
     media.rename(lab/"disconnected")
     play("verify")
+    play("compare",reconciliation_report=str(lab/"good.json"))
+    good = json.loads((lab/"good.json").read_text())
+    assert good["consistent"] and good["common"]==good["both"]>0
+    assert good["public"]["expected"]!=good["apsara"]["expected"]
+    play("compare",False,media_tenant="south")
+    play("compare",False,reconciliation_report=str(lab/"good.json"))
     if os.getenv("PGHOST","").startswith("/tmp/aevp-"):
         subprocess.run([sys.executable,"-E","-B","backend/media_handoff.py","attest","north",
                         str(lab/"one"),str(lab/"two"),str(trust)],cwd=lab,env=env,check=True,timeout=60)
@@ -84,6 +91,14 @@ def exercise(media, report, graph):
     old = obj.read_bytes()
     obj.chmod(0o600)
     obj.write_bytes(b"corrupt")
+    missing = next((lab/"one"/"objects").iterdir())
+    extra = missing.with_name("unexpected")
+    missing.rename(extra)
+    play("compare",False,reconciliation_report=str(lab/"bad.json"))
+    bad = json.loads((lab/"bad.json").read_text())
+    assert bad["public"]["missing"]==bad["public"]["extra"]==bad["apsara"]["corrupt"]==1
+    assert not bad["consistent"] and extra.exists()
+    extra.rename(missing)
     play("rebuild",False)
     assert not (lab/"rebuilt").exists()
     obj.write_bytes(old)

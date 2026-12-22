@@ -1,5 +1,4 @@
 """Authenticated cluster inventory and durable tenant-scoped offline notifications."""
-from datetime import timezone
 import fcntl
 import json
 import os
@@ -31,7 +30,7 @@ def validate(receiver=False):
     cfg = r.parse(os.environ["AEVP_CONTINUITY"])
     r.check(type(cfg) is dict and set(cfg) <= {"north", "south"})
     for account,row in cfg.items():
-        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays"})
+        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation"})
         if "feed" in row:
             f = row["feed"]
             r.fields(f, "path trust clusters")
@@ -44,6 +43,11 @@ def validate(receiver=False):
             import media_acm
             media_acm.mapping(row["acm"])
             r.check(set(row["acm"]["bindings"])==set(row["feed"]["clusters"]) and "checkpoint" in row)
+        if "reconciliation" in row:
+            r.check(Path(row["reconciliation"]).is_absolute())
+        if "offsite" in row:
+            r.check("checkpoint" in row and Path(row["offsite"]).is_absolute()
+                    and row["offsite"]!=row["checkpoint"]["directory"])
         if "checkpoint" in row:
             r.check("feed" in row)
             r.fields(row["checkpoint"],"directory trust")
@@ -57,6 +61,8 @@ def validate(receiver=False):
         if "gateway" in row:
             r.check(subs)
             media_gateway.validate(row["gateway"])
+        if "perSecond" in row:
+            r.check("gateway" in row and type(row["perSecond"]) is int and 1<=row["perSecond"]<=10)
         if "retentionDays" in row:
             r.check("gateway" in row and type(row["retentionDays"]) is int and 1<=row["retentionDays"]<=3650)
         if "spool" in row:
@@ -122,6 +128,10 @@ def feed(db, account, refresh=False):
         if new:
             if checkpoint:
                 r.check(media_checkpoint.current(account,checkpoint)==new[:2])
+                if "offsite" in row:
+                    mirror = dict(checkpoint,directory=row["offsite"])
+                    r.check(not Path(row["offsite"]).samefile(checkpoint["directory"]))
+                    r.check(media_checkpoint.current(account,mirror)==new[:2])
                 guard = "Matched"
             if refresh and (not old or new[0] > old[0]):
                 db.execute("""INSERT INTO media_feed(revision,stamp,expires,clusters,maintenance,rollback_keys)
@@ -136,7 +146,7 @@ def feed(db, account, refresh=False):
             state = "Blocked"
     except REJECT:
         state = "Blocked"
-    return dict(state=state, guard=guard, source="ACM" if "acm" in row else "File",
+    return dict(state=state, guard=guard, offsite="offsite" in row, source="ACM" if "acm" in row else "File",
                 revision=old[0] if old else 0, clusters=old[2] if old else 0,
                 expires=old[3].isoformat() if old else None), scope
 
@@ -178,37 +188,33 @@ def deliver(db, account):
     cfg = settings(account)
     if not cfg.get("subscriptions"):
         return
-    gateway = cfg.get("gateway")
-    route = r.digest(gateway["origin"]) if gateway else None
+    if "gateway" in cfg:
+        return  # Dedicated dispatchers own HTTPS.
     pairs = [(name,kind) for name,topics in cfg["subscriptions"].items() for kind in topics]
     rows = db.execute("""WITH first_pending AS (
         SELECT DISTINCT ON (o.subscription) o.alert,o.subscription
         FROM media_outbox o JOIN media_alerts a ON a.id=o.alert
         JOIN unnest(%s::text[],%s::text[]) s(name,topic)
           ON (o.subscription,a.kind)=(s.name,s.topic)
-        WHERE delivered IS NULL AND gateway IS NOT DISTINCT FROM %s ORDER BY o.subscription,o.alert
+        WHERE delivered IS NULL AND gateway IS NULL ORDER BY o.subscription,o.alert
     )
     SELECT o.alert,o.subscription,a.kind,a.detail,a.created
     FROM first_pending f JOIN media_outbox o USING(alert,subscription)
     JOIN media_alerts a ON a.id=o.alert
     WHERE o.delivered IS NULL AND o.due<=statement_timestamp()
-    FOR UPDATE OF o SKIP LOCKED""", (*map(list,zip(*pairs)),route))
+    FOR UPDATE OF o SKIP LOCKED""", tuple(map(list,zip(*pairs))))
     for ident,name,kind,detail,created in rows:
         try:
             packet = dict(format="aevp-event/v1", tenant=account, subscription=name, id=ident,
-                          kind=kind, detail=detail, created=created.astimezone(timezone.utc).isoformat() if gateway else created.isoformat())
-            receipt = None
-            if gateway:
-                receipt = media_gateway.send(gateway,packet)
-            else:
-                publish(Path(cfg["spool"])/account/name,packet)
+                          kind=kind, detail=detail, created=created.isoformat())
+            publish(Path(cfg["spool"])/account/name,packet)
         except REJECT:
             db.execute("""UPDATE media_outbox SET attempts=attempts+1,
                 due=clock_timestamp()+interval '5 seconds' * power(2,least(6,attempts))
                 WHERE alert=%s AND subscription=%s""", (ident,name))
         else:
-            db.execute("""UPDATE media_outbox SET delivered=clock_timestamp(),acknowledgement=%s
-                WHERE alert=%s AND subscription=%s""", (receipt,ident,name))
+            db.execute("""UPDATE media_outbox SET delivered=clock_timestamp()
+                WHERE alert=%s AND subscription=%s""", (ident,name))
 
 
 def measurements():
@@ -217,11 +223,21 @@ def measurements():
         return None
     try:
         doc = r.parse(r.read(path,4096))
-        r.fields(doc,"format synthetic files bytes hardlinks writeSeconds scanSeconds verifySeconds rtoSeconds rpoSeconds lostCanaries")
-        r.check(doc["format"]=="aevp-recovery/v1" and doc["synthetic"] is True)
+        schema = "format synthetic files bytes hardlinks writeSeconds scanSeconds verifySeconds rtoSeconds rpoSeconds lostCanaries"
+        timings = ["writeSeconds","scanSeconds","verifySeconds","rtoSeconds","rpoSeconds"]
+        if doc["format"]=="aevp-recovery/v2":
+            extra = ["transferSeconds","restoreSeconds","rehashSeconds","switchSeconds","restartSeconds"]
+            schema += " restoredFiles transport "+" ".join(extra)
+            timings += extra
+            r.check(doc["transport"] in ("local","ssh") and type(doc["restoredFiles"]) is int
+                    and doc["restoredFiles"]==doc["files"] and doc["hardlinks"]==(doc["files"]+9)//10)
+        else:
+            r.check(doc["format"]=="aevp-recovery/v1")
+        r.fields(doc,schema)
+        r.check(doc["synthetic"] is True)
         for field in ("files","bytes","hardlinks","lostCanaries"):
             r.check(type(doc[field]) is int and 0<=doc[field]<2**53)
-        for field in ("writeSeconds","scanSeconds","verifySeconds","rtoSeconds","rpoSeconds"):
+        for field in timings:
             r.check(type(doc[field]) in (float,int) and 0<=doc[field]<10**8)
         r.check(10000<=doc["files"]<=100000 and doc["bytes"]==4096*doc["files"])
         return doc
@@ -229,14 +245,41 @@ def measurements():
         return {"rejected":True}
 
 
+def reconciliation(account,cfg):
+    if "reconciliation" not in cfg:
+        return None
+    try:
+        row = r.parse(r.read(cfg["reconciliation"],4096,private=True))
+        r.fields(row,"format tenant inventory checked public apsara common both consistent")
+        r.check(row["format"]=="aevp-reconcile/v1" and row["tenant"]==account
+                and re.fullmatch(r.SHA,row["inventory"]) and type(row["checked"]) is int
+                and 0<=time.time()-row["checked"]<3600)
+        for key in ("common","both"):
+            r.check(type(row[key]) is int and 0<=row[key]<2**53)
+        ok = row["common"]==row["both"]
+        for domain in ("public","apsara"):
+            d = row[domain]
+            r.fields(d,"expected valid missing extra corrupt")
+            r.check(all(type(n) is int and 0<=n<2**53 for n in d.values())
+                    and d["expected"]==d["valid"]+d["missing"]+d["corrupt"]>0
+                    and row["both"]<=row["common"]<=d["expected"] and row["both"]<=d["valid"])
+            ok = ok and not (d["missing"]+d["extra"]+d["corrupt"])
+        r.check(row["consistent"] is ok)
+        return row
+    except REJECT:
+        return {"rejected":True}
+
+
 def status(db):
+    import media_dispatch
     account = tenant(db)
     cfg = settings(account)
     pending,retry,sent,acked = db.execute("""SELECT count(*) FILTER(WHERE delivered IS NULL),
-        count(*) FILTER(WHERE delivered IS NULL AND attempts>0),count(delivered),count(acknowledgement) FROM media_outbox""").fetchone()
+        count(*) FILTER(WHERE delivered IS NULL AND attempts>0 AND (lease IS NULL OR due<=now() OR attempts>1)),count(delivered),count(acknowledgement) FROM media_outbox""").fetchone()
     return dict(feed=feed(db,account)[0], subscriptions=settings(account).get("subscriptions", {}),
                 pending=pending,retry=retry,sent=sent,acked=acked,gateway="gateway" in cfg,
-                retentionDays=cfg.get("retentionDays"),measurements=measurements())
+                retentionDays=cfg.get("retentionDays"),measurements=measurements(),
+                reconciliation=reconciliation(account,cfg),dispatch=media_dispatch.monitor(db),perSecond=cfg.get("perSecond",2) if "gateway" in cfg else None)
 
 
 def sign(account, source, key_file, serial):

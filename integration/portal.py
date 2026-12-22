@@ -224,7 +224,15 @@ def batch_checks(browser):
 
     def exercise(cfg,source,blobs):
         report = lab/"recovery-report.json"
-        report.write_text(json.dumps(dict(format="aevp-recovery/v1",synthetic=True,files=10000,
+        import time
+        reconciliation = lab/"north-comparison.json"
+        domain = dict(expected=3,valid=3,missing=0,extra=0,corrupt=0)
+        reconciliation.write_text(json.dumps(dict(format="aevp-reconcile/v1",tenant="north",inventory="a"*64,
+            checked=int(time.time()),public=domain,apsara=dict(domain,valid=2,corrupt=1),common=2,both=2,consistent=False)))
+        reconciliation.chmod(0o600)
+        os.environ["AEVP_CONTINUITY"] = json.dumps(dict(north=dict(reconciliation=str(reconciliation))))
+        report.write_text(json.dumps(dict(format="aevp-recovery/v2",synthetic=True,files=10000,
+            restoredFiles=10000,transport="local",transferSeconds=1,restoreSeconds=4,rehashSeconds=1,switchSeconds=2,restartSeconds=3,
             bytes=40960000,hardlinks=1000,writeSeconds=2,scanSeconds=1,verifySeconds=3,
             rtoSeconds=36.5,rpoSeconds=17.5,lostCanaries=2)))
         os.environ["AEVP_MEDIA_MEASUREMENTS"] = str(report)
@@ -246,6 +254,15 @@ def batch_checks(browser):
         assert "离线接管演练" in page.locator("#media-pool").inner_text()
         assert "36.5 秒" in page.locator("#media-pool").inner_text()
         assert "17.5 秒" in page.locator("#media-pool").inner_text()
+        for label in ("全量恢复","本机传输","Portal 切换","跨域库存对账","损坏 1"):
+            assert label in page.locator("#media-pool").inner_text()
+        for change in (dict(checked=0),dict(tenant="south"),dict(consistent=True)):
+            data = json.loads(reconciliation.read_bytes())
+            original = reconciliation.read_bytes()
+            reconciliation.write_text(json.dumps(dict(data,**change)))
+            assert request()["planning"]["mediaStorage"]["pool"]["service"]["continuity"]["reconciliation"]=={"rejected":True}
+            reconciliation.write_bytes(original)
+        os.environ["AEVP_CONTINUITY"] = "{}"
         report.write_text('{"untrusted":"invalid"}')
         assert request()["planning"]["mediaStorage"]["pool"]["service"]["continuity"]["measurements"]=={"rejected":True}
         os.environ.pop("AEVP_MEDIA_MEASUREMENTS")

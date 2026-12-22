@@ -219,9 +219,42 @@ def exercise():
     with connect("aevp_a1") as db:
         assert not flow.status(db)["sent"] and flow.status(db)["feed"]["state"] == "Disabled"
     # Keep an older, still correctly signed snapshot and its backup for the takeover drill.
-    (lab/"guard-config.json").write_bytes(r.encode(dict(south=dict(feed=feed,checkpoint=conf["south"]["checkpoint"]))))
+    def witness(action,revision=6,success=True,digest="",target="recovered"):
+        opts = dict(media_continuity=conf,media_tenant="south",cluster_revision=revision,
+                    witness_action=action,witness_copy=str(lab/"offsite"),witness_digest=digest,
+                    witness_restore=str(lab/target))
+        result = subprocess.run([cli,"-i","localhost,","media-witness.yml","-e",json.dumps(opts)],
+                                env=dict(os.environ,LC_ALL="C.UTF-8"),capture_output=True,timeout=45)
+        assert (result.returncode==0)==success,result.stdout[-900:]
     sign(revision=6)
     approve(6)
+    witness("archive")
+    witness("archive",success=False)
+    witness("inspect")
+    witness("inspect",7,False)
+    remote = dict(conf["south"]["checkpoint"],directory=str(lab/"offsite"))
+    seal = media_checkpoint.snapshot("south",remote)["sha256"]
+    os.environ["AEVP_CONTINUITY"] = json.dumps(dict(south=dict(feed=feed,checkpoint=conf["south"]["checkpoint"],
+                                                              offsite=str(lab/"offsite"))))
+    oldest = min((lab/"offsite").iterdir())
+    good = oldest.read_bytes()
+    oldest.write_bytes(b"broken")
+    witness("inspect",success=False)
+    oldest.write_bytes(good)
+    checkpoint.rename(lab/"failed-drive")
+    with connect(space.database) as db:
+        assert flow.feed(db,"south",True)[0]["state"]=="Blocked"
+    witness("recover",success=False,digest="0"*64)
+    witness("recover",digest=seal)
+    conf["south"]["checkpoint"]["directory"]=str(lab/"recovered")
+    guard = dict(south=dict(feed=feed,checkpoint=conf["south"]["checkpoint"],offsite=str(lab/"offsite")))
+    (lab/"guard-config.json").write_bytes(r.encode(guard))
+    with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(guard)), connect(space.database) as db, db.transaction(force_rollback=True):
+        assert flow.feed(db,"south",True)[0]["guard"]=="Matched"
+        newest = max((lab/"offsite").iterdir())
+        newest.rename(lab/"missing")
+        assert flow.feed(db,"south",True)[0]["state"]=="Blocked"
+        (lab/"missing").rename(newest)
     packet.rename(lab/"latest.json")
     packet.write_bytes(historical)
     signer.unlink()
