@@ -44,7 +44,7 @@
         - ansible.builtin.include_tasks: transfer-drill.yml
         - name: Exercise fresh Portal sessions, media integrity and an approved change across restarts
           ansible.builtin.command:
-            argv: ["{{ ansible_playbook_python }}", tests/media_takeover.py, verify, "{{ lab }}", "{{ recovery_root.path }}"]
+            argv: ["{{ ansible_playbook_python }}", tests/media_takeover.py, verify, "{{ lab }}", "{{ recovery_root.path }}", "{{ recovery_round }}"]
             chdir: "{{ playbook_dir }}"
           register: takeover
         - ansible.builtin.debug:

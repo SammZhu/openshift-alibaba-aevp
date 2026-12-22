@@ -320,6 +320,10 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action==='redrive-alert'){
+    if(!confirm('已核对网关与订阅目标，允许该队首按原幂等键开启下一轮有限重试？'))return
+    return request(action,{id:value})
+  }
   if(action?.endsWith('-storage')){
     if(action==='release-storage'&&!confirm('将复核并永久删除该申请对应的一份本地缓存，确认执行？'))return
     return request(action,action==='request-storage'?{revision:value}:{id:value})

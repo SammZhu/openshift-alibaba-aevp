@@ -204,6 +204,8 @@ def exercise():
     approve(4)
     with connect(space.database) as db:
         assert media_pool.preview(db,space,cfg)["blocked"]
+        assert flow.feed(db,"south",True)[0]["state"]=="Blocked"
+        media_checkpoint.patrol(db,"south",service.transition)
         assert flow.feed(db,"south",True)[0]["state"]=="Verified"
         assert media_pool.preview(db,space,cfg)["item"]==item
     one["maintenance"]["digests"].append(key2)
@@ -247,10 +249,26 @@ def exercise():
     witness("recover",success=False,digest="0"*64)
     witness("recover",digest=seal)
     conf["south"]["checkpoint"]["directory"]=str(lab/"recovered")
-    guard = dict(south=dict(feed=feed,checkpoint=conf["south"]["checkpoint"],offsite=str(lab/"offsite")))
+    guard = dict(south=dict(feed=feed,checkpoint=conf["south"]["checkpoint"],offsite=str(lab/"offsite"),historyDigest=seal))
     (lab/"guard-config.json").write_bytes(r.encode(guard))
     with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(guard)), connect(space.database) as db, db.transaction(force_rollback=True):
+        def patrol():
+            media_checkpoint.patrol(db,"south",service.transition)
+            return flow.status(db)["patrol"]["state"]
+        assert patrol()=="Healthy"
         assert flow.feed(db,"south",True)[0]["guard"]=="Matched"
+        db.execute("UPDATE media_patrol SET inspected=now()-interval '121 seconds'")
+        assert flow.status(db)["patrol"]["state"]=="Stale"
+        assert flow.feed(db,"south",True)[0]["state"]=="Blocked"
+        oldest.write_bytes(b"invalid")
+        assert patrol()==patrol()=="ReplicaFault"
+        assert flow.feed(db,"south",True)[0]["state"]=="Blocked"
+        oldest.write_bytes(good)
+        assert patrol()=="Healthy"
+        assert db.execute("SELECT count(*) FROM media_alerts WHERE detail='CheckpointRestored'").fetchone()==(1,)
+        with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(south=dict(guard["south"],historyDigest="0"*64)))):
+            assert patrol()=="HistoryFault"
+        assert patrol()=="Healthy"
         newest = max((lab/"offsite").iterdir())
         newest.rename(lab/"missing")
         assert flow.feed(db,"south",True)[0]["state"]=="Blocked"

@@ -19,13 +19,38 @@
     content: "{{ transfer_clock.stdout }}"
     dest: "{{ lab }}/transfer-start"
     mode: '0600'
-- name: Transfer the complete local synthetic pack to the isolated receiver
+- name: Split the checked pack into immutable segments
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", tests/media_stream.py, split, "{{ recovery_root.path }}",
+           "{{ lab }}", "{{ outgoing.stat.checksum }}"]
+    chdir: "{{ playbook_dir }}"
+  register: split_pack
+- name: Exercise local prefix recovery in a new receiver
   when: media_relay is not defined
-  ansible.builtin.copy:
-    remote_src: true
-    src: "{{ lab }}/inventory.pack"
-    dest: "{{ recovery_root.path }}/incoming.pack"
-    mode: '0600'
+  block:
+    - name: Inject one process exit after syncing half a segment
+      when: media_cut | default(false) | bool
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/media_stream.py, receive, "{{ recovery_root.path }}",
+               "0", "{{ media_mib | default(64) }}", cut]
+        chdir: "{{ playbook_dir }}"
+      register: interrupted_copy
+      failed_when: interrupted_copy.rc != 75
+    - name: Validate retained bytes and pace the remaining copy
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/media_stream.py, receive, "{{ recovery_root.path }}",
+               "{{ part_index }}", "{{ media_mib | default(64) }}", resume]
+        chdir: "{{ playbook_dir }}"
+      register: local_parts
+      loop: "{{ split_pack.stdout | from_json }}"
+      loop_control:
+        label: "{{ item.name }}"
+        index_var: part_index
+      retries: 2
+      delay: 1
+      until: local_parts is succeeded
+    - ansible.builtin.assert:
+        that: not (media_cut | default(false) | bool) or local_parts.results[0].stdout | int == 8388608
 - name: Round-trip the synthetic pack through the explicitly selected SSH inventory node
   when: media_relay is defined
   block:
@@ -36,19 +61,15 @@
         prefix: aevp-transfer-
       delegate_to: "{{ media_relay }}"
       register: relay
-    - name: Send only the fixed synthetic byte stream
-      ansible.builtin.copy:
-        src: "{{ lab }}/inventory.pack"
-        dest: "{{ relay.path }}/sample.pack"
-        mode: '0600'
-      delegate_to: "{{ media_relay }}"
-    - name: Return the stream to a new local receiver and validate the transfer
-      ansible.builtin.fetch:
-        src: "{{ relay.path }}/sample.pack"
-        dest: "{{ recovery_root.path }}/incoming.pack"
-        flat: true
-        validate_checksum: true
-      delegate_to: "{{ media_relay }}"
+    - name: Transfer and verify one segment at a time without restarting previous segments
+      ansible.builtin.include_tasks: relay-chunk.yml
+      vars:
+        ansible_ssh_transfer_method: sftp
+        ansible_sftp_extra_args: "-l {{ (media_mib | default(64) | int) * 8192 }}"
+      loop: "{{ split_pack.stdout | from_json }}"
+      loop_control:
+        loop_var: segment
+        label: "{{ segment.name }}"
   always:
     - name: Remove only the allocated relay directory
       ansible.builtin.file:
@@ -56,6 +77,13 @@
         state: absent
       delegate_to: "{{ media_relay }}"
       when: relay.path is defined and relay.path is match('^/tmp/aevp-transfer-[a-zA-Z0-9_]+$')
+- name: Reject any changed segment or final digest before restoring
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", tests/media_stream.py, finish, "{{ recovery_root.path }}",
+           "{{ outgoing.stat.checksum }}", "{{ media_mib | default(64) }}",
+           "{{ 'ssh' if media_relay is defined else 'local' }}",
+           "{{ 0 if media_relay is defined else local_parts.results | map(attribute='stdout') | map('int') | sum }}"]
+    chdir: "{{ playbook_dir }}"
 - name: Rebuild every object and hardlink and verify the full restored tree
   ansible.builtin.command:
     argv: ["{{ ansible_playbook_python }}", tests/media_restore.py, "{{ lab }}", "{{ recovery_root.path }}",

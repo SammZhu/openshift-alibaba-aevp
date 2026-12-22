@@ -37,6 +37,15 @@
       ansible.builtin.assert:
         that: lab_name == ('web' if metadata_action == 'portal' else 'web-test-' ~ (portal_runtime | default('Standalone') | lower))
       when: metadata_action in ['portal','api-test']
+    - name: Validate recovery rounds and transfer limits before creating any lab
+      when: metadata_action == 'media-test'
+      ansible.builtin.assert:
+        that:
+          - media_rounds | default(1) | string is match('^[1-5]$')
+          - media_mib | default(64) | string is match('^[1-9][0-9]{0,2}$')
+          - media_mib | default(64) | int <= 512
+          - media_cut | default(false) | string | lower in ['true','false']
+          - media_relay is not defined or not (media_cut | default(false) | bool)
     - name: Require a dedicated SSH relay explicitly selected from the inventory
       when: metadata_action == 'media-test' and media_relay is defined
       ansible.builtin.assert:
@@ -246,7 +255,18 @@
               ansible.builtin.command:
                 argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab }}/data", -m, fast, -w, stop]
               register: source_stopped
-            - ansible.builtin.include_tasks: persistence/management-rebuild.yml
+            - name: Repeat isolated restores from the same frozen backup
+              ansible.builtin.include_tasks: persistence/recovery-round.yml
+              loop: "{{ range(1,(media_rounds | default(1) | int)+1) | list }}"
+              loop_control:
+                loop_var: recovery_round
+            - name: Summarize only completed and independently verified rounds
+              ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python }}", tests/media_rounds.py, "{{ lab }}", "{{ media_rounds | default(1) }}"]
+                chdir: "{{ playbook_dir }}"
+              register: distribution
+            - ansible.builtin.debug:
+                var: distribution.stdout
         - name: Start the isolated API or its integration tests
           ansible.builtin.include_tasks: backend/service.yml
           when: metadata_action in ['portal', 'api-test']

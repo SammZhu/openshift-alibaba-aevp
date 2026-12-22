@@ -94,6 +94,47 @@ def snapshot(account,cfg):
     return dict(tenant=account,revision=revision,records=len(files),sha256=h.hexdigest())
 
 
+def fingerprint(cfg):
+    return r.digest([cfg.get(k) for k in ("feed","checkpoint","offsite","historyDigest")])
+
+
+def health(db,cfg):
+    if "checkpoint" not in cfg:
+        return dict(state="Disabled")
+    row = db.execute("""SELECT state,revision,inspected,inspected BETWEEN now()-interval '120 seconds'
+                        AND clock_timestamp() FROM media_patrol WHERE config=%s""",(fingerprint(cfg),)).fetchone()
+    if not row:
+        return dict(state="Pending")
+    return dict(state=row[0] if row[3] else "Stale",revision=row[1],checked=row[2].isoformat())
+
+
+def patrol(db,account,transition):
+    import media_continuity as flow
+    cfg = flow.settings(account)
+    if "checkpoint" not in cfg:
+        return
+    checkpoint = cfg["checkpoint"]
+    revision = 0
+    state = "PrimaryFault"
+    try:
+        proof = snapshot(account,checkpoint)
+        revision = proof["revision"]
+        if "offsite" in cfg:
+            state = "ReplicaFault"
+            mirror = dict(checkpoint,directory=cfg["offsite"])
+            r.check(not Path(cfg["offsite"]).samefile(checkpoint["directory"]))
+            r.check(snapshot(account,mirror)==proof)
+        state = "HistoryFault"
+        r.check(proof["sha256"]==cfg.get("historyDigest",proof["sha256"]))
+        state = "Healthy"
+    except flow.REJECT:
+        pass
+    db.execute("""INSERT INTO media_patrol(config,state,revision) VALUES (%s,%s,%s)
+        ON CONFLICT(singleton) DO UPDATE SET config=excluded.config,state=excluded.state,
+        revision=excluded.revision,inspected=clock_timestamp()""",(fingerprint(cfg),state,revision))
+    transition(db,"Checkpoint",state,"Healthy")
+
+
 def protect(account,action,offsite,revision,approved,target):
     import media_continuity as flow
     cfg = flow.settings(account)["checkpoint"]

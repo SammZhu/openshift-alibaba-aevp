@@ -9,6 +9,7 @@ media_continuity:
       directory: /srv/aevp/witness/north
       trust: /srv/aevp/trust/witness.pem
     # Enable only after publishing the matching verified copy and comparison.
+    # historyDigest: replace-with-independently-approved-history-sha256
     # offsite: /mnt/independent/north/rev-42
     # reconciliation: /srv/aevp/reports/north-42.json
     acm:
@@ -37,7 +38,8 @@ media_continuity:
       ca: /srv/aevp/trust/alerts-ca.pem
       token: /srv/aevp/private/alerts-token
     subscriptions:
-      oncall: [Water, Feed, Recovery]
+      oncall: [Water, Feed, Recovery, Checkpoint, Backlog]
       audit: [Cleanup]
     perSecond: 2
+    backlog: {ageSeconds: 3600, pending: 100, attempts: 10}
     retentionDays: 90

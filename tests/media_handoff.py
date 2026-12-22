@@ -22,7 +22,7 @@ def exercise(media, report, graph):
     # the isolated copy's pins, never expose a test switch in product code.
     for name in ("backend","persistence","fixtures","operator"):
         shutil.copytree(repo/name,lab/name,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
-    for name in ("media-handoff.yml","media-reconcile.yml"):
+    for name in ("media-handoff.yml","media-reconcile.yml","media-remedy.yml"):
         shutil.copyfile(repo/name,lab/name)
     policy = json.loads((lab/"policy").read_text())
     public = dict(policy["domains"]["apsara"])
@@ -59,7 +59,7 @@ def exercise(media, report, graph):
         if action=="export":
             args.update(image_media=str(media),handoff_key=str(key))
         cli = Path(sys.executable).with_name("ansible-playbook")
-        run = subprocess.run([cli,"-i","localhost,","media-reconcile.yml" if action=="compare" else "media-handoff.yml","-e",json.dumps(args)],
+        run = subprocess.run([cli,"-i","localhost,","media-remedy.yml" if action=="repair" else "media-reconcile.yml" if action=="compare" else "media-handoff.yml","-e",json.dumps(args)],
                              env=env,cwd=lab,text=True,capture_output=True,timeout=110)
         assert (run.returncode==0)==success,run.stdout[-1300:]+run.stderr[-400:]
     import media_acm_contract
@@ -87,6 +87,8 @@ def exercise(media, report, graph):
     play("verify",False,media_tenant="south")
     play("verify",False,public_replica=str(lab/"two"),apsara_replica=str(lab/"one"))
     play("verify",False,handoff_trust=str(lab/"report"))
+    for item in ("one","two"):
+        shutil.copytree(lab/item,lab/(item+"-spare"))
     obj = next((lab/"two"/"objects").iterdir())
     old = obj.read_bytes()
     obj.chmod(0o600)
@@ -98,6 +100,27 @@ def exercise(media, report, graph):
     bad = json.loads((lab/"bad.json").read_text())
     assert bad["public"]["missing"]==bad["public"]["extra"]==bad["apsara"]["corrupt"]==1
     assert not bad["consistent"] and extra.exists()
+    assert bad["differences"]["public"]["missing"]==[missing.name]
+    assert bad["differences"]["apsara"]["corrupt"]==[obj.name]
+    assert "unexpected" not in str(bad)
+    request = lab/"remedy.json"
+    params = dict(public_donor=str(lab/"one-spare"),apsara_donor=str(lab/"two-spare"),
+                  remedy_destination=str(lab/"healed"),remedy_request=str(request),
+                  remedy_approval=str(lab/"approved"),remedy_trust=str(lab/"witness.pem"))
+    play("repair",remedy_action="plan",**params)
+    play("repair",False,remedy_action="apply",**params)
+    approved = r.fingerprint(json.loads(request.read_bytes()))
+    play("repair",False,remedy_action="approve",approved_plan="a"*64,remedy_signer=str(lab/"witness.key"),**params)
+    play("repair",False,remedy_action="approve",approved_plan=approved,remedy_signer=str(lab/"witness.key"),
+         **dict(params,remedy_destination=str(lab/"wrong")))
+    play("repair",remedy_action="approve",approved_plan=approved,remedy_signer=str(lab/"witness.key"),**params)
+    extra.rename(missing)
+    play("repair",False,remedy_action="apply",**params)
+    missing.rename(extra)
+    play("repair",remedy_action="apply",**params)
+    assert json.loads((lab/"healed/verified.json").read_bytes())["consistent"]
+    assert extra.exists() and obj.read_bytes()==b"corrupt"
+    play("repair",False,remedy_action="apply",**params)
     extra.rename(missing)
     play("rebuild",False)
     assert not (lab/"rebuilt").exists()

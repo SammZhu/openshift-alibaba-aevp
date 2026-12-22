@@ -10,6 +10,11 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Reject damaged transfer prefixes, segments and final digests
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/media_stream_contract.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/media_sync.py]
         chdir: "{{ playbook_dir }}"

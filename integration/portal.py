@@ -227,7 +227,8 @@ def batch_checks(browser):
         import time
         reconciliation = lab/"north-comparison.json"
         domain = dict(expected=3,valid=3,missing=0,extra=0,corrupt=0)
-        reconciliation.write_text(json.dumps(dict(format="aevp-reconcile/v1",tenant="north",inventory="a"*64,
+        reconciliation.write_text(json.dumps(dict(format="aevp-reconcile/v2",tenant="north",differences=dict(
+            public=dict(missing=[],extra=[],corrupt=[]),apsara=dict(missing=[],extra=[],corrupt=["b"*64])),inventory="a"*64,
             checked=int(time.time()),public=domain,apsara=dict(domain,valid=2,corrupt=1),common=2,both=2,consistent=False)))
         reconciliation.chmod(0o600)
         os.environ["AEVP_CONTINUITY"] = json.dumps(dict(north=dict(reconciliation=str(reconciliation))))
@@ -235,6 +236,12 @@ def batch_checks(browser):
             restoredFiles=10000,transport="local",transferSeconds=1,restoreSeconds=4,rehashSeconds=1,switchSeconds=2,restartSeconds=3,
             bytes=40960000,hardlinks=1000,writeSeconds=2,scanSeconds=1,verifySeconds=3,
             rtoSeconds=36.5,rpoSeconds=17.5,lostCanaries=2)))
+        sample = json.loads(report.read_bytes())
+        one = {k:sample[k] for k in ("transferSeconds","restoreSeconds","rehashSeconds","switchSeconds","restartSeconds")}
+        one.update(rebuildSeconds=25,resumedBytes=8388608)
+        sample.update(format="aevp-recovery/v3",rateMiB=16,parts=3,resumedBytes=8388608,rebuildSeconds=25,
+                      minimum=25,median=26,maximum=27,rounds=[one,dict(one,rebuildSeconds=27)])
+        report.write_text(json.dumps(sample))
         os.environ["AEVP_MEDIA_MEASUREMENTS"] = str(report)
         page=browser.new_page()
         def login(role):
@@ -254,8 +261,13 @@ def batch_checks(browser):
         assert "离线接管演练" in page.locator("#media-pool").inner_text()
         assert "36.5 秒" in page.locator("#media-pool").inner_text()
         assert "17.5 秒" in page.locator("#media-pool").inner_text()
-        for label in ("全量恢复","本机传输","Portal 切换","跨域库存对账","损坏 1"):
+        for label in ("全量恢复","本机传输","Portal 切换","跨域库存对账","损坏 1","检查点巡检","定位差异","重复重建","中位数 26.000"):
             assert label in page.locator("#media-pool").inner_text()
+        request("redrive-alert","viewer",{},403)
+        request("redrive-alert","engineer",{},403)
+        report.write_text(json.dumps(dict(sample,median=0)))
+        assert request()["planning"]["mediaStorage"]["pool"]["service"]["continuity"]["measurements"]=={"rejected":True}
+        report.write_text(json.dumps(sample))
         for change in (dict(checked=0),dict(tenant="south"),dict(consistent=True)):
             data = json.loads(reconciliation.read_bytes())
             original = reconciliation.read_bytes()
