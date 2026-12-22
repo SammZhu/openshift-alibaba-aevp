@@ -6,6 +6,8 @@
       - media_pool is not defined or (not sidecar and media_pool is match('^/') and media_policy is not defined)
       - portal_port | default(8765) | int >= 1024
       - portal_port | default(8765) | int <= 65535
+- ansible.builtin.include_tasks: continuity.yml
+  when: media_continuity is defined
 - name: Provision each independent tenant database
   ansible.builtin.include_tasks: tenant.yml
   loop: [aevp_a1, aevp_b2]
@@ -64,6 +66,7 @@
     chdir: "{{ playbook_dir }}"
   environment:
     AEVP_PG_BIN: "{{ pg_bin }}"
+    AEVP_CONTINUITY: "{{ media_continuity | default({}) | to_json }}"
     AEVP_MEDIA_REPLICAS: "{{ media_replicas | default(2) }}"
     AEVP_MEDIA_POOL: "{{ media_pool | default('') }}"
     AEVP_MEDIA_BATCH_NORTH: "{{ media_batch_north | default('') }}"

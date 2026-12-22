@@ -7,6 +7,7 @@ import time
 
 from psycopg.types.json import Jsonb
 import releases
+import media_continuity as continuity
 import media_pool as pool
 from media_store import require
 
@@ -27,11 +28,22 @@ def dependencies(db):
         JOIN media_pins p ON p.frozen=a.frozen WHERE t.state='Succeeded'
     )
     SELECT digest,position FROM deliveries WHERE position<=2
-    UNION SELECT digest,position FROM installs WHERE position<=2""").fetchall()
+    UNION SELECT digest,position FROM installs WHERE position<=2
+    UNION SELECT unnest(maintenance),1 FROM media_feed
+    UNION SELECT unnest(rollback_keys),2 FROM media_feed""").fetchall()
 
 
 def event(db, kind, detail):
-    db.execute("INSERT INTO media_alerts(kind,detail) VALUES (%s,%s)", (kind,detail))
+    ident, = db.execute("INSERT INTO media_alerts(kind,detail) VALUES (%s,%s) RETURNING id", (kind,detail)).fetchone()
+    continuity.enqueue(db, kind, ident)
+
+
+def transition(db, kind, detail, normal):
+    prior = db.execute("SELECT detail FROM media_alerts WHERE kind=%s ORDER BY id DESC LIMIT 1", (kind,)).fetchone()
+    if prior != (detail,):
+        event(db, kind, detail)
+        if prior and detail == normal:
+            event(db, "Recovery", kind+"Restored")
 
 
 def sample(db, space):
@@ -47,9 +59,7 @@ def sample(db, space):
     except (ValueError,OSError,KeyError,TypeError,pool.Conflict):
         db.execute("DELETE FROM media_capacity_sample")
         water = "Unavailable"
-    prior = db.execute("SELECT detail FROM media_alerts WHERE kind='Water' ORDER BY id DESC LIMIT 1").fetchone()
-    if prior != (water,):
-        event(db, "Water", water)
+    transition(db, "Water", water, "Normal")
 
 
 def summary(db):
@@ -60,7 +70,7 @@ def summary(db):
     checks = db.execute("""SELECT id,state,verified,epoch FROM media_checks
         ORDER BY (state IN ('Queued','Verifying','Committing')) DESC,updated DESC LIMIT 8""")
     receipt = db.execute("SELECT receipt,verified FROM media_transfers ORDER BY verified DESC LIMIT 1").fetchone()
-    return dict(handoff=dict(domains=receipt[0],verified=receipt[1].isoformat()) if receipt else None,
+    return dict(continuity=continuity.status(db), handoff=dict(domains=receipt[0],verified=receipt[1].isoformat()) if receipt else None,
                 windows=[dict(hour=h.isoformat(),hits=x,fills=y,saved=z) for h,x,y,z in windows],
                 alerts=[dict(kind=k,detail=d,at=t.isoformat()) for k,d,t in alerts],
                 current=sum(p==1 for _,p in deps),rollback=sum(p==2 for _,p in deps),
@@ -158,8 +168,13 @@ def cycle(space, node, monitor=False, stopped=lambda: False):
             return False
         if monitor:
             with db.transaction():
+                state = continuity.feed(db,space.account,True)[0]["state"]
+                if state != "Disabled":
+                    transition(db,"Feed",state,"Verified")
                 sample(db, space)
         process(db, space, node, stopped)
+        with db.transaction():
+            continuity.deliver(db, space.account)
         return True
 
 

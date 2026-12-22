@@ -33,7 +33,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 - capacity 为共享池字节上限，reserve 为文件系统安全余量，tenants 中 quota 为各租户上限。示例为 400 GiB、40 GiB、各 250 GiB。按实际磁盘调整，剩余空间小于余量时新增额度为零。共享上限允许小于配额总和。原批次的 capacity 和 reserve 同时生效。
 - warning、critical 是百分比，须满足 0 < warning < critical ≤ 100。retentionSeconds 至少 3600，graceSeconds 至少 60。示例保留 30 天，批准后等待 24 小时。
-- 每个租户的 maintenance、rollback、audit 分别列出在用集群维护、回滚及审计所需的全部文件摘要，用 64 位小写十六进制，不带前缀。须包含依赖层和工具。本服务自动纳入成功批次的当前和上一版文件图，以及成功安装记录的冻结引用。外部集群或旧批次缺少记录时仍由管理员补全。任何一项不确定都保持 cleanup 为 false。独立审计库不参与回收。
+- 每个租户的 maintenance、rollback、audit 分别列出在用集群维护、回滚及审计所需的全部文件摘要，用 64 位小写十六进制，不带前缀。须包含依赖层和工具。本服务自动纳入成功批次的当前和上一版文件图，以及成功安装记录的冻结引用。外部集群可配置[签名清单自动导入](MEDIA-CONTINUITY.md)。未接入的集群或旧批次缺少记录时仍由管理员补全。任何一项不确定都保持 cleanup 为 false。独立审计库不参与回收。
 
 批量入库先按[批次指南](MEDIA-BATCH.md)准备信任根、报告、索引和变量，新建输出文件。在已设置该页环境变量的终端执行以下两条命令。首条与启动时必须使用相同策略，指纹会随策略变化。south 使用独立变量文件和 media_batch_south。启用共享池后禁止同时使用单文件 media_policy 或 media_inventory=import，新增内容走批次审批。
 

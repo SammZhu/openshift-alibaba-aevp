@@ -266,7 +266,7 @@ jobs:
   offline:
     name: Operator, ACM, installation plans and Chrome
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v6
         with:
@@ -323,6 +323,11 @@ jobs:
         run: ansible-playbook -i localhost, verify-releases.yml
       - name: Exercise media adapters, cross-process leases and reference protection
         run: ansible-playbook -i localhost, verify-operator-media.yml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: media-inventory-benchmark
+          path: artifacts/media-benchmark.json
+          if-no-files-found: error
       - name: Verify real pinned sources, signing, execution isolation and deployment gates
         run: ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PWD/.ansible/projects" -e "candidate_root=$PWD/.ansible/candidates" -e test_sdk=true
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows

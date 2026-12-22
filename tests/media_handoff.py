@@ -85,7 +85,28 @@ def exercise(media, report, graph):
     play("rebuild",False)
     assert not (lab/"rebuilt").exists()
     obj.write_bytes(old)
+    # Kill only a disposable copy after one durable object and a torn write.
+    helper = lab/"backend/media_handoff.py"
+    clean = helper.read_text()
+    helper.write_text(clean.replace("            sync_dir(path.parent)",
+        "            sync_dir(path.parent)\n            tmp.write_bytes(b'torn')\n            os._exit(71)"))
+    play("rebuild",False)
+    helper.write_text(clean)
+    stage, = lab.glob(".aevp-restore-*")
+    retained, = [p for p in (stage/"public").rglob("*") if p.is_file()]
+    original = retained.read_bytes()
+    inode = retained.stat().st_ino
+    assert (stage/".partial").read_bytes()==b"torn" and not (lab/"rebuilt").exists()
+    retained.chmod(0o600)
+    retained.write_bytes(b"damaged")
+    retained.chmod(0o440)
+    play("rebuild",False)
+    assert not (lab/"rebuilt").exists()
+    retained.chmod(0o600)
+    retained.write_bytes(original)
+    retained.chmod(0o440)
     play("rebuild")
+    assert (lab/"rebuilt"/retained.relative_to(stage)).stat().st_ino==inode and not stage.exists()
     play("rebuild",False)
     (lab/"disconnected").rename(media)
     for src in media.rglob("*"):

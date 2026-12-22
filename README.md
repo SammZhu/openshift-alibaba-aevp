@@ -20,6 +20,8 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
+**[外部集群依赖和通知](docs/MEDIA-CONTINUITY.md)**　源码 Portal 可自动导入管理员签名的公有云和 Apsara 维护、回滚清单，并向本地订阅目录投递告警和恢复通知。外部清单异常会暂停清理。按[回归前提](docs/MEDIA-RECOVERY.md#回归入口)准备后，执行 `ansible-playbook -i localhost, verify-operator-media.yml`，验证 25,000 条合成库存、四进程竞争、接收端中断恢复和双租户管理平台离线接管。该演练不连接客户集群或企业消息系统。
+
 **[双域交接与管理平台重建演练](docs/MEDIA-RECOVERY.md)**　准备机用 `media-handoff.yml` 分别签发公有云和 Apsara 副本，接收端离线验签并重建介质目录。用 `management-rebuild.yml` 在新临时数据库验证管理备份。Portal 展示交接回执、维护和回滚依赖、小时增量及告警。启用共享池后，本机校验副本竞争领取回收任务，提交中断只对账。跨节点调度和生产切换待现场验证。
 
 **[共享容量与清理](docs/MEDIA-POOL.md)**　源码 Portal 在「版本与介质」查看租户配额、池水位、峰值预留和复用率。先按[控制台指南](docs/OPERATIONS.md#项目控制台)准备 PostgreSQL，再运行 `ansible-playbook -i localhost, verify-operator-media.yml`。通过 `media_pool` 启用两租户共享配额，示例只读。回收须独立审批、等待宽限期并由原申请人复核执行。故障演练覆盖库存重建和缺失链接恢复。

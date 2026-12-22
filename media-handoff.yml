@@ -60,17 +60,11 @@
     - name: Restore an independent management host media tree
       when: handoff_action == 'rebuild'
       block:
-        - name: Allocate a private sibling of the new tree
-          ansible.builtin.tempfile:
-            state: directory
-            path: "{{ handoff_destination | dirname }}"
-            prefix: .aevp-restore-
-          register: restore_stage
         - name: Reconstruct only graph-authorized paths and verify their bytes
           ansible.builtin.command:
             argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_handoff.py, rebuild,
                    "{{ media_tenant }}", "{{ item }}", "{{ replicas[item] }}", "{{ handoff_trust }}",
-                   "{{ restore_stage.path }}/{{ item }}", ""]
+                   "{{ handoff_destination }}", "{{ (receipts.results[0].stdout | from_json).inventory }}"]
             chdir: "{{ playbook_dir }}"
           loop: [public, apsara]
           register: rebuilt
@@ -81,17 +75,9 @@
         - name: Publish only the complete new layout
           ansible.builtin.command:
             argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_handoff.py, publish,
-                   "{{ restore_stage.path }}", "{{ handoff_destination }}"]
+                   "{{ media_tenant }}", public, "{{ public_replica }}", "{{ handoff_trust }}",
+                   "{{ handoff_destination }}", "{{ (receipts.results[0].stdout | from_json).inventory }}"]
             chdir: "{{ playbook_dir }}"
-      always:
-        - name: Discard only private, unpublished staging data
-          ansible.builtin.file:
-            path: "{{ restore_stage.path }}"
-            state: absent
-          when:
-            - restore_stage.path is defined
-            - restore_stage.path | dirname == handoff_destination | dirname
-            - (restore_stage.path | basename).startswith('.aevp-restore-')
     - name: Report non-secret fingerprint and size for both domains
       ansible.builtin.debug:
         msg: "{{ item.stdout | from_json }}"

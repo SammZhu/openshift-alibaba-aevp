@@ -1,0 +1,21 @@
+---
+- name: Allocate the new synthetic workspace without old sessions
+  ansible.builtin.file:
+    path: "{{ recovery_root.path }}/{{ recovery_tenant }}"
+    state: directory
+    mode: '0700'
+- name: Recover local Git history without a remote
+  ansible.builtin.command:
+    argv: [git, clone, --no-local, --branch, main, "{{ lab }}/{{ recovery_tenant }}.bundle",
+           "{{ recovery_root.path }}/{{ recovery_tenant }}/git"]
+- ansible.builtin.command:
+    argv: [git, remote, remove, origin]
+    chdir: "{{ recovery_root.path }}/{{ recovery_tenant }}/git"
+- name: Reinstate only disposable test keys from the independent identity copy
+  ansible.builtin.copy:
+    src: "{{ lab }}/vault/{{ recovery_tenant }}/{{ item }}"
+    dest: "{{ recovery_root.path }}/{{ recovery_tenant }}/{{ item }}"
+    remote_src: true
+    mode: '0600'
+  no_log: true
+  loop: [preflight.key, preflight.pem]

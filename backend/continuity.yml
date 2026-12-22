@@ -1,0 +1,19 @@
+---
+- name: Validate tenant subscription and inventory sources before launching replicas
+  when: media_continuity is defined
+  block:
+    - ansible.builtin.assert:
+        that: media_pool is defined and media_continuity is mapping
+    - ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_continuity.py]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        AEVP_CONTINUITY: "{{ media_continuity | to_json }}"
+      changed_when: false
+    - name: Prepare only declared tenant notification directories
+      ansible.builtin.include_tasks: subscriptions.yml
+      loop: "{{ media_continuity | dict2items }}"
+      loop_control:
+        loop_var: channel
+        label: "{{ channel.key }}"
+      when: channel.value.subscriptions | default({}) | length > 0

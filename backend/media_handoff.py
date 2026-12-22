@@ -1,4 +1,6 @@
 """Bounded file primitives for the Ansible dual-domain handoff. No database access."""
+from collections import Counter
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 import media_worker as worker
 import readiness
-from releases import check, encode, fields, parse, read
+from releases import digest, check, encode, fields, parse, read
 
 
 def contract(tenant, domain):
@@ -67,11 +69,10 @@ def verify(source, trust, body, graph):
 def operate(action,tenant,domain,source,trust,output=None,signer=None):
     body,graph,layout = contract(tenant,domain)
     directory(source)
-    if action in ("verify","rebuild"):
+    if action=="verify":
         verify(source,trust,body,graph)
-        if action=="verify":
-            return body
-    check(action in ("export","rebuild"))
+        return body
+    check(action=="export")
     directory(output.parent)
     check(output.name not in ("",".","..") and output.is_absolute() and output.resolve()==output)
     check(output.parent.stat().st_uid==os.getuid() and not os.path.lexists(output)
@@ -79,40 +80,115 @@ def operate(action,tenant,domain,source,trust,output=None,signer=None):
           and shutil.disk_usage(output.parent).free > body["bytes"])
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         staging = Path(tmp)
-        if action=="export":
-            check(not signer.is_relative_to(source) and not signer.is_relative_to(output))
-            private = serialization.load_pem_private_key(read(signer,8192,private=True),password=None)
-            check(isinstance(private,Ed25519PrivateKey) and signer.stat().st_mode & 0o077 == 0)
-            (staging/"objects").mkdir(mode=0o700)
-            for key,(size,name) in graph.items():
-                clone(source/name,staging/"objects"/key,key,size)
-            packet = dict(body=body,signature=private.sign(encode(body)).hex())
-            (staging/"transfer.json").write_bytes(encode(packet))
-            verify(staging,trust,body,graph)
-        else:
-            first = {}
-            for name,key in layout.items():
-                dest = staging/name
-                dest.parent.mkdir(parents=True,mode=0o700,exist_ok=True)
-                if key in first:
-                    os.link(first[key],dest)
-                else:
-                    clone(source/"objects"/key,dest,key,graph[key][0])
-                    first[key]=dest
-            # The requested final directory is itself public or apsara.
-            staging = staging/domain
+        check(not signer.is_relative_to(source) and not signer.is_relative_to(output))
+        private = serialization.load_pem_private_key(read(signer,8192,private=True),password=None)
+        check(isinstance(private,Ed25519PrivateKey) and signer.stat().st_mode & 0o077 == 0)
+        (staging/"objects").mkdir(mode=0o700)
+        for key,(size,name) in graph.items():
+            clone(source/name,staging/"objects"/key,key,size)
+        packet = dict(body=body,signature=private.sign(encode(body)).hex())
+        (staging/"transfer.json").write_bytes(encode(packet))
+        verify(staging,trust,body,graph)
         check(contract(tenant,domain)[0]==body and not os.path.lexists(output))
         staging.rename(output)
     return body
 
 
-def publish(src,dest):
-    directory(src)
+def sync_dir(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def inspect_tree(root, layout, graph, complete):
+    expected = {root/name for name in layout}
+    dirs = {parent for p in expected for parent in p.parents if root in parent.parents}
+    found = set()
+    links = Counter()
+    expected_links = {}
+    for path in root.rglob("*"):
+        st = path.lstat()
+        check(st.st_uid == os.getuid() and not path.is_symlink())
+        if path.is_dir():
+            check(path in dirs)
+            directory(path)
+        else:
+            check(path in expected and stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode)==0o440)
+            key = layout[str(path.relative_to(root))]
+            check(worker.verify_file(path,key,lambda: None)==graph[key][0])
+            found.add(path)
+            node = (st.st_dev,st.st_ino)
+            links[node] += 1
+            expected_links[node] = st.st_nlink
+    check(links == expected_links)
+    if complete:
+        check(found==expected)
+        for folder in sorted(dirs, key=lambda p: -len(p.parts)):
+            sync_dir(folder)
+        sync_dir(root)
+
+
+def receive(action,tenant,domain,source,trust,dest,stamp):
     directory(dest.parent)
-    check(dest.parent.stat().st_uid==os.getuid() and src.parent==dest.parent and src.name.startswith(".aevp-restore-")
-          and {f.name for f in src.iterdir()}==set(readiness.DOMAINS)
-          and not os.path.lexists(dest) and dest.name not in (".",".."))
-    src.rename(dest)
+    check(dest.parent.stat().st_uid==os.getuid() and not os.path.lexists(dest) and dest.name not in ("",".","..")
+          and dest.resolve()==dest and not dest.is_relative_to(source))
+    stage = dest.parent/(".aevp-restore-"+digest([tenant,stamp,dest.name]))
+    lock = os.open(dest.parent,os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        check(not os.path.lexists(dest))
+        check(not stage.is_relative_to(source) and not source.is_relative_to(stage))
+        stage.mkdir(mode=0o700,exist_ok=True)
+        directory(stage)
+        check(stage.stat().st_uid==os.getuid() and not stage.stat().st_mode & 0o077)
+        if action=="publish":
+            check({p.name for p in stage.iterdir()}==set(readiness.DOMAINS))
+            for name in readiness.DOMAINS:
+                body,graph,layout = contract(tenant,name)
+                check(body["inventory"]==stamp)
+                directory(stage/name)
+                inspect_tree(stage/name,{k.split("/",1)[1]:v for k,v in layout.items()},graph,True)
+            check(not os.path.lexists(dest))
+            sync_dir(stage)
+            stage.rename(dest)
+            sync_dir(dest.parent)
+            return {}
+        check(action=="rebuild")
+        body,graph,layout = contract(tenant,domain)
+        check(body["inventory"]==stamp)
+        verify(source,trust,body,graph)
+        root = stage/domain
+        root.mkdir(mode=0o700,exist_ok=True)
+        directory(root)
+        layout = {k.split("/",1)[1]:v for k,v in layout.items()}
+        # A crash may leave exactly one unpublished copy. Never follow or truncate it.
+        tmp = stage/".partial"
+        if os.path.lexists(tmp):
+            st = tmp.lstat()
+            check(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1)
+            tmp.unlink()
+        inspect_tree(root,layout,graph,False)
+        first = {key:root/name for name,key in layout.items() if (root/name).exists()}
+        check(shutil.disk_usage(stage).free > sum(graph[k][0] for k in graph if k not in first))
+        for name,key in layout.items():
+            path = root/name
+            if path.exists():
+                continue
+            path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            if key in first:
+                os.link(first[key],path)
+            else:
+                clone(source/"objects"/key,tmp,key,graph[key][0])
+                tmp.rename(path)
+                first[key]=path
+            sync_dir(path.parent)
+        inspect_tree(root,layout,graph,True)
+        check(contract(tenant,domain)[0]==body)
+        return body
+    finally:
+        os.close(lock)
 
 
 def attest(tenant, public, apsara, trust):
@@ -129,8 +205,9 @@ def attest(tenant, public, apsara, trust):
 
 if __name__=="__main__":
     try:
-        if sys.argv[1]=="publish":
-            publish(*map(Path,sys.argv[2:]))
+        if sys.argv[1] in ("publish","rebuild"):
+            mode,tenant,domain,src,trust,dest,stamp = sys.argv[1:]
+            print(json.dumps(receive(mode,tenant,domain,Path(src),Path(trust),Path(dest),stamp)))
             sys.exit(0)
         if sys.argv[1]=="attest":
             attest(sys.argv[2],*map(Path,sys.argv[3:]))

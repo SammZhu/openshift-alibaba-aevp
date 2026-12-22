@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -63,4 +63,14 @@ assert any("management-rebuild.yml" in c and "recovery_manifest_sha256=$MANIFEST
 assert any("portal.yml" in c and "media_replicas=2" in c and "media_pool=$POOL" in c for c in examples)
 for name in ["media-handoff.yml","management-rebuild.yml","persistence/management-rebuild.yml"]:
     assert yaml.safe_load((root/name).read_text())
+guide=(root/"docs/MEDIA-CONTINUITY.md").read_text()
+commands=[shlex.split(line) for line in guide.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ansible-playbook ")]
+assert any({"media-dependencies.yml","@$CONTINUITY","media_tenant=north","cluster_source=$SOURCE",
+            "cluster_signer=$SIGNER","cluster_revision=$REVISION"}<=set(c) for c in commands)
+assert any({"portal.yml","media_pool=$POOL","@$CONTINUITY"}<=set(c) for c in commands)
+example=yaml.safe_load((root/"backend/media-continuity.example.yml").read_text())["media_continuity"]["north"]
+assert set(example["feed"]["clusters"])==set(yaml.safe_load(guide.split("```json")[1].split("```")[0]))
+assert {"oncall","audit"}==set(example["subscriptions"])
+assert "AEVP_CONTINUITY" in (root/"backend/service.yml").read_text()
+assert "backend/media_continuity.py" in (root/"backend/continuity.yml").read_text()
 print("PASS: documented playbooks and",len(actions),"field actions")
