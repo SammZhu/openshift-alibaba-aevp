@@ -152,7 +152,7 @@ with connect(south.database) as db:
     assert service.cycle(south,"replacement",True)
     deny(service.fence,db,token,"Verifying",0)
 monitor = state()["service"]
-assert monitor["checks"][ref["id"]]["state"]=="Completed" and monitor["checks"][ref["id"]]["epoch"]==2
+assert (monitor["checks"][ref["id"]]["state"],monitor["checks"][ref["id"]]["epoch"])==("Completed",2), monitor["checks"][ref["id"]]
 assert monitor["windows"] and monitor["alerts"][0]["detail"]=="Released"
 assert not target.exists() and state()["tasks"][0]["phase"] == "Released"
 deny(act,"release",ref)

@@ -223,6 +223,11 @@ def batch_checks(browser):
     from media_batches import fixture
 
     def exercise(cfg,source,blobs):
+        report = lab/"recovery-report.json"
+        report.write_text(json.dumps(dict(format="aevp-recovery/v1",synthetic=True,files=10000,
+            bytes=40960000,hardlinks=1000,writeSeconds=2,scanSeconds=1,verifySeconds=3,
+            rtoSeconds=36.5,rpoSeconds=17.5,lostCanaries=2)))
+        os.environ["AEVP_MEDIA_MEASUREMENTS"] = str(report)
         page=browser.new_page()
         def login(role):
             page.goto(server.origin)
@@ -236,6 +241,14 @@ def batch_checks(browser):
         assert "双域交接回执" in page.locator("#media-activity").inner_text()
         assert "外部集群依赖" in page.locator("#media-pool").inner_text()
         assert "离线通知" in page.locator("#media-pool").inner_text()
+        assert "独立检查点" in page.locator("#media-pool").inner_text()
+        assert "已确认消费" in page.locator("#media-pool").inner_text()
+        assert "离线接管演练" in page.locator("#media-pool").inner_text()
+        assert "36.5 秒" in page.locator("#media-pool").inner_text()
+        assert "17.5 秒" in page.locator("#media-pool").inner_text()
+        report.write_text('{"untrusted":"invalid"}')
+        assert request()["planning"]["mediaStorage"]["pool"]["service"]["continuity"]["measurements"]=={"rejected":True}
+        os.environ.pop("AEVP_MEDIA_MEASUREMENTS")
         assert "告警与恢复事件" in page.locator("#media-activity").inner_text()
         assert "只读，回收已关闭" in page.locator("#media-pool").inner_text()
         assert not page.locator("[data-action=request-storage]").count()

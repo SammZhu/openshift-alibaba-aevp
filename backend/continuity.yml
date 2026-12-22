@@ -16,4 +16,4 @@
       loop_control:
         loop_var: channel
         label: "{{ channel.key }}"
-      when: channel.value.subscriptions | default({}) | length > 0
+      when: channel.value.spool is defined

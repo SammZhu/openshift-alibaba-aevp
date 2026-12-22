@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -73,4 +73,19 @@ assert set(example["feed"]["clusters"])==set(yaml.safe_load(guide.split("```json
 assert {"oncall","audit"}==set(example["subscriptions"])
 assert "AEVP_CONTINUITY" in (root/"backend/service.yml").read_text()
 assert "backend/media_continuity.py" in (root/"backend/continuity.yml").read_text()
+assurance=(root/"docs/MEDIA-ASSURANCE.md").read_text()
+commands=[set(shlex.split(line)) for line in assurance.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ansible-playbook ")]
+for required in [
+    {"media-dependencies.yml","@$ASSURANCE","@$READER","cluster_signer=$SIGNER","cluster_revision=$REVISION","media_tenant=north"},
+    {"media-checkpoint.yml","@$ASSURANCE","checkpoint_signer=$WITNESS","approved_sha256=$APPROVED","cluster_revision=$REVISION","media_tenant=north"},
+    {"portal.yml","media_pool=$POOL","@$ASSURANCE"},
+    {"portal.yml","media_measurements=$MEASUREMENTS"},
+    {"verify-operator-media.yml","media_file_count=10000"}]:
+    assert any(required<=args for args in commands),required
+sample=yaml.safe_load((root/"backend/media-assurance.example.yml").read_text())["media_continuity"]["north"]
+assert set(sample["feed"]["clusters"])==set(sample["acm"]["bindings"])
+assert set(yaml.safe_load((root/"backend/acm-reader.example.yml").read_text())["acm_reader"])=={"origin","ca","token"}
+for file,keyword in [("backend/service.yml","AEVP_MEDIA_MEASUREMENTS"),("metadata.yml","media_file_count"),
+                     ("media-dependencies.yml","backend/media_acm.py"),("media-checkpoint.yml","backend/media_checkpoint.py")]:
+    assert keyword in (root/file).read_text()
 print("PASS: documented playbooks and",len(actions),"field actions")

@@ -1,0 +1,39 @@
+---
+media_continuity:
+  north:
+    feed:
+      path: /srv/aevp/feeds/north.json
+      trust: /srv/aevp/trust/producer.pem
+      clusters: [public/demo, apsara/lab]
+    checkpoint:
+      directory: /srv/aevp/witness/north
+      trust: /srv/aevp/trust/witness.pem
+    acm:
+      trust: /srv/aevp/trust/readiness.pem
+      bindings:
+        public/demo:
+          uid: replace-public-uid
+          arch: amd64
+          maintenance:
+            report: /srv/aevp/current/payload.json
+            index: /srv/aevp/current/index.json
+          rollback:
+            report: /srv/aevp/previous/payload.json
+            index: /srv/aevp/previous/index.json
+        apsara/lab:
+          uid: replace-apsara-uid
+          arch: amd64
+          maintenance:
+            report: /srv/aevp/current/payload.json
+            index: /srv/aevp/current/index.json
+          rollback:
+            report: /srv/aevp/previous/payload.json
+            index: /srv/aevp/previous/index.json
+    gateway:
+      origin: https://alerts.example.invalid
+      ca: /srv/aevp/trust/alerts-ca.pem
+      token: /srv/aevp/private/alerts-token
+    subscriptions:
+      oncall: [Water, Feed, Recovery]
+      audit: [Cleanup]
+    retentionDays: 90

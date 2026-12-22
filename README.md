@@ -20,6 +20,8 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
+**[ACM 只读采集与接管测量](docs/MEDIA-ASSURANCE.md)**　源码 Portal 可按集群绑定核对维护和回滚文件图，结合数据库外独立签名检查点阻断旧清单。可选 HTTPS 告警网关支持消费确认和保留策略。按[回归前提](docs/MEDIA-RECOVERY.md#回归入口)准备后，执行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000`，查看真实文件统计及 RTO、RPO 对照测量。回归使用回环服务和合成数据。
+
 **[外部集群依赖和通知](docs/MEDIA-CONTINUITY.md)**　源码 Portal 可自动导入管理员签名的公有云和 Apsara 维护、回滚清单，并向本地订阅目录投递告警和恢复通知。外部清单异常会暂停清理。按[回归前提](docs/MEDIA-RECOVERY.md#回归入口)准备后，执行 `ansible-playbook -i localhost, verify-operator-media.yml`，验证 25,000 条合成库存、四进程竞争、接收端中断恢复和双租户管理平台离线接管。该演练不连接客户集群或企业消息系统。
 
 **[双域交接与管理平台重建演练](docs/MEDIA-RECOVERY.md)**　准备机用 `media-handoff.yml` 分别签发公有云和 Apsara 副本，接收端离线验签并重建介质目录。用 `management-rebuild.yml` 在新临时数据库验证管理备份。Portal 展示交接回执、维护和回滚依赖、小时增量及告警。启用共享池后，本机校验副本竞争领取回收任务，提交中断只对账。跨节点调度和生产切换待现场验证。

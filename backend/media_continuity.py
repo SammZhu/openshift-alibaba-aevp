@@ -1,4 +1,5 @@
 """Authenticated cluster inventory and durable tenant-scoped offline notifications."""
+from datetime import timezone
 import fcntl
 import json
 import os
@@ -11,13 +12,14 @@ import time
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 import releases as r
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import media_checkpoint
+import media_gateway
 
 REJECT = (OSError, ValueError, TypeError, KeyError, InvalidSignature, UnsupportedAlgorithm,
-          OverflowError, RecursionError, RuntimeError)
+          OverflowError, RecursionError, RuntimeError, IndexError, AttributeError)
 TOPICS = {"Water", "Feed", "Recovery", "Cleanup"}
 
 
@@ -29,7 +31,7 @@ def validate(receiver=False):
     cfg = r.parse(os.environ["AEVP_CONTINUITY"])
     r.check(type(cfg) is dict and set(cfg) <= {"north", "south"})
     for account,row in cfg.items():
-        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool"})
+        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays"})
         if "feed" in row:
             f = row["feed"]
             r.fields(f, "path trust clusters")
@@ -38,12 +40,26 @@ def validate(receiver=False):
                     and len(f["clusters"]) == len(set(f["clusters"]))
                     and all(re.fullmatch("(public|apsara)/[a-z0-9][a-z0-9.-]{0,127}", v)
                             for v in f["clusters"]))
+        if "acm" in row:
+            import media_acm
+            media_acm.mapping(row["acm"])
+            r.check(set(row["acm"]["bindings"])==set(row["feed"]["clusters"]) and "checkpoint" in row)
+        if "checkpoint" in row:
+            r.check("feed" in row)
+            r.fields(row["checkpoint"],"directory trust")
+            if receiver:
+                media_checkpoint.validate(row["checkpoint"])
         subs = row.get("subscriptions", {})
-        r.check(type(subs) is dict and len(subs) <= 16 and bool(subs) == ("spool" in row))
+        r.check(type(subs) is dict and len(subs) <= 16 and int("spool" in row)+int("gateway" in row)==int(bool(subs)))
         for name, topics in subs.items():
             r.check(re.fullmatch("[a-z][a-z0-9-]{0,31}", name) and type(topics) is list
                     and topics and len(topics)==len(set(topics)) and set(topics) <= TOPICS)
-        if subs:
+        if "gateway" in row:
+            r.check(subs)
+            media_gateway.validate(row["gateway"])
+        if "retentionDays" in row:
+            r.check("gateway" in row and type(row["retentionDays"]) is int and 1<=row["retentionDays"]<=3650)
+        if "spool" in row:
             root = Path(row["spool"])
             r.check(root.is_absolute())
             if receiver:
@@ -70,18 +86,22 @@ def verify(account, cfg, packet):
     body = packet["body"]
     key.verify(bytes.fromhex(packet["signature"]), r.encode(body))
     r.fields(body, "format tenant revision issued expires clusters")
-    r.check(body["format"] == "aevp-clusters/v1" and body["tenant"] == account)
+    acm = settings(account).get("acm")
+    r.check(body["format"] == ("aevp-acm/v1" if acm else "aevp-clusters/v1") and body["tenant"] == account)
     r.check(all(type(body[k]) is int for k in ("revision","issued","expires"))
             and 0 < body["revision"] < 2**63
             and body["issued"] <= time.time() < body["expires"] <= body["issued"]+3600)
     clusters = body["clusters"]
     r.check(type(clusters) is dict and set(clusters) == set(cfg["clusters"]))
+    if acm:
+        import media_acm
+        media_acm.compare(acm,clusters)
     refs = [set(), set()]
     for cluster in clusters.values():
-        r.fields(cluster, "maintenance rollback")
+        r.fields(cluster, "uid arch maintenance rollback" if acm else "maintenance rollback")
         for dest, field in zip(refs, ("maintenance", "rollback")):
             entry = cluster[field]
-            r.fields(entry, "version digests")
+            r.fields(entry, "version digests inventory release" if acm else "version digests")
             keys = entry["digests"]
             r.check(re.fullmatch(r.VERSION, entry["version"]) and type(keys) is list
                     and keys and all(re.fullmatch(r.SHA, k) for k in keys))
@@ -91,12 +111,18 @@ def verify(account, cfg, packet):
 
 
 def feed(db, account, refresh=False):
-    old = db.execute("SELECT revision,stamp,clusters,expires,maintenance,rollback_keys FROM media_feed").fetchone()
+    old = db.execute("SELECT revision,stamp,clusters,expires FROM media_feed").fetchone()
     state = "Disabled"
     scope = None
+    row = settings(account)
+    checkpoint = row.get("checkpoint")
+    guard = "Missing" if checkpoint else "Disabled"
     try:
         new = authenticate(account)
         if new:
+            if checkpoint:
+                r.check(media_checkpoint.current(account,checkpoint)==new[:2])
+                guard = "Matched"
             if refresh and (not old or new[0] > old[0]):
                 db.execute("""INSERT INTO media_feed(revision,stamp,expires,clusters,maintenance,rollback_keys)
                     VALUES (%s,%s,to_timestamp(%s),%s,%s,%s) ON CONFLICT(singleton) DO UPDATE SET
@@ -110,7 +136,8 @@ def feed(db, account, refresh=False):
             state = "Blocked"
     except REJECT:
         state = "Blocked"
-    return dict(state=state, revision=old[0] if old else 0, clusters=old[2] if old else 0,
+    return dict(state=state, guard=guard, source="ACM" if "acm" in row else "File",
+                revision=old[0] if old else 0, clusters=old[2] if old else 0,
                 expires=old[3].isoformat() if old else None), scope
 
 
@@ -119,9 +146,12 @@ def tenant(db):
 
 
 def enqueue(db, kind, ident):
-    for name, topics in settings(tenant(db)).get("subscriptions", {}).items():
+    cfg = settings(tenant(db))
+    route = cfg.get("gateway",{}).get("origin")
+    for name, topics in cfg.get("subscriptions", {}).items():
         if kind in topics:
-            db.execute("INSERT INTO media_outbox(alert,subscription) VALUES (%s,%s)", (ident,name))
+            db.execute("INSERT INTO media_outbox(alert,subscription,gateway) VALUES (%s,%s,%s)",
+                       (ident,name,r.digest(route) if route else None))
 
 
 def publish(folder, packet):
@@ -148,39 +178,65 @@ def deliver(db, account):
     cfg = settings(account)
     if not cfg.get("subscriptions"):
         return
+    gateway = cfg.get("gateway")
+    route = r.digest(gateway["origin"]) if gateway else None
     pairs = [(name,kind) for name,topics in cfg["subscriptions"].items() for kind in topics]
     rows = db.execute("""WITH first_pending AS (
         SELECT DISTINCT ON (o.subscription) o.alert,o.subscription
         FROM media_outbox o JOIN media_alerts a ON a.id=o.alert
         JOIN unnest(%s::text[],%s::text[]) s(name,topic)
           ON (o.subscription,a.kind)=(s.name,s.topic)
-        WHERE delivered IS NULL ORDER BY o.subscription,o.alert
+        WHERE delivered IS NULL AND gateway IS NOT DISTINCT FROM %s ORDER BY o.subscription,o.alert
     )
     SELECT o.alert,o.subscription,a.kind,a.detail,a.created
     FROM first_pending f JOIN media_outbox o USING(alert,subscription)
     JOIN media_alerts a ON a.id=o.alert
     WHERE o.delivered IS NULL AND o.due<=statement_timestamp()
-    FOR UPDATE OF o SKIP LOCKED""", tuple(map(list,zip(*pairs))))
+    FOR UPDATE OF o SKIP LOCKED""", (*map(list,zip(*pairs)),route))
     for ident,name,kind,detail,created in rows:
         try:
-            publish(Path(cfg["spool"])/account/name,
-                    dict(format="aevp-event/v1", tenant=account, subscription=name, id=ident,
-                         kind=kind, detail=detail, created=created.isoformat()))
+            packet = dict(format="aevp-event/v1", tenant=account, subscription=name, id=ident,
+                          kind=kind, detail=detail, created=created.astimezone(timezone.utc).isoformat() if gateway else created.isoformat())
+            receipt = None
+            if gateway:
+                receipt = media_gateway.send(gateway,packet)
+            else:
+                publish(Path(cfg["spool"])/account/name,packet)
         except REJECT:
             db.execute("""UPDATE media_outbox SET attempts=attempts+1,
                 due=clock_timestamp()+interval '5 seconds' * power(2,least(6,attempts))
                 WHERE alert=%s AND subscription=%s""", (ident,name))
         else:
-            db.execute("""UPDATE media_outbox SET delivered=clock_timestamp()
-                WHERE alert=%s AND subscription=%s""", (ident,name))
+            db.execute("""UPDATE media_outbox SET delivered=clock_timestamp(),acknowledgement=%s
+                WHERE alert=%s AND subscription=%s""", (receipt,ident,name))
+
+
+def measurements():
+    path = os.getenv("AEVP_MEDIA_MEASUREMENTS")
+    if not path:
+        return None
+    try:
+        doc = r.parse(r.read(path,4096))
+        r.fields(doc,"format synthetic files bytes hardlinks writeSeconds scanSeconds verifySeconds rtoSeconds rpoSeconds lostCanaries")
+        r.check(doc["format"]=="aevp-recovery/v1" and doc["synthetic"] is True)
+        for field in ("files","bytes","hardlinks","lostCanaries"):
+            r.check(type(doc[field]) is int and 0<=doc[field]<2**53)
+        for field in ("writeSeconds","scanSeconds","verifySeconds","rtoSeconds","rpoSeconds"):
+            r.check(type(doc[field]) in (float,int) and 0<=doc[field]<10**8)
+        r.check(10000<=doc["files"]<=100000 and doc["bytes"]==4096*doc["files"])
+        return doc
+    except REJECT:
+        return {"rejected":True}
 
 
 def status(db):
     account = tenant(db)
-    pending,retry,sent = db.execute("""SELECT count(*) FILTER(WHERE delivered IS NULL),
-        count(*) FILTER(WHERE delivered IS NULL AND attempts>0),count(delivered) FROM media_outbox""").fetchone()
+    cfg = settings(account)
+    pending,retry,sent,acked = db.execute("""SELECT count(*) FILTER(WHERE delivered IS NULL),
+        count(*) FILTER(WHERE delivered IS NULL AND attempts>0),count(delivered),count(acknowledgement) FROM media_outbox""").fetchone()
     return dict(feed=feed(db,account)[0], subscriptions=settings(account).get("subscriptions", {}),
-                pending=pending, retry=retry, sent=sent)
+                pending=pending,retry=retry,sent=sent,acked=acked,gateway="gateway" in cfg,
+                retentionDays=cfg.get("retentionDays"),measurements=measurements())
 
 
 def sign(account, source, key_file, serial):
@@ -192,7 +248,8 @@ def sign(account, source, key_file, serial):
     key = serialization.load_pem_private_key(r.read(key_file,8192,private=True),password=None)
     r.check(isinstance(key,Ed25519PrivateKey))
     now = int(time.time())
-    body = dict(format="aevp-clusters/v1", tenant=account, revision=int(serial),
+    body = dict(format="aevp-acm/v1" if settings(account).get("acm") else "aevp-clusters/v1",
+                tenant=account, revision=int(serial),
                 issued=now, expires=now+3600, clusters=r.parse(r.read(source, 8*1024**2)))
     packet = dict(body=body,signature=key.sign(r.encode(body)).hex())
     verify(account,cfg,packet)

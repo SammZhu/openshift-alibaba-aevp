@@ -221,7 +221,9 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
-外部集群依赖由[受信签发和通知指南](MEDIA-CONTINUITY.md)中的 `media-dependencies.yml` 发布。启动源码 Portal 时加载同一租户的导入和订阅配置。遇到外部清单阻断，保留已有保护并暂停回收。出现投递重试时检查私有目录和空间。运行[离线回归](MEDIA-RECOVERY.md#回归入口)可在新建临时环境演练双租户管理平台接管。
+[ACM 接入与接管测量](MEDIA-ASSURANCE.md)提供只读采集、签名图复算、独立检查点、告警网关及保留策略。先用 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000` 运行隔离回归。配置企业模式时先在受信端采集，再用另一把密钥通过 `media-checkpoint.yml` 独立批准，最后在接收端核对 Portal 状态。来源或检查点异常时禁止回收。网关重试先核对消费回执和订阅目标。
+
+文件模式的外部集群依赖由[受信签发和通知指南](MEDIA-CONTINUITY.md)中的 `media-dependencies.yml` 发布。启动源码 Portal 时加载同一租户的导入和订阅配置。遇到外部清单阻断，保留已有保护并暂停回收。出现投递重试时检查私有目录和空间。运行[离线回归](MEDIA-RECOVERY.md#回归入口)可在新建临时环境演练双租户管理平台接管。
 
 管理机重建先按[双域交接指南](MEDIA-RECOVERY.md)在准备机导出两份签名副本，接收端分别核验并重建目录。新临时 PostgreSQL 实例验证管理库备份，原服务和未确认任务不自动接管。在新工作区启动时同时传入双域位置和独立公钥，复核 Portal 的验签时间和两域指纹。每租户默认两个本机校验线程，回收确认后查看进度及恢复事件。
 
