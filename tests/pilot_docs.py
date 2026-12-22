@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -104,6 +104,19 @@ for required in [{"verify-operator-media.yml","media_relay=relay1","$RELAY_INVEN
 assert sample["perSecond"]==2
 relay=yaml.safe_load(guide.split("```yaml")[1].split("```")[0])
 assert relay["all"]["children"]["aevp_relays"]["hosts"]["relay1"]["ansible_connection"]=="ssh"
+guide=(root/"docs/MEDIA-TAKEOVER.md").read_text()
+commands=[set(shlex.split(line)) for line in guide.splitlines() if line.startswith("ansible-playbook ")]
+watch,copy,switch=[yaml.safe_load(block) for block in re.findall(r"^```yaml\n(.*?)^```",guide,re.M|re.S)]
+for book,inputs in [("media-watch.yml",watch),("media-transfer.yml",copy),("media-cutover.yml",switch)]:
+    assert inputs["media_tenant"]=="north" and yaml.safe_load((root/book).read_text())
+    assert all(k in (root/book).read_text() for k in inputs)
+assert any({"media-watch.yml","@$WATCH"}<=c for c in commands)
+assert any({"media-transfer.yml","@$TRANSFER","transfer_host=manager-b","transfer_epoch=$EPOCH"}<=c for c in commands)
+for mode in ("plan","approve","switch","recover","rollback"):
+    cmd,=[c for c in commands if {"media-cutover.yml","@$SWITCH","switch_action="+mode}<=c]
+    assert ("switch_signer=$REVIEW_KEY" in cmd)==(mode=="approve")
+    assert ("approved_plan=$DIGEST" in cmd)==(mode!="plan")
+assert any({"media-handoff.yml","media_route=$ROUTE","handoff_action=verify","handoff_trust=$HANDOFF_TRUST"}<=c for c in commands)
 guide=(root/"docs/MEDIA-OPERATIONS.md").read_text()
 commands=[set(shlex.split(line)) for line in guide.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ansible-playbook ")]
 for mode in ("plan","approve","apply"):

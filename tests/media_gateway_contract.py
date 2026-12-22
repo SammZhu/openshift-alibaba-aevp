@@ -177,5 +177,35 @@ def exercise(lab):
                 assert dispatch.complete(db,job,send(job))
             dispatch.evaluate(db,"south",media_service.transition)
             assert db.execute("SELECT count(*) FROM media_alerts WHERE detail='BacklogRestored'").fetchone()==(1,)
+        import media_watch as watch
+        source,out = lab/"beats",lab/"monitor"
+        source.mkdir(mode=0o700)
+        out.mkdir(mode=0o700)
+        gate = cfg["gateway"]
+        calls.clear()
+        assert watch.inspect("south",source,out,gate)["faults"]==["Missing"]
+        assert watch.notify("south",out,gate)["pending"]==1
+        assert watch.inspect("south",source,out,gate)["pending"]==1
+        assert watch.notify("south",out,gate)["pending"]==0 and calls[0]==calls[1]
+        with connect(space.database) as db:
+            media_service.event(db,"Water","Normal")
+            watch.pulse(db,"south",source,"Stalled","Blocked")
+            assert watch.read_pulse("south",source)==["Backlog","Feed"]
+            watch.pulse(db,"south",source,"Clear","Disabled")
+        assert watch.inspect("south",source,out,gate)["pending"]==1
+        assert watch.notify("south",out,gate)["pending"]==0
+        assert json.loads((out/"south-2.event").read_bytes())["kind"]=="Recovery"
+        with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(south=dict(cfg,heartbeat=str(source))))):
+            flow.validate(True)
+            (source/"south.pulse").unlink()
+            assert media_service.cycle(space,"observer",True)
+            with connect(space.database) as db:
+                expected = ["Backlog"]
+                if flow.feed(db,"south")[0]["state"]=="Blocked":
+                    expected.append("Feed")
+                if db.execute("SELECT detail FROM media_alerts WHERE kind='Water' ORDER BY id DESC LIMIT 1").fetchone()!=("Normal",):
+                    expected.append("Water")
+                actual = watch.read_pulse("south",source)
+                assert actual==expected,(actual,expected)
         server.shutdown()
     print("PASS: paced claims, independent HTTPS, held heads, audited redrive and backlog recovery")

@@ -4,6 +4,23 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Resolve one verified route snapshot without manual path overrides
+      when: media_route is defined
+      block:
+        - ansible.builtin.assert:
+            that:
+              - handoff_action in ['verify','rebuild']
+              - public_replica is not defined and apsara_replica is not defined
+              - media_route is match('^/')
+        - ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_route.py, resolve,
+                   "{{ media_tenant }}", "{{ media_route }}", "{{ handoff_trust }}"]
+            chdir: "{{ playbook_dir }}"
+          changed_when: false
+          register: selected
+        - ansible.builtin.set_fact:
+            public_replica: "{{ (selected.stdout | from_json).public }}"
+            apsara_replica: "{{ (selected.stdout | from_json).apsara }}"
     - name: Require an explicit dual-domain handoff and independent trust
       ansible.builtin.assert:
         that:

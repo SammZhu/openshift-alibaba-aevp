@@ -1,0 +1,45 @@
+---
+- name: Resume one immutable pack on an explicitly designated management host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - transfer_root is match('^/') and transfer_source is match('^/')
+          - transfer_sha256 is match('^[a-f0-9]{64}$')
+          - transfer_bytes | int > 0
+    - ansible.builtin.set_fact:
+        transfer_args: ["{{ media_tenant }}", "{{ transfer_id }}", "{{ transfer_host }}",
+                        "{{ transfer_root }}", "{{ transfer_source }}", "{{ transfer_bytes }}",
+                        "{{ transfer_sha256 }}", "{{ transfer_epoch | default(0) }}",
+                        "{{ media_mib | default(64) }}", "{{ transfer_chunks | default(128) }}"]
+    - name: Claim an idle or expired epoch and compare every committed byte
+      ansible.builtin.command:
+        argv: "{{ [ansible_playbook_python,'-E','-B','backend/media_transfer.py','claim'] + transfer_args }}"
+        chdir: "{{ playbook_dir }}"
+        stdin: ""
+      register: claim
+      no_log: true
+    - name: Show resumed offset and epoch without the write capability
+      ansible.builtin.debug:
+        msg: "{{ (claim.stdout | from_json) | dict2items | rejectattr('key','equalto','token') | items2dict }}"
+    - when: (claim.stdout | from_json).status != 'Complete'
+      block:
+        - name: Checkpoint bounded chunks under the current lease
+          ansible.builtin.command:
+            argv: "{{ [ansible_playbook_python,'-E','-B','backend/media_transfer.py','copy'] + transfer_args }}"
+            chdir: "{{ playbook_dir }}"
+            stdin: "{{ (claim.stdout | from_json).token }}"
+          no_log: true
+        - name: Yield a partial job or verify and publish a complete pack
+          ansible.builtin.command:
+            argv: "{{ [ansible_playbook_python,'-E','-B','backend/media_transfer.py','finish'] + transfer_args }}"
+            chdir: "{{ playbook_dir }}"
+            stdin: "{{ (claim.stdout | from_json).token }}"
+          no_log: true
+          register: published
+        - ansible.builtin.debug:
+            msg: "{{ published.stdout | from_json }}"

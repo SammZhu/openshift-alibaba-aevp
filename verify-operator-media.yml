@@ -10,6 +10,11 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Exercise detached notifications and a durable transfer across process boundaries
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/media_failover.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Reject damaged transfer prefixes, segments and final digests
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/media_stream_contract.py]

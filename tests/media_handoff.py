@@ -22,7 +22,7 @@ def exercise(media, report, graph):
     # the isolated copy's pins, never expose a test switch in product code.
     for name in ("backend","persistence","fixtures","operator"):
         shutil.copytree(repo/name,lab/name,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
-    for name in ("media-handoff.yml","media-reconcile.yml","media-remedy.yml"):
+    for name in ("media-handoff.yml","media-reconcile.yml","media-remedy.yml","media-cutover.yml"):
         shutil.copyfile(repo/name,lab/name)
     policy = json.loads((lab/"policy").read_text())
     public = dict(policy["domains"]["apsara"])
@@ -56,10 +56,13 @@ def exercise(media, report, graph):
                AEVP_READINESS_TRUST=str(lab/"report"),LC_ALL="C.UTF-8")
     def play(action,success=True,**options):
         args = dict(config,handoff_action=action,**options)
+        if "media_route" in args and action!="cutover":
+            args.pop("public_replica")
+            args.pop("apsara_replica")
         if action=="export":
             args.update(image_media=str(media),handoff_key=str(key))
         cli = Path(sys.executable).with_name("ansible-playbook")
-        run = subprocess.run([cli,"-i","localhost,","media-remedy.yml" if action=="repair" else "media-reconcile.yml" if action=="compare" else "media-handoff.yml","-e",json.dumps(args)],
+        run = subprocess.run([cli,"-i","localhost,","media-cutover.yml" if action=="cutover" else "media-remedy.yml" if action=="repair" else "media-reconcile.yml" if action=="compare" else "media-handoff.yml","-e",json.dumps(args)],
                              env=env,cwd=lab,text=True,capture_output=True,timeout=110)
         assert (run.returncode==0)==success,run.stdout[-1300:]+run.stderr[-400:]
     import media_acm_contract
@@ -119,6 +122,52 @@ def exercise(media, report, graph):
     missing.rename(extra)
     play("repair",remedy_action="apply",**params)
     assert json.loads((lab/"healed/verified.json").read_bytes())["consistent"]
+    route = lab/"routes"
+    route.mkdir(mode=0o700)
+    def trial(n):
+        req = lab/f"switch-{n}.json"
+        options = dict(media_route=str(route),switch_request=str(req),switch_approval=str(lab/f"grant-{n}"),
+                       fallback_public=params["public_donor"],fallback_apsara=params["apsara_donor"],
+                       remedy_destination=params["remedy_destination"],switch_trust=params["remedy_trust"],
+                       switch_probe=str(lab/f"trial-{n}"))
+        play("cutover",switch_action="plan",**options)
+        options["approved_plan"] = r.fingerprint(json.loads(req.read_bytes()))
+        play("cutover",switch_action="approve",switch_signer=str(lab/"witness.key"),**options)
+        return options
+    def status():
+        return json.loads((route/"route").read_bytes())["status"]
+    first = trial(1)
+    play("cutover",False,switch_action="switch",**dict(first,switch_probe=str(lab/"other")))
+    assert not (route/"route").exists()
+    play("cutover",switch_action="switch",**first)
+    assert status()=="Active" and (lab/"trial-1/public").is_dir()
+    play("verify",media_route=str(route))
+    play("cutover",switch_action="rollback",**first)
+    assert status()=="Reverted"
+    play("cutover",False,switch_action="switch",**first)
+    second = trial(2)
+    consumer = lab/"media-handoff.yml"
+    original = consumer.read_bytes()
+    consumer.write_text("---\n- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.fail: {}\n")
+    play("cutover",False,switch_action="switch",**second)
+    consumer.write_bytes(original)
+    assert status()=="Reverted"
+    play("verify",media_route=str(route))
+    third = trial(3)
+    cli = [sys.executable,"-E","-B","backend/media_route.py","begin","north",str(route),str(trust),
+           third["switch_trust"],third["switch_request"],third["switch_approval"],third["fallback_public"],
+           third["fallback_apsara"],third["remedy_destination"],third["switch_probe"],third["approved_plan"]]
+    subprocess.run(cli,cwd=lab,env=env,check=True,capture_output=True,timeout=60)
+    assert status()=="Testing"
+    play("verify",False,media_route=str(route))
+    play("cutover",False,switch_action="recover",**second)
+    backup = lab/"two-spare"
+    backup.rename(lab/"quarantined")
+    play("cutover",False,switch_action="recover",**third)
+    assert status()=="Testing"
+    (lab/"quarantined").rename(backup)
+    play("cutover",switch_action="recover",**third)
+    assert status()=="Reverted"
     assert extra.exists() and obj.read_bytes()==b"corrupt"
     play("repair",False,remedy_action="apply",**params)
     extra.rename(missing)

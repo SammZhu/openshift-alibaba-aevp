@@ -31,7 +31,10 @@ def validate(receiver=False):
     cfg = r.parse(os.environ["AEVP_CONTINUITY"])
     r.check(type(cfg) is dict and set(cfg) <= {"north", "south"})
     for account,row in cfg.items():
-        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest"})
+        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest", "heartbeat", "watch", "transfer", "route"})
+        for name in ("heartbeat","watch","transfer","route"):
+            if name in row:
+                r.check(Path(row[name]).is_absolute())
         if "feed" in row:
             f = row["feed"]
             r.fields(f, "path trust clusters")
@@ -307,13 +310,30 @@ def reconciliation(account,cfg):
         return {"rejected":True}
 
 
+def operations(account,cfg):
+    import media_watch
+    import media_transfer
+    import media_route
+    import media_journal
+    result = {}
+    for name,file,kind,view in (("watch",account+".watch","watch",media_watch.view),
+                                ("transfer","progress","copy",media_transfer.view),
+                                ("route","route","route",media_route.view)):
+        if name in cfg:
+            try:
+                result[name] = view(media_journal.load(Path(cfg[name])/file,account,kind))
+            except REJECT:
+                result[name] = dict(rejected=True)
+    return result
+
+
 def status(db):
     import media_dispatch
     account = tenant(db)
     cfg = settings(account)
     pending,retry,sent,acked = db.execute("""SELECT count(*) FILTER(WHERE delivered IS NULL),
         count(*) FILTER(WHERE delivered IS NULL AND attempts>0 AND (lease IS NULL OR due<=now() OR attempts>1)),count(delivered),count(acknowledgement) FROM media_outbox""").fetchone()
-    return dict(patrol=media_checkpoint.health(db,cfg),feed=feed(db,account)[0], subscriptions=settings(account).get("subscriptions", {}),
+    return dict(operations=operations(account,cfg),patrol=media_checkpoint.health(db,cfg),feed=feed(db,account)[0], subscriptions=settings(account).get("subscriptions", {}),
                 pending=pending,retry=retry,sent=sent,acked=acked,gateway="gateway" in cfg,
                 retentionDays=cfg.get("retentionDays"),measurements=measurements(),
                 reconciliation=reconciliation(account,cfg),dispatch=media_dispatch.monitor(db),perSecond=cfg.get("perSecond",2) if "gateway" in cfg else None)

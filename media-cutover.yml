@@ -1,0 +1,68 @@
+---
+- name: Admit a repaired replica pair only after a signed trial and consumer rebuild
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - switch_action in ['plan','approve','switch','rollback','recover']
+          - switch_action != 'approve' or switch_signer is match('^/')
+          - switch_action == 'approve' or switch_signer is not defined
+          - switch_action == 'plan' or approved_plan is match('^[a-f0-9]{64}$')
+          - item is match('^/[^\s]+$')
+      loop: ["{{ media_route }}", "{{ handoff_trust }}", "{{ switch_trust }}", "{{ switch_request }}",
+             "{{ switch_approval }}", "{{ fallback_public }}", "{{ fallback_apsara }}",
+             "{{ remedy_destination }}", "{{ switch_probe }}"]
+    - ansible.builtin.set_fact:
+        route_cli: ["{{ ansible_playbook_python }}", -E, -B, backend/media_route.py]
+        route_args: ["{{ media_tenant }}", "{{ media_route }}", "{{ handoff_trust }}", "{{ switch_trust }}",
+                     "{{ switch_request }}", "{{ switch_approval }}", "{{ fallback_public }}",
+                     "{{ fallback_apsara }}", "{{ remedy_destination }}", "{{ switch_probe }}"]
+    - name: Review or restore only the specified generation
+      when: switch_action in ['plan','rollback','recover']
+      block:
+        - ansible.builtin.command:
+            argv: "{{ route_cli + [switch_action] + route_args + ([] if switch_action == 'plan' else [approved_plan]) }}"
+            chdir: "{{ playbook_dir }}"
+          register: route_result
+        - ansible.builtin.debug:
+            msg: "{{ route_result.stdout | from_json }}"
+    - name: Approve this specific trial independently from the repair
+      when: switch_action == 'approve'
+      ansible.builtin.command:
+        argv: "{{ route_cli + ['approve'] + route_args + [approved_plan,switch_signer] }}"
+        chdir: "{{ playbook_dir }}"
+      no_log: true
+    - name: Fence other attempts before entering the trial
+      when: switch_action == 'switch'
+      ansible.builtin.command:
+        argv: "{{ route_cli + ['begin'] + route_args + [approved_plan] }}"
+        chdir: "{{ playbook_dir }}"
+    - name: Rehearse the management consumer and publish only after both domains pass
+      when: switch_action == 'switch'
+      block:
+        - ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python | dirname }}/ansible-playbook", -i, "localhost,", media-handoff.yml,
+                   -e, "handoff_action=rebuild", -e, "media_tenant={{ media_tenant }}",
+                   -e, "public_replica={{ remedy_destination }}/verified/public",
+                   -e, "apsara_replica={{ remedy_destination }}/verified/apsara",
+                   -e, "handoff_trust={{ handoff_trust }}", -e, "handoff_destination={{ switch_probe }}"]
+            chdir: "{{ playbook_dir }}"
+          environment:
+            LC_ALL: C.UTF-8
+        - ansible.builtin.command:
+            argv: "{{ route_cli + ['commit'] + route_args }}"
+            chdir: "{{ playbook_dir }}"
+          register: activated
+        - ansible.builtin.debug:
+            msg: "{{ activated.stdout | from_json }}"
+      rescue:
+        - name: Require an intact fallback or leave the trial blocked
+          ansible.builtin.command:
+            argv: "{{ route_cli + ['recover'] + route_args + [approved_plan] }}"
+            chdir: "{{ playbook_dir }}"
+        - ansible.builtin.fail:
+            msg: Trial failed. Verified fallback restored. Preserve the failed probe for review.

@@ -51,9 +51,9 @@ def plan(account,paths,trust,dest):
                 differences=drift["differences"],scope=r.digest([str(p) for p in [*paths,dest,trust]]))
 
 
-def approve(account,request,approval,approved,private,public,paths,dest,trust):
+def approve(account,request,approval,approved,private,public,paths,dest,trust,kind="aevp-remedy/v1"):
     body = load(request)
-    r.check(body["format"]=="aevp-remedy/v1" and body["tenant"]==account and r.digest(body)==approved)
+    r.check(body["format"]==kind and body["tenant"]==account and r.digest(body)==approved)
     r.check(body["scope"]==r.digest([str(p) for p in [*paths,dest,trust]]))
     key = serialization.load_pem_private_key(r.read(private,8192,True),password=None)
     r.check(isinstance(key,Ed25519PrivateKey) and key.public_key().public_bytes_raw()==public.public_bytes_raw())
