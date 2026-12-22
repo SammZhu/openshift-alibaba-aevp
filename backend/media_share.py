@@ -7,18 +7,21 @@ import sys
 import time
 
 import media_journal as j
+import media_custody
 import releases as r
 import share_probe as probe
 
 
 def view(row):
     r.check(row["mode"] in ("Pair","Simulation") and type(row["checked"]) is int
-            and 0<=time.time()-row["checked"]<=3600)
+            and 0<=time.time()-row["checked"]<3600)
     return dict(mode=row["mode"],checked=row["checked"])
 
 
 def check_receipt(path,tenant,scope,previous=None):
-    data = j.load(path,tenant,"shared")
+    trust = os.getenv("AEVP_SHARE_TRUST")
+    r.check(trust)
+    data = media_custody.pair(path,tenant,trust)
     r.check(view(data)["mode"]=="Pair" and data["scope"]==scope
             and type(data["nodes"]) is list and all(re.fullmatch(r.SHA,n) for n in data["nodes"])
             and probe.node() in data["nodes"] and len(data["nodes"])==len(set(data["nodes"]))==2
@@ -52,4 +55,4 @@ if __name__=="__main__":
     output = Path(dest)
     r.check(not os.path.lexists(output))
     j.store(output,receipt)
-    print(json.dumps(view(receipt)))
+    print(json.dumps(dict(view(receipt),digest=r.digest(receipt))))

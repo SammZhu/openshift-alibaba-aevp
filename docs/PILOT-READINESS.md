@@ -1,6 +1,6 @@
 # RH Demo 管理平台与乌兰察布首次试点
 
-首轮只规划一个公有云集群，使用 Standalone、Local 与跳板机，默认两区各一个 Worker。ACM、GitOps 和 AAP 可选，Apsara 另行授权。没有现场条件时仅运行第一节，按需预览定时器。工作站和独立观察机使用 Ansible，Lite 运行机仍只需 Podman。
+首轮只规划一个公有云集群，使用 Standalone、Local 与跳板机，默认两区各一个 Worker。ACM、GitOps 和 AAP 可选，Apsara 另行授权。没有现场条件时运行第一节及[管理平台重建规划](DEMO-REBUILD.md)，按需预览定时器。工作站和独立观察机使用 Ansible，Lite 运行机仍只需 Podman。
 
 ## 离线准备
 
@@ -75,6 +75,17 @@ ansible-playbook -i localhost, media-schedule.yml -e schedule_action=status -e m
 ansible-playbook -i localhost, media-schedule.yml -e schedule_action=stop -e media_tenant=north -e "watch_config=$WATCH"
 ```
 
+### 观察机失联演练
+
+在另一个故障域准备 SENTINEL 变量文件，格式与 WATCH 相同。heartbeat 改指向观察机 watch_directory 的只读挂载，watch_directory 设为另一专用 0700 目录，使用独立的通知通道。两端同 UID，时钟同步。角色通过命令传入，不写入变量文件。只预览时执行第一行。第二行会实际落盘并可能投递，须单独授权。
+
+```sh
+ansible-playbook -i localhost, media-schedule.yml -e schedule_action=render -e media_tenant=north -e watch_mode=observer -e "watch_config=$SENTINEL"
+ansible-playbook -i localhost, media-watch.yml -e "@$SENTINEL" -e watch_mode=observer
+```
+
+启用、查询或停止时沿用上节命令，替换 WATCH 为 SENTINEL 并始终附加 `-e watch_mode=observer`，否则操作的是普通观察机。独立单元 aevp-sentinel-north 使用 sentinel 订阅。超过 120 秒、未来时间、记录缺失或待投递均告警，状态不变不重复写事件。恢复写 Recovery。保留操作沿用下一节并换用 SENTINEL。失联也可能由挂载故障导致，仍须从外部检查两级主机及定时器。源码 Portal 可在同租户配置中添加 sentinel 指向巡检输出目录。
+
 ## 独立通知保留
 
 默认不清理。只有 HTTPS 模式成功确认且生成本版 ack 文件的事件可清理。保留最近一条已确认通知及全部未确认通知。离线目录及旧版本缺回执的记录不自动删除。旧回执缺口会阻止继续清理，先独立归档核对。参数 retention_days 为 1 至 3650 天，从消费确认时算起，与业务库 retentionDays 分开。
@@ -109,7 +120,16 @@ all:
 ansible-playbook -i "$PEERS" media-share.yml -e "@$TRANSFER" -e share_peer=manager-b -e "share_receipt=$SHARE"
 ```
 
-预检会在专用卷写随机探测目录。检查单包空间、源首尾抽样、双向可见性、目录互斥及释放后接管、同目录重命名、fsync、节点标识和时间偏差。失败时保留故障现场，先等持锁进程退出，再核查残留。不能证明存储断电持久性、整个源文件一致或故障域独立。回执有效 1 小时，绑定任务、源、目标、租户、大小和摘要。两端启动与续传均提供同一回执。旧版未记录节点的未完成任务升级后也须先提供预检回执。旧回执过期时重新预检并改用新路径。
+预检会在专用卷写随机探测目录。检查单包空间、源首尾抽样、双向可见性、目录互斥及释放后接管、同目录重命名、fsync、节点标识和时间偏差。失败时保留故障现场，先等持锁进程退出，再核查残留。不能证明存储断电持久性、整个源文件一致或故障域独立。回执有效 1 小时，绑定任务、源、目标、租户、大小和摘要。两端启动与续传均提供同一份经独立签名的回执。旧版未记录节点的未完成任务升级后也须先提供预检回执。旧回执过期时重新预检并改用新路径。
+
+独立复核员确认两端节点、任务作用域及预检现场输出，将独立收到的 digest 设为 PAIR_DIGEST。PEER_KEY 是仅在复核端使用的专用 Ed25519 PEM 私钥，PEER_TRUST 是两端独立配置的对应公钥。使用绝对物理路径，私钥、回执文件 0600，所属目录 0700。SIGNED_SHARE 为新文件。第一行在复核端执行，第二行在各接管端执行，交接期间保持摘要和公钥来源独立。
+
+```sh
+ansible-playbook -i localhost, media-custody.yml -e media_tenant=north -e custody_action=sign -e "share_receipt=$SHARE" -e "signed_receipt=$SIGNED_SHARE" -e "custody_expected=$PAIR_DIGEST" -e "custody_trust=$PEER_TRUST" -e "custody_signer=$PEER_KEY"
+ansible-playbook -i localhost, media-custody.yml -e media_tenant=north -e custody_action=verify -e "share_receipt=$SIGNED_SHARE" -e "custody_expected=$PAIR_DIGEST" -e "custody_trust=$PEER_TRUST"
+```
+
+接着按[跨机续传](MEDIA-TAKEOVER.md#跨管理机持久续传)操作。Portal 的 share 改指向签后文件，并设置 shareTrust 为可信公钥路径。旧版未签名 Pair 不再接受。签名表明复核员认可该摘要，节点身份与测量真实性依赖可信预检环境，不提供硬件证明。
 
 同机调试只允许标记 Simulation，使用另外的新路径。不会访问远端，仍会读源及写探测目录。演练回执不能用于接管。
 
@@ -143,3 +163,21 @@ ansible-playbook -i localhost, media-cutover.yml -e "@$SWITCH" -e switch_action=
 ```sh
 ansible-playbook -i localhost, media-cutover.yml -e "@$SWITCH" -e switch_action=audit -e "approved_plan=$DIGEST" -e "audit_head=$HEAD_DIGEST"
 ```
+
+续签窗口为 1800 到 86400 秒，签发时刻可用，到期时刻即失效。复验前后都检查。复验跨过有效期时仍为 Testing，停止消费，确认路由未推进，再用新的文件名重新 challenge、renew 和 activate 或按原申请 recover。不得调整系统时间延长批准。
+
+## 异地保全与复核
+
+独立保管机只读挂载已经核验的 ROUTE 目录和原路由 trust 路径的交接公钥，使用相同 UID，绝对物理路径。SWITCH_TRUST 为切换审批公钥。VAULT 是每租户独用的异地 0700 私有目录，ARCHIVE_KEY 是保管端独用的 0600 Ed25519 PEM 私钥，ARCHIVE_TRUST 为独立分发的公钥。保管、交接、回执、审批分别用不同密钥。HEAD_DIGEST 来自本次已核准的审计输出。首次空库经授权设置 PREVIOUS=first。此后 PREVIOUS 必须来自上一次独立登记的 anchor，禁止用待核验目录内的值替代。
+
+```sh
+ansible-playbook -i localhost, media-custody.yml -e media_tenant=north -e custody_action=preserve -e "media_route=$ROUTE" -e "audit_head=$HEAD_DIGEST" -e "switch_trust=$SWITCH_TRUST" -e "custody_root=$VAULT" -e "custody_expected=$PREVIOUS" -e "custody_trust=$ARCHIVE_TRUST" -e "custody_signer=$ARCHIVE_KEY"
+```
+
+把新输出的 anchor 登记到另一独立防回退台账，设为 ANCHOR。停止访问原管理机后，保管端仅需归档、公钥和独立摘要即可复核历次签章、全部转换及祖先关系。
+
+```sh
+ansible-playbook -i localhost, media-custody.yml -e media_tenant=north -e custody_action=inspect -e "custody_root=$VAULT" -e "custody_expected=$ANCHOR" -e "custody_trust=$ARCHIVE_TRUST"
+```
+
+签名保全不能阻止存储层删除。保管端另设不可变存储与备份。摘要异常、孤立签章、传输中断或外部登记失败时停止推进，封存现场并与独立记录核实。不得删除或重置历史。Portal 可按[配置示例](../backend/media-assurance.example.yml)挂载只读副本，custody.anchor 使用独立登记值。页面只验最新签章与路由摘要，完整复核执行 inspect。

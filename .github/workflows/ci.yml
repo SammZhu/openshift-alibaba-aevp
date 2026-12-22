@@ -87,6 +87,10 @@ jobs:
       - name: Build, transfer and exercise the four-container Lite kit without a host runtime Ansible dependency
         run: |
           ansible-playbook -i localhost, lite-build.yml -e "projects_root=$PWD/.ansible/projects" -e fetch_tools=true -e export_lite=true
+          # Same-build digest checks archive compatibility only. Field trust is external.
+          reports="$(mktemp -d)"
+          digest="$(sha256sum artifacts/lite/SHA256SUMS | cut -d' ' -f1)"
+          ansible-playbook -i localhost, demo-rebuild.yml -e media_tenant=north -e demo_action=verify -e demo_arch=${{ matrix.arch }} -e "kit_directory=$PWD/artifacts/lite" -e "kit_sha256=$digest" -e "demo_report=$reports/verified.json"
           (cd artifacts/lite && sha256sum -c SHA256SUMS && podman load -i lite.tar)
           ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.49 -e tool_arch=${{ matrix.arch }} -e fetch_tools=true
           ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.50 -e tool_arch=${{ matrix.arch }} -e fetch_tools=true

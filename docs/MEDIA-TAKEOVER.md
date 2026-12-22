@@ -54,7 +54,7 @@ ansible-playbook -i localhost, media-watch.yml -e "@$WATCH"
 
 用于已获批准、冻结的单个文件。先从可信清单独立取得字节数和 SHA-256。两台控制机以相同路径挂载只读源和独立可写目标，确认目标有足够容量并支持跨节点目录 flock、fsync 和同目录原子重命名。不支持这些语义时停用接管。不要把 SSH 临时中继、对象存储桶或不可靠的网络挂载当作此共享卷。
 
-将下例保存到 TRANSFER 指向的文件。替换示例大小和摘要。transfer_id 和主机标识用 1 至 48 位小写字母、数字及连字符，首位为字母或数字。每台主机固定唯一标识，限制执行用户。先按[跨节点共享卷预检](PILOT-READINESS.md#跨节点共享卷预检)生成 SHARE。仅单机且从未启用共享模式的任务可省略 share_receipt，切换主机时必须提供新鲜回执。
+将下例保存到 TRANSFER 指向的文件。替换示例大小和摘要。transfer_id 和主机标识用 1 至 48 位小写字母、数字及连字符，首位为字母或数字。每台主机固定唯一标识，限制执行用户。先按[跨节点共享卷预检](PILOT-READINESS.md#跨节点共享卷预检)生成 SHARE，独立签发并验证 SIGNED_SHARE，设置 PEER_TRUST。仅单机且从未启用共享模式的任务可同时省略 share_receipt 和 share_trust，切换主机时必须提供新鲜回执。
 
 ```yaml
 media_tenant: north
@@ -68,13 +68,13 @@ media_mib: 64
 ```
 
 ```sh
-ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-a -e "share_receipt=$SHARE"
+ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-a -e "share_receipt=$SIGNED_SHARE" -e "share_trust=$PEER_TRUST"
 ```
 
 每段最多 8 MiB，每次 1 至 1024 段，默认 128 段。每秒 1 至 512 MiB，默认 64。查看 /srv/transfers/north-pilot 的进度摘要，Paused 说明本批已落盘，继续同一命令直至 Complete。仅 Complete 时可使用 pack。不要公开 progress，其中含写入令牌的摘要。运行中每段续租 120 秒。暂停后换机或进程异常退出时，先核对现场写入者，确认暂停或租约已过期，从 Portal 取得当前任期 EPOCH，在第二台管理机运行。原机崩溃后重入也需同样指定任期。
 
 ```sh
-ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-b -e "transfer_epoch=$EPOCH" -e "share_receipt=$SHARE"
+ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-b -e "transfer_epoch=$EPOCH" -e "share_receipt=$SIGNED_SHARE" -e "share_trust=$PEER_TRUST"
 ```
 
 仍在持锁或租约有效时拒绝接管。每次接管复读已确认前缀，成本与已传字节数成正比。断电残尾重新写入。摘要不符时隔离现场，重新取得可信源和新任务 ID。禁止编辑进度或手工改名。最终校验只证明与冻结摘要一致，介质入库仍需验签。

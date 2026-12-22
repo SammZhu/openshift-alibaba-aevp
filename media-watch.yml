@@ -7,13 +7,14 @@
     - ansible.builtin.assert:
         that:
           - not ansible_check_mode
+          - watch_mode | default('pulse') in ['pulse','observer']
           - media_tenant in ['north','south']
           - heartbeat is match('^/') and watch_directory is match('^/')
           - watch_gateway is not defined or (watch_gateway is mapping and watch_gateway.origin is match('^https://'))
     - name: Persist every incident and recovery before attempting delivery
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_watch.py, inspect,
-               "{{ media_tenant }}", "{{ heartbeat }}", "{{ watch_directory }}"]
+               "{{ media_tenant }}", "{{ heartbeat }}", "{{ watch_directory }}", "{{ watch_mode | default('pulse') }}"]
         chdir: "{{ playbook_dir }}"
         stdin: "{{ watch_gateway | default({}) | to_json }}"
       register: observed
@@ -21,7 +22,7 @@
       when: watch_gateway is defined
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_watch.py, notify,
-               "{{ media_tenant }}", "{{ heartbeat }}", "{{ watch_directory }}"]
+               "{{ media_tenant }}", "{{ heartbeat }}", "{{ watch_directory }}", "{{ watch_mode | default('pulse') }}"]
         chdir: "{{ playbook_dir }}"
         stdin: "{{ watch_gateway | to_json }}"
       register: delivered

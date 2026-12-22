@@ -14,6 +14,11 @@
         argv: ["{{ ansible_playbook_python }}", tests/pilot_rehearsal.py]
         chdir: "{{ playbook_dir }}"
       changed_when: false
+    - name: Stage and recheck a disconnected RH Demo replacement export
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/demo_rebuild.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Load the redacted three-project contract
       ansible.builtin.set_fact:
         deployment_lock: "{{ lookup('ansible.builtin.file', playbook_dir + '/fixtures/deployment-lock.json') | from_json }}"

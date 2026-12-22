@@ -1,0 +1,58 @@
+---
+- name: Prepare RH Demo Lite installation and replacement media on a trusted preparation host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    checker: ["{{ ansible_playbook_python }}", -E, -B, backend/demo_kit.py,
+              "{{ media_tenant }}", "{{ demo_action }}", "{{ demo_arch }}"]
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - demo_action in ['plan','stage','verify']
+          - demo_arch in ['amd64','arm64']
+          - demo_report is match('^/')
+          - demo_action == 'plan' or (kit_directory is match('^/') and kit_sha256 is match('^[a-f0-9]{64}$'))
+          - demo_action != 'stage' or kit_parent is match('^/')
+    - name: Check source export before writing any copies
+      when: demo_action == 'stage'
+      block:
+        - ansible.builtin.stat:
+            path: "{{ kit_parent }}"
+            follow: false
+          register: parent
+        - ansible.builtin.assert:
+            that:
+              - parent.stat.isdir and parent.stat.mode == '0700'
+              - parent.stat.pw_name == lookup('pipe','id -un')
+              - kit_parent | realpath == kit_parent
+              - kit_parent != kit_directory and not kit_parent.startswith(kit_directory + '/')
+        - ansible.builtin.command:
+            argv: "{{ checker + ['-', kit_sha256, kit_directory] }}"
+            chdir: "{{ playbook_dir }}"
+          changed_when: false
+        - name: Allocate a fresh private copy without replacing a previous kit
+          ansible.builtin.tempfile:
+            state: directory
+            path: "{{ kit_parent }}"
+            prefix: lite-
+          register: staged
+        - ansible.builtin.copy:
+            remote_src: true
+            mode: preserve
+            src: "{{ kit_directory }}/{{ item }}"
+            dest: "{{ staged.path }}/{{ item }}"
+            force: false
+          loop: [aevp-lite.yaml, README.md, lite.tar, SHA256SUMS]
+    - name: Recheck the staged or independently returned export before issuing a private report
+      ansible.builtin.command:
+        argv: "{{ checker + [demo_report] + ([] if demo_action == 'plan' else [kit_sha256, staged.path if demo_action == 'stage' else kit_directory]) }}"
+        chdir: "{{ playbook_dir }}"
+      register: checked
+    - ansible.builtin.debug:
+        msg:
+          record: "{{ checked.stdout | from_json }}"
+          staged_directory: "{{ staged.path | default('none') }}"
+          field_startup: NOT_TESTED

@@ -83,5 +83,8 @@ def sign(account,scope,public,request,challenge_file,approved,expected,key_file,
 def authorize(row,scope,public,packet):
     grant = packet["grant"]
     public.verify(bytes.fromhex(packet["signature"]),r.encode(grant))
+    r.fields(grant,"body issued expires")
+    r.check(type(grant["issued"]) is type(grant["expires"]) is int
+            and 1800<=grant["expires"]-grant["issued"]<=86400)
     r.check(grant["body"]==challenge(row,scope) and row["checked"]<=grant["issued"]<=time.time()
             <grant["expires"]<=grant["issued"]+86400)

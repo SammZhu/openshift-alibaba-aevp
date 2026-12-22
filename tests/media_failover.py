@@ -60,6 +60,34 @@ with tempfile.TemporaryDirectory() as tmp:
     from unittest.mock import patch
     # Drive the HTTPS path using the same strict receiver contract, without external traffic.
     import media_watch
+    sentinel = root/"sentinel"
+    sentinel.mkdir(mode=0o700)
+    inputs = dict(heartbeat=str(out),watch_directory=str(sentinel))
+    config.write_text(json.dumps(dict(media_tenant="north",**inputs)))
+    assert "watch_mode=observer" in play("media-schedule.yml",True,watch_mode="observer",
+                                         schedule_action="render",watch_config=str(config))
+    play("media-watch.yml",True,watch_mode="observer",**inputs)
+    reject(lambda: media_watch.inspect("north",out,sentinel,{}))
+    reject(lambda: media_watch.inspect("north",out,out,{},"observer"))
+    original = out/"north.watch"
+    stamp = json.loads(original.read_bytes())
+    def sample():
+        return media_watch.inspect("north",out,sentinel,{},"observer")["faults"]
+    with patch("time.time",return_value=stamp["checked"]+120):
+        assert not sample()
+    with patch("time.time",return_value=stamp["checked"]+120.01):
+        assert sample()==sample()==["ObserverStale"]
+    original.rename(root/"removed")
+    assert sample()==["ObserverMissing"]
+    (root/"removed").rename(original)
+    original.write_bytes(releases.encode(dict(stamp,checked=stamp["checked"]+3600)))
+    assert sample()==["ObserverInvalid"]
+    original.write_bytes(releases.encode(dict(stamp,sent=0)))
+    assert sample()==["ObserverPending"]
+    original.write_bytes(releases.encode(stamp))
+    assert not sample()
+    restored = json.loads((sentinel/"north-5.event").read_bytes())
+    assert restored["kind"]=="Recovery" and restored["subscription"]=="sentinel"
     remote = root/"private"
     remote.mkdir(mode=0o700)
     gateway = dict(origin="https://gateway.invalid",ca="/never",token="/never")
@@ -126,6 +154,29 @@ with tempfile.TemporaryDirectory() as tmp:
     store(pair,dict(test_pair,checked=int(time.time())-3601))
     reject(lambda:media_share.check_receipt(pair,"north",test_pair["scope"]))
     store(pair,test_pair)
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    signer = Ed25519PrivateKey.generate()
+    key,trust = root/"peer.key",root/"peer.pem"
+    key.write_bytes(signer.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,
+                                         serialization.NoEncryption()))
+    key.chmod(0o600)
+    trust.write_bytes(signer.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
+    cfg["share_trust"]=str(trust)
+    os.environ["AEVP_SHARE_TRUST"]=str(trust)
+    reject(lambda:media_share.check_receipt(pair,"north",test_pair["scope"]))
+    params = dict(custody_trust=str(trust),custody_expected=releases.digest(test_pair))
+    attested = root/"signed"
+    play("media-custody.yml",True,custody_action="sign",share_receipt=str(pair),custody_signer=str(key),
+         signed_receipt=str(attested),**params)
+    play("media-custody.yml",True,custody_action="verify",share_receipt=str(attested),**params)
+    with patch("time.time",return_value=test_pair["checked"]+3600):
+        reject(lambda:media_share.check_receipt(attested,"north",test_pair["scope"]))
+    original = attested.read_bytes()
+    attested.write_bytes(releases.encode(dict(json.loads(original),uid=777777)))
+    play("media-custody.yml",False,custody_action="verify",share_receipt=str(attested),**params)
+    attested.write_bytes(original)
+    pair = attested
     reject(lambda:media_share.check_receipt(pair,"north","b"*64))
     reject(lambda:media_share.check_receipt(pair,"north",test_pair["scope"],"b"*64))
     with patch.object(share_probe,"node",return_value="other"):

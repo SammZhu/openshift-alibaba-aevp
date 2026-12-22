@@ -67,6 +67,11 @@ function management(){
   const connected=!!m.engine, pod=m.mode==='Podman'
   const stamp=m.observed?new Date(m.observed*1000).toLocaleString():'开发模式'
   const pilot=model.planning.mediaStorage?.pool?.service?.continuity?.operations?.pilot
+  const demo=model.planning.mediaStorage?.pool?.service?.continuity?.operations?.demo
+  const rebuild=demo?panel('RH Demo · 管理平台重建准备',demo.rejected?'<p>准备报告缺失、失效或无效。</p>':
+    item('Lite · '+demo.arch,{plan:'部署规划',stage:'交付包已暂存',verify:'交付包已复核'}[demo.action],'离线记录')+
+    '<p>仅检查交付材料。尚未验证首启、数据库恢复或云端接入。</p>'+
+    (demo.kit?'<p>交付清单摘要 <code>'+esc(demo.kit)+'</code></p>':'')):''
   const reasons={QuotaOrNetwork:'容量或网络',Budget:'预算',Window:'有效窗口',Space:'可用空间',DemoSizing:'管理机演练配置',Version:'版本状态'}
   const rehearsal=pilot?panel('RH Demo → 乌兰察布 · 首次试点',
     pilot.rejected?'<p>报告缺失、过期或复算不符，请重新生成。</p>':
@@ -77,7 +82,7 @@ function management(){
   const healthy=connected&&w.gate.rehearsal&&m.workspace?.state==='Ready'
   return '<section class="panel deployHero"><div class="space"><h2>Lite · '+(pod?'一体化容器':'开发环境')+'</h2>'+badge(healthy?'离线演练就绪':'未确认容器就绪',healthy)+'</div>'+
     '<p>'+esc(stamp)+' · 数据来自当前 Portal、数据库与执行链路，未连接云端。</p>'+
-    '<button data-host-report>导出就绪报告</button></section>'+rehearsal+'<div class="splitview">'+
+    '<button data-host-report>导出就绪报告</button></section>'+rebuild+rehearsal+'<div class="splitview">'+
     panel('01　管理机初始化',
       (pod?item('专用暂存区','管理员按随包指南运行独立的容器化 Ansible，初始化 media、cache 和 work。Portal 无宿主机挂载。','本机核对'):'')+
       item('管理机概要',host?host.arch+' · '+host.cpus+' vCPU · '+host.memoryMiB+' MiB · Podman '+host.version:'使用交付指南中的 podman info 命令提交最小摘要。',host?'操作员提供':'待提供')+
