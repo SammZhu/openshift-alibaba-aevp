@@ -1,5 +1,7 @@
 # Lite 交付来源与重建验收
 
+只有一台 RH Demo 时按[70 GiB 联调单](RH-DEMO-70G.md)推进至 before，保留独立基线。待另有空白实例再签发 after 并 compare。
+
 先按[重建准备](DEMO-REBUILD.md)规划。下列流程在可信的准备机和复核机上用 Ansible 执行，运行机仍然只需要 Podman。没有实机时可运行文末离线回归。不要将 CI 临时密钥或合成记录带到现场。
 
 ## 交付包签发

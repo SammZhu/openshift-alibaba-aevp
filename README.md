@@ -6,6 +6,8 @@
 
 ## Lite 快速启动
 
+**[RH Demo 首次联调 · RHEL 9 / 8 vCPU / 16 GB / 70 GiB](docs/RH-DEMO-70G.md)**　先在工作站用 `demo-lite-sizing.yml` 复算运行机各分区余量，再做空缓存首启、同 Pod 重启和基线签发。按需增加一套工具。完整云端规划、换机恢复与实机安装另验。
+
 新管理机优先使用[四容器交付包](docs/LITE.md)。在可信准备机[构建和导出](docs/LITE.md#准备机和-ci)，在运行机按[随包说明](lite/README.md)加载三个应用镜像并准备已授权的红帽 PostgreSQL 16 镜像。暂未发布正式镜像。运行机无需预装 Ansible。进入交付目录执行以下命令。
 
 ```sh
@@ -20,7 +22,7 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
-**[RH Demo 与乌兰察布试点准备](docs/PILOT-READINESS.md)**　准备机按指南创建私有 REPORTS 目录，运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。源码 Portal 在环境就绪中心复算合成报告。独立观察机支持定时检查和确认后保留策略，换机续传先探测共享卷，大包重建可单独续签并核对切换记录。首次现场只读发现和变更分别授权。
+**[完整介质与乌兰察布试点准备](docs/PILOT-READINESS.md)**　准备机按指南创建私有 REPORTS 目录，运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。源码 Portal 在环境就绪中心复算合成报告。独立观察机支持定时检查和确认后保留策略，换机续传先探测共享卷，大包重建可单独续签并核对切换记录。首次现场只读发现和变更分别授权。
 
 **[交付来源与重建验收](docs/REBUILD-EVIDENCE.md)**　准备机用 `demo-evidence.yml` 签发和验证真实 Lite 包，复核员对比两次独立实例的 v2 就绪报告。按[保管轮换与台账恢复](docs/PILOT-READINESS.md#密钥轮换与台账断写)执行双签轮换和中断恢复。源码 Portal 显示来源、验收差异及台账状态。第一阶段可准备独立 RH Demo 实例进行不接云联调。
 

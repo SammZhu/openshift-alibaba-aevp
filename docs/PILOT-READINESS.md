@@ -1,5 +1,7 @@
 # RH Demo 管理平台与乌兰察布首次试点
 
+**只有 70 GiB 的 RH Demo 管理机先走[单机首次联调](RH-DEMO-70G.md)。** 该流程只做 Lite 自身的首启与验收。下列完整介质样例按 450 GiB 可用、400 GiB 需求模拟，不能当作小规格主机的现场读数。
+
 首轮只规划一个公有云集群，使用 Standalone、Local 与跳板机，默认两区各一个 Worker。ACM、GitOps 和 AAP 可选，Apsara 另行授权。没有现场条件时运行第一节及[管理平台重建规划](DEMO-REBUILD.md)，按需预览定时器。工作站和独立观察机使用 Ansible，Lite 运行机仍只需 Podman。
 
 ## 离线准备

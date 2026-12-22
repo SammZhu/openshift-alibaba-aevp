@@ -4,19 +4,17 @@
 
 多集群批次、后台审批和复用在源码工作区按 docs/MEDIA-BATCH.md 操作。源端载荷准备参见 docs/MEDIA-SYNC.md。Lite 包不分发 oc-mirror、发行载荷或工作 Job。未挂接签名索引时安装向导的镜像缺口待核实。
 
-首次 RH Demo 试点的离线复算和独立监控由准备机按源码仓库 docs/PILOT-READINESS.md 执行。准备机按 docs/DEMO-REBUILD.md 复核同版交付包，导入前按 docs/REBUILD-EVIDENCE.md 验证独立来源签章。重建前重新验证数据库镜像可用并保存应保留的证据，新 Pod 不会恢复原数据库或密钥。交付目录不包含这些源码操作入口。运行机仍按下文启动。
+首次 RH Demo 联调若为 RHEL 9、8 vCPU、16 GB RAM、70 GiB 总盘，先由工作站按源码仓库 docs/RH-DEMO-70G.md 复算实际可用容量。空缓存首启先验四服务、登录、主机摘要和同 Pod 重启。需演练部署时再导入一套工具。远程访问用 SSH 转发工作站 127.0.0.1:8765 到运行机 127.0.0.1:8765，不开放公网端口。完整介质与云端规划、独立监控按 docs/PILOT-READINESS.md 执行。准备机按 docs/DEMO-REBUILD.md 复核同版交付包，导入前按 docs/REBUILD-EVIDENCE.md 验证独立来源签章。重建前重新验证数据库镜像可用并保存应保留的证据，新 Pod 不会恢复原数据库或密钥。交付目录不包含这些源码操作入口。运行机仍按下文启动。
 
 ## 加载
 
 确认 8765 未占用，当前用户没有同名 Pod、卷、容器和需要保留的同名开发标签。先从独立可信渠道确认 SHA256SUMS，再在交付目录逐条执行。任一步骤失败即停止。数据库不随包分发，需经授权访问 registry.redhat.io 或事先在同一个 Podman 存储中缓存清单指定的数据库摘要。没有公开镜像回退。
 
 ```sh
-sha256sum -c SHA256SUMS
-podman load -i lite.tar
-podman login registry.redhat.io
+sha256sum -c SHA256SUMS && podman load -i lite.tar
 ```
 
-已有授权缓存可跳过登录。准备机已完成本地构建时无需导入，在仓库 lite 目录进行下一步。
+已有授权缓存时核实锁定摘要可用。需要联网且已获授权时在私有终端运行 `podman login registry.redhat.io`，按源码仓库 docs/RH-DEMO-70G.md 第三节核对平台和摘要。准备机已完成本地构建时无需导入，在仓库 lite 目录进行下一步。
 
 ## 启动
 

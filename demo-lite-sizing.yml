@@ -1,0 +1,68 @@
+---
+- name: Estimate a single RH Demo Lite runtime from a local observation sheet
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Validate the input units and scope without contacting a server
+      ansible.builtin.assert:
+        that:
+          - lite_sizing is mapping
+          - lite_sizing.source in ['example','observed']
+          - lite_sizing.scope in ['startup','one-version']
+          - lite_sizing.filesystems is sequence and lite_sizing.filesystems is not string and lite_sizing.filesystems is not mapping
+          - 1 <= lite_sizing.filesystems | length <= 5
+          - lite_sizing.cpus is integer and lite_sizing.cpus > 0
+          - lite_sizing.memory_total_kib is integer
+          - lite_sizing.memory_available_kib is integer
+          - 0 < lite_sizing.memory_available_kib <= lite_sizing.memory_total_kib
+          - lite_sizing.kit_bytes is integer and lite_sizing.kit_bytes > 0
+    - name: Check that every measured filesystem has one usable reading
+      ansible.builtin.assert:
+        that:
+          - item is mapping and item.device is string and item.device is match('^(0|[1-9][0-9]*)\Z')
+          - item.available_bytes is integer and item.available_bytes >= 0
+          - item.roles is sequence and item.roles is not string and item.roles is not mapping
+          - item.roles | length > 0
+          - item.roles | select('string') | list | length == item.roles | length
+      loop: "{{ lite_sizing.filesystems }}"
+    - name: Require exactly one assignment per use and combine shared devices
+      ansible.builtin.assert:
+        that:
+          - lite_sizing.filesystems | map(attribute='device') | unique | length == lite_sizing.filesystems | length
+          - lite_sizing.filesystems | map(attribute='roles') | flatten(levels=1, skip_nulls=false) | sort == ['graph','kit','system','temp','volumes']
+        fail_msg: Group all roles on the same device in one row. Account for all five roles exactly once.
+    - name: Reserve one kit copy, image import, data, host logs and optional client tools
+      ansible.builtin.set_fact:
+        lite_cost:
+          system: 5
+          kit: "{{ [2, (lite_sizing.kit_bytes + 1073741823) // 1073741824] | max }}"
+          graph: 10
+          volumes: "{{ 10 if lite_sizing.scope == 'one-version' else 5 }}"
+          temp: "{{ [5, (lite_sizing.kit_bytes + 1073741823) // 1073741824] | max }}"
+        lite_rows: []
+    - name: Retain five GiB of headroom once per filesystem
+      vars:
+        need: "{{ 5 + (item.roles | map('extract', lite_cost) | map('int') | sum) }}"
+      ansible.builtin.set_fact:
+        lite_rows: "{{ lite_rows + [dict(device=item.device, roles=item.roles, requiredGiB=need | int, availableGiB=item.available_bytes // 1073741824, fits=item.available_bytes >= (need | int * 1073741824))] }}"
+      loop: "{{ lite_sizing.filesystems }}"
+    - name: Report a planning estimate only
+      ansible.builtin.debug:
+        msg:
+          source: "{{ lite_sizing.source }}"
+          scope: "{{ lite_sizing.scope }}"
+          filesystems: "{{ lite_rows }}"
+          cpuCount: "{{ lite_sizing.cpus }}"
+          availableMiB: "{{ lite_sizing.memory_available_kib // 1024 }}"
+          live: false
+          verdict: NOT_TESTED
+    - name: Pause if the first run needs capacity review
+      ansible.builtin.assert:
+        that:
+          - lite_sizing.cpus >= 8
+          - lite_sizing.memory_total_kib >= 14 * 1024 * 1024
+          - lite_sizing.memory_available_kib >= 8 * 1024 * 1024
+          - lite_rows | rejectattr('fits') | list | length == 0
+        fail_msg: Review CPU, memory and each filesystem before staging. No changes have been made.
+        success_msg: "Capacity estimate only ({{ lite_sizing.source }}). Host and cloud acceptance remain NOT_TESTED."

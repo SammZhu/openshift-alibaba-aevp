@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import shlex
+import subprocess
 import yaml
 
 root=Path(__file__).resolve().parents[1]
@@ -12,7 +13,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","REBUILD-EVIDENCE","DEMO-REBUILD","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","RH-DEMO-70G","REBUILD-EVIDENCE","DEMO-REBUILD","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -175,4 +176,25 @@ assert set(options)=={"media_tenant","public_replica","apsara_replica","public_d
                      "handoff_trust","remedy_trust","remedy_request","remedy_approval","remedy_destination"}
 assert any({"media_rounds=2","media_cut=true","media_mib=16","verify-operator-media.yml"}<=args for args in commands)
 assert sample["backlog"]["attempts"]==10 and "Checkpoint" in sample["subscriptions"]["oncall"]
+compact=(root/"docs/RH-DEMO-70G.md").read_text()
+for entry in ("README.md","docs/OPERATIONS.md","docs/LITE.md","lite/README.md","docs/PILOT-READINESS.md","docs/DEMO-REBUILD.md","docs/REBUILD-EVIDENCE.md"):
+    assert "RH-DEMO-70G.md" in (root/entry).read_text(),entry
+compact_calls=[shlex.split(line) for line in compact.splitlines() if line.startswith("ansible-playbook ")]
+assert compact_calls==[["ansible-playbook","-i","localhost,","demo-lite-sizing.yml","-e",spec]
+                       for spec in ("@docs/rh-demo-70g.example.yml","@$SIZING")]
+manifest=yaml.safe_load((root/"lite/aevp-lite.yaml").read_text())["spec"]
+for block in re.findall(r"\x60{3}sh\n(.*?)\x60{3}",compact,re.S):
+    subprocess.run(["bash","-n"],input=block,text=True,check=True)
+lock=yaml.safe_load((root/"standalone/postgresql.yml").read_text())
+pg_ref=lock["repository"]+"@"+lock["index"]
+pg_images=[c["image"] for c in manifest["initContainers"]+manifest["containers"] if c["name"] in ("pg-socket","pg16")]
+assert pg_images==[pg_ref,pg_ref]
+extract,=[line for line in compact.splitlines() if line.startswith('PG_IMAGE="$(')]
+assert shlex.split(extract[len('PG_IMAGE="$('):-2])==[
+    "awk",r'$1=="image:" && $2 ~ /^registry[.]redhat[.]io\/rhel9\/postgresql-16@sha256:/ {print $2}',
+    "aevp-lite.yaml","|","sort","-u"]
+portal=next(c for c in manifest["containers"] if c["name"]=="portal")
+assert portal["ports"]==[dict(hostIP="127.0.0.1",hostPort=8765,containerPort=8765)]
+assert 'ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 "$DEMO"' in compact
+assert "podman kube down" not in compact and "podman system prune" not in compact
 print("PASS: documented playbooks and",len(actions),"field actions")

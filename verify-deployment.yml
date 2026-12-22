@@ -9,6 +9,11 @@
         argv: ["{{ ansible_playbook_python }}", tests/pilot_docs.py]
         chdir: "{{ playbook_dir }}"
       changed_when: false
+    - name: Check first-run Lite capacity estimates for shared and separate devices
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/demo_lite_sizing.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Validate the offline RH Demo rehearsal and refuse scope or capacity drift
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/pilot_rehearsal.py]

@@ -4,7 +4,7 @@
 
 ## 无环境时先做规划
 
-按[试点准备](PILOT-READINESS.md#离线准备)配置虚拟环境，在相同源码根目录建立 REPORTS 私有目录并完成容量演练。使用全新的报告名。北区演练租户为 north。架构必须与规划、构建和运行机一致。ARM64 使用 arm64，仅表示 Lite 管理机架构。
+单台 70 GiB 运行机先按[首次联调](RH-DEMO-70G.md)设置工作站虚拟环境与 REPORTS，按实际分区复算。包含完整介质及云端规划时改按[试点准备](PILOT-READINESS.md#离线准备)建立目录并完成容量演练。使用全新的报告名。北区演练租户为 north。架构必须与规划、构建和运行机一致。ARM64 使用 arm64，仅表示 Lite 管理机架构。
 
 ```sh
 export DEMO_ARCH=amd64
@@ -27,7 +27,7 @@ ansible-playbook -i localhost, demo-rebuild.yml -e media_tenant=north -e demo_ac
 
 ## 模拟原管理机不可用
 
-在另一台可信准备机取回同一源码、外部摘要和独立留存的四个文件。RESTORED 指向新目录，权限同上，原机和原目录无需可用。重新准备 REPORTS 和 DEMO_ARCH。
+首次移交可在受信复核机核验将移交的副本，运行机另核对独立摘要。模拟重建时在另一台可信准备机取回同一源码、外部摘要和独立留存的四个文件。RESTORED 指向新目录，权限同上，原机和原目录无需可用。重新准备 REPORTS 和 DEMO_ARCH。
 
 ```sh
 ansible-playbook -i localhost, demo-rebuild.yml -e media_tenant=north -e demo_action=verify -e "demo_arch=$DEMO_ARCH" -e "kit_directory=$RESTORED" -e "kit_sha256=$KIT_SHA" -e "demo_report=$REPORTS/verified.json"
