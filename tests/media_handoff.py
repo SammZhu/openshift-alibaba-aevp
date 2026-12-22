@@ -22,7 +22,7 @@ def exercise(media, report, graph):
     # the isolated copy's pins, never expose a test switch in product code.
     for name in ("backend","persistence","fixtures","operator"):
         shutil.copytree(repo/name,lab/name,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
-    for name in ("media-handoff.yml","media-reconcile.yml","media-remedy.yml","media-cutover.yml"):
+    for name in ("media-handoff.yml","media-reconcile.yml","media-remedy.yml","media-cutover.yml","media-custody.yml"):
         shutil.copyfile(repo/name,lab/name)
     policy = json.loads((lab/"policy").read_text())
     public = dict(policy["domains"]["apsara"])
@@ -62,7 +62,7 @@ def exercise(media, report, graph):
         if action=="export":
             args.update(image_media=str(media),handoff_key=str(key))
         cli = Path(sys.executable).with_name("ansible-playbook")
-        run = subprocess.run([cli,"-i","localhost,","media-cutover.yml" if action=="cutover" else "media-remedy.yml" if action=="repair" else "media-reconcile.yml" if action=="compare" else "media-handoff.yml","-e",json.dumps(args)],
+        run = subprocess.run([cli,"-i","localhost,","media-custody.yml" if action=="custody" else "media-cutover.yml" if action=="cutover" else "media-remedy.yml" if action=="repair" else "media-reconcile.yml" if action=="compare" else "media-handoff.yml","-e",json.dumps(args)],
                              env=env,cwd=lab,text=True,capture_output=True,timeout=110)
         assert (run.returncode==0)==success,run.stdout[-1300:]+run.stderr[-400:]
     import media_acm_contract
@@ -180,6 +180,51 @@ def exercise(media, report, graph):
     play("cutover",False,switch_action="renew",**dict(renewal,extension_seconds=86401))
     play("cutover",switch_action="renew",**renewal)
     grant = json.loads(packet.read_bytes())
+    import media_route
+    import media_switch_log as audit_log
+    row = json.loads((route/"route").read_bytes())
+    pub = serialization.load_pem_public_key(Path(fourth["switch_trust"]).read_bytes())
+    issued,expires = (grant["grant"][k] for k in ("issued","expires"))
+    for instant,ok in ((issued-1,False),(issued,True),(expires-.01,True),(expires,False)):
+        with patch("time.time",return_value=instant):
+            try:
+                audit_log.authorize(row,grant["grant"]["body"]["scope"],pub,grant)
+                assert ok
+            except ValueError:
+                assert not ok
+    # Simulate a slow verification finishing exactly at expiry, with real grant checks.
+    authorize = audit_log.authorize
+    ticks = iter([issued,expires])
+    def timed(*args):
+        with patch("time.time",return_value=next(ticks)):
+            authorize(*args)
+    with patch.dict(os.environ,env),patch.object(media_route,"recheck_probe"),patch.object(
+            media_route,"verify_pair") as verify,patch.object(audit_log,"authorize",side_effect=timed):
+        try:
+            media_route.change("activate","north",route,trust,Path(fourth["switch_trust"]),
+                Path(fourth["switch_request"]),Path(fourth["switch_approval"]),
+                [Path(fourth[k]) for k in ("fallback_public","fallback_apsara")],
+                Path(fourth["remedy_destination"]),Path(fourth["switch_probe"]),[row["request"],str(packet)])
+            raise AssertionError("expired during verification")
+        except ValueError:
+            assert verify.call_count==2 and json.loads((route/"route").read_bytes())==row
+    vault = lab/"vault"
+    vault.mkdir(mode=0o700)
+    custodian = Ed25519PrivateKey.generate()
+    secret = lab/"archive.key"
+    secret.write_bytes(custodian.private_bytes(
+        serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+    secret.chmod(0o600)
+    cert = lab/"archive.pub"
+    cert.write_bytes(custodian.public_key().public_bytes(serialization.Encoding.PEM,
+                                                         serialization.PublicFormat.SubjectPublicKeyInfo))
+    archive = dict(custody_root=str(vault),custody_trust=str(cert))
+    save = dict(archive,custody_action="preserve",media_route=str(route),switch_trust=fourth["switch_trust"],
+                custody_signer=str(secret))
+    play("custody",custody_expected="first",audit_head=row["head"],**save)
+    def anchor():
+        return r.fingerprint(json.loads((vault/"north.latest").read_bytes()))
+    previous = anchor()
     damaged = dict(grant,signature="00"*64)
     packet.write_bytes(r.encode(damaged))
     play("cutover",False,switch_action="activate",switch_extension=str(packet),**fourth)
@@ -191,6 +236,26 @@ def exercise(media, report, graph):
     head = json.loads((route/"route").read_bytes())["head"]
     play("cutover",switch_action="audit",audit_head=head,**fourth)
     play("cutover",False,switch_action="audit",audit_head="a"*64,**fourth)
+    play("custody",False,custody_expected="first",audit_head=head,**save)
+    play("custody",custody_expected=previous,audit_head=head,**save)
+    inspection = dict(archive,custody_action="inspect")
+    route.rename(lab/"detached")
+    play("custody",custody_expected=anchor(),**inspection)
+    play("custody",False,custody_expected=previous,**inspection)
+    from media_custody import archive_view
+    old_seal = vault/(previous+".seal")
+    orphan = vault/("a"*64+".seal")
+    orphan.write_bytes(old_seal.read_bytes())
+    try:
+        archive_view(vault,"north",cert,anchor())
+        raise AssertionError("unpublished anchor")
+    except ValueError:
+        pass
+    orphan.unlink()
+    old_seal.rename(lab/"lost")
+    play("custody",False,custody_expected=anchor(),**inspection)
+    (lab/"lost").rename(old_seal)
+    (lab/"detached").rename(route)
     audit = route/(head+".audit")
     raw = audit.read_bytes()
     audit.write_bytes(r.encode(dict(json.loads(raw),event="Fake")))

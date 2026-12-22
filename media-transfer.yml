@@ -4,6 +4,7 @@
   connection: local
   gather_facts: false
   environment:
+    AEVP_SHARE_TRUST: "{{ share_trust | default('') }}"
     AEVP_SHARE_RECEIPT: "{{ share_receipt | default('') }}"
   tasks:
     - ansible.builtin.assert:
@@ -13,6 +14,8 @@
           - transfer_root is match('^/') and transfer_source is match('^/')
           - transfer_sha256 is match('^[a-f0-9]{64}$')
           - transfer_bytes | int > 0
+          - share_receipt is not defined or share_trust is match('^/')
+          - custody_signer is not defined
     - ansible.builtin.set_fact:
         transfer_args: ["{{ media_tenant }}", "{{ transfer_id }}", "{{ transfer_host }}",
                         "{{ transfer_root }}", "{{ transfer_source }}", "{{ transfer_bytes }}",

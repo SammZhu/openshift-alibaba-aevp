@@ -6,7 +6,14 @@ media_continuity:
     # watch: /srv/observer
     # transfer: /srv/transfers/north-pilot
     # route: /srv/routes/north
-    # share: /srv/reports/share.json
+    # sentinel: /srv/sentinel
+    # share: /srv/reports/signed.json
+    # shareTrust: /srv/trust/peer.pem
+    # custody:
+    #   directory: /srv/archive/north
+    #   trust: /srv/trust/archive.pem
+    #   anchor: "replace-with-independently-retained-64-hex-digest"
+    # demo: /srv/reports/verified.json
     # pilot: /srv/reports/pilot.json
     feed:
       path: /srv/aevp/feeds/north.json

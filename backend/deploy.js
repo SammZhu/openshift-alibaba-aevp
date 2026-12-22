@@ -437,14 +437,18 @@ function poolPanel(p){
     '队首等待 '+q.ageSeconds+' 秒 · '+(q.overdue?'超过积压阈值 · ':'')+
     (q.blocked?'目标或订阅变化，请核对原配置':q.active?'投递中':q.held?'已暂停 · 待复核 '+(failures[q.failure]||'')+
       button('redrive-alert','复核并重试',q.redrive):(failures[q.failure]||'等待投递')+' · 最早 '+q.waitSeconds+' 秒后可投递')+'</p>').join('')
-  const {watch,transfer,route,share}=c.operations||{}
+  const {watch,transfer,route,share,sentinel,custody}=c.operations||{}
   const faults={Backlog:'告警积压',Checkpoint:'检查点异常',Feed:'清单异常',Water:'容量异常',Missing:'心跳缺失',Invalid:'心跳无效',Stale:'心跳超时'}
   const unavailable='未配置或记录缺失、失效，请核查独立操作端'
-  if(watch||transfer||route||share) html+='<h3>介质接管</h3>'
+  if(watch||transfer||route||share||sentinel||custody) html+='<h3>介质接管</h3>'
   if(watch) html+='<p>独立监控 · '+(watch.rejected?unavailable:
     (watch.faults.map(k=>faults[k]).join('、')||'心跳正常')+' · 待发送 '+watch.pending+' · 保留 '+watch.retained+' · 已清理 '+watch.purged+' · '+esc(new Date(watch.checked*1000).toISOString()))+'</p>'
+  if(sentinel) html+='<p>观察机巡检 · '+(sentinel.rejected?unavailable:
+    (sentinel.faults.map(k=>({ObserverMissing:'观察记录缺失',ObserverInvalid:'观察记录无效',ObserverStale:'观察机失联',ObserverPending:'观察机投递积压'})[k]).join('、')||'观察机正常')+' · 巡检通知待发送 '+sentinel.pending)+'</p>'
+  if(custody) html+='<p>异地链头 · '+(custody.rejected?'签名或外部摘要未核实':
+    (custody.matched?'签名与当前链头相符':'已验签，当前链头不符或缺失')+' · '+esc(new Date(custody.preserved*1000).toISOString())+' · 完整历史请在保全端复核')+'</p>'
   if(share) html+='<p>共享卷预检 · '+(share.rejected?unavailable:
-    (share.mode==='Pair'?'双节点探测通过，接管前复核任务匹配':'同机演练，不能用于接管')+' · '+esc(new Date(share.checked*1000).toISOString()))+'</p>'
+    (share.mode==='Pair'?'双节点回执已验签，接管前复核任务匹配':'同机演练，不能用于接管')+' · '+esc(new Date(share.checked*1000).toISOString()))+'</p>'
   if(transfer) html+='<p>持久传输 · '+(transfer.rejected?unavailable:
     '任期 '+transfer.epoch+' · '+(transfer.expired?'租约到期，核对后接管':{Running:'写入中',Paused:'已暂停',Complete:'已校验发布'}[transfer.status])+
     ' · '+transfer.offset+' / '+transfer.size+' 字节 <progress value="'+transfer.offset+'" max="'+transfer.size+'"></progress>')+'</p>'

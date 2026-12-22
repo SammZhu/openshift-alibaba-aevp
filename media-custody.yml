@@ -1,0 +1,44 @@
+---
+- name: Independently approve a peer receipt or preserve an audit chain
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - custody_action in ['sign','verify','preserve','inspect']
+          - custody_trust is match('^/')
+          - (custody_action == 'preserve' and custody_expected == 'first') or custody_expected is match('^[0-9a-f]{64}$')
+          - custody_signer is match('^/') if custody_action in ['sign','preserve'] else custody_signer is not defined
+          - custody_action not in ['sign','verify'] or share_receipt is match('^/')
+          - custody_action != 'sign' or signed_receipt is match('^/')
+          - custody_action not in ['preserve','inspect'] or custody_root is match('^/')
+          - custody_action != 'preserve' or (media_route is match('^/') and switch_trust is match('^/') and audit_head is match('^[a-f0-9]{64}$'))
+    - ansible.builtin.set_fact:
+        custody_cli: ["{{ ansible_playbook_python }}", -E, -B, backend/media_custody.py,
+                      "{{ custody_action }}","{{ media_tenant }}","{{ custody_trust }}","{{ custody_expected }}"]
+    - name: Sign only the independently checked Pair digest
+      when: custody_action == 'sign'
+      ansible.builtin.command:
+        argv: "{{ custody_cli + [share_receipt,custody_signer,signed_receipt] }}"
+        chdir: "{{ playbook_dir }}"
+      no_log: true
+    - name: Retain a signed successor and all missing transitions on the archive host
+      when: custody_action == 'preserve'
+      ansible.builtin.command:
+        argv: "{{ custody_cli + [custody_root,media_route,audit_head,switch_trust,custody_signer] }}"
+        chdir: "{{ playbook_dir }}"
+      no_log: true
+      register: anchor
+    - name: Check the transferred receipt or independently verify the archived chain
+      when: custody_action in ['inspect','verify']
+      ansible.builtin.command:
+        argv: "{{ custody_cli + [share_receipt if custody_action == 'verify' else custody_root] }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      register: checked
+    - ansible.builtin.debug:
+        msg: "{{ (anchor.stdout if custody_action == 'preserve' else checked.stdout) | from_json }}"
+      when: custody_action != 'sign'

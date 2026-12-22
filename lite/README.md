@@ -4,7 +4,7 @@
 
 多集群批次、后台审批和复用在源码工作区按 docs/MEDIA-BATCH.md 操作。源端载荷准备参见 docs/MEDIA-SYNC.md。Lite 包不分发 oc-mirror、发行载荷或工作 Job。未挂接签名索引时安装向导的镜像缺口待核实。
 
-首次 RH Demo 试点的离线复算和独立监控由准备机按源码仓库 docs/PILOT-READINESS.md 执行。交付目录不包含这些源码操作入口。运行机仍按下文启动。
+首次 RH Demo 试点的离线复算和独立监控由准备机按源码仓库 docs/PILOT-READINESS.md 执行。准备机按 docs/DEMO-REBUILD.md 从独立保管的清单摘要复核同版交付包。重建前重新验证数据库镜像可用并保存应保留的证据，新 Pod 不会恢复原数据库或密钥。交付目录不包含这些源码操作入口。运行机仍按下文启动。
 
 ## 加载
 

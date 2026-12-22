@@ -232,13 +232,18 @@ def batch_checks(browser):
     pilot.write_text(json.dumps(dict(format="aevp-pilot/v1",tenant="north",checked=int(time.time()),
                                      profile=profile,result=pilot_readiness.calculate(profile))))
     pilot.chmod(0o600)
-    with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(north=dict(pilot=str(pilot))))):
+    import demo_kit
+    demo = lab/"demo"
+    demo.write_text(json.dumps(demo_kit.report("north","plan","amd64",None)))
+    demo.chmod(0o600)
+    with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(north=dict(pilot=str(pilot),demo=str(demo))))):
         page=browser.new_page()
         page.goto(server.origin)
         page.locator("#key").fill(keys["north"]["engineer"])
         page.locator("#login").click()
         page.locator("nav [data-tab=management]").click()
         assert "RH Demo → 乌兰察布" in page.locator("article").inner_text()
+        assert "部署规划" in page.locator("article").inner_text()
         assert "模拟峰值" in page.locator("article").inner_text()
         assert "pilot" not in request(account="south")["planning"]["mediaStorage"]["pool"]["service"]["continuity"]["operations"]
         page.close()
@@ -262,8 +267,15 @@ def batch_checks(browser):
             path = receipts/filename
             path.write_text(json.dumps(dict(format="aevp-"+kind+"/v1",tenant="north",**values)))
             path.chmod(0o600)
+        sentinel = lab/"sentinel"
+        sentinel.mkdir(mode=0o700)
+        alert = sentinel/"north.watch"
+        alert.write_text(json.dumps(dict(format="aevp-watch/v1",tenant="north",subscription="sentinel",
+            sequence=1,sent=1,checked=int(time.time()),faults=["ObserverStale"])))
+        alert.chmod(0o600)
         os.environ["AEVP_CONTINUITY"] = json.dumps(dict(north=dict(reconciliation=str(reconciliation),
-            share=str(receipts/"probe"),
+            share=str(receipts/"probe"),sentinel=str(sentinel),
+            custody=dict(directory=str(receipts),trust=str(lab/"unknown"),anchor="f"*64),
             watch=str(receipts),transfer=str(receipts),route=str(receipts))))
         report.write_text(json.dumps(dict(format="aevp-recovery/v2",synthetic=True,files=10000,
             restoredFiles=10000,transport="local",transferSeconds=1,restoreSeconds=4,rehashSeconds=1,switchSeconds=2,restartSeconds=3,
@@ -294,7 +306,7 @@ def batch_checks(browser):
         assert "离线接管演练" in page.locator("#media-pool").inner_text()
         assert "36.5 秒" in page.locator("#media-pool").inner_text()
         assert "17.5 秒" in page.locator("#media-pool").inner_text()
-        for label in ("同机演练","保留 5","切换审计摘要","心跳超时","待发送 2","任期 3","22 / 60 字节","第 2 代","已回退",
+        for label in ("观察机失联","签名或外部摘要未核实","同机演练","保留 5","切换审计摘要","心跳超时","待发送 2","任期 3","22 / 60 字节","第 2 代","已回退",
                       "全量恢复","本机传输","Portal 切换","跨域库存对账","损坏 1","检查点巡检","定位差异","重复重建","中位数 26.000"):
             assert label in page.locator("#media-pool").inner_text()
         request("redrive-alert","viewer",{},403)

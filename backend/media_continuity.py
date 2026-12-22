@@ -31,10 +31,15 @@ def validate(receiver=False):
     cfg = r.parse(os.environ["AEVP_CONTINUITY"])
     r.check(type(cfg) is dict and set(cfg) <= {"north", "south"})
     for account,row in cfg.items():
-        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest", "heartbeat", "watch", "transfer", "route", "share", "pilot"})
-        for name in ("heartbeat","watch","transfer","route","share","pilot"):
+        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest", "heartbeat", "watch", "transfer", "route", "share", "pilot", "sentinel", "shareTrust", "custody", "demo"})
+        for name in ("heartbeat","watch","transfer","route","share","pilot","sentinel","shareTrust","demo"):
             if name in row:
                 r.check(Path(row[name]).is_absolute())
+        if "custody" in row:
+            vault = row["custody"]
+            r.fields(vault,"directory trust anchor")
+            r.check(all(Path(vault[k]).is_absolute() for k in ("directory","trust"))
+                    and re.fullmatch(r.SHA,vault["anchor"]))
         if "feed" in row:
             f = row["feed"]
             r.fields(f, "path trust clusters")
@@ -316,10 +321,13 @@ def operations(account,cfg):
     import media_route
     import media_journal
     import media_share
+    import media_custody
+    import demo_kit
     import pilot_readiness
     from repository import Conflict
     result = {}
     for name,file,kind,view in (("watch",account+".watch","watch",media_watch.view),
+                                ("sentinel",account+".watch","watch",lambda data: media_watch.view(data,"sentinel")),
                                 ("transfer","progress","copy",media_transfer.view),
                                 ("route","route","route",media_route.view)):
         if name in cfg:
@@ -327,10 +335,21 @@ def operations(account,cfg):
                 result[name] = view(media_journal.load(Path(cfg[name])/file,account,kind))
             except REJECT:
                 result[name] = dict(rejected=True)
-    for name,kind,view in (("share","shared",media_share.view),("pilot","pilot",pilot_readiness.view)):
+    if "custody" in cfg:
+        vault = cfg["custody"]
+        try:
+            seal = media_custody.archive_view(Path(vault["directory"]),account,vault["trust"],
+                                               vault["anchor"],head_only=True)
+            result["custody"] = dict(seal,matched=seal["head"]==result.get("route",{}).get("head"))
+        except REJECT:
+            result["custody"] = dict(rejected=True)
+    for name,kind,view in (("demo","demo",demo_kit.view),("share","shared",media_share.view),("pilot","pilot",pilot_readiness.view)):
         if name in cfg:
             try:
-                result[name] = view(media_journal.load(Path(cfg[name]),account,kind))
+                data = media_journal.load(Path(cfg[name]),account,kind)
+                if name=="share" and data["mode"]=="Pair":
+                    data = media_custody.pair(Path(cfg[name]),account,cfg["shareTrust"])
+                result[name] = view(data)
             except REJECT+(Conflict,):
                 result[name] = dict(rejected=True)
     return result

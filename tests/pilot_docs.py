@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","DEMO-REBUILD","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -111,7 +111,7 @@ for book,inputs in [("media-watch.yml",watch),("media-transfer.yml",copy),("medi
     assert inputs["media_tenant"]=="north" and yaml.safe_load((root/book).read_text())
     assert all(k in (root/book).read_text() for k in inputs)
 assert any({"media-watch.yml","@$WATCH"}<=c for c in commands)
-assert any({"media-transfer.yml","@$TRANSFER","transfer_host=manager-b","transfer_epoch=$EPOCH","share_receipt=$SHARE"}<=c for c in commands)
+assert any({"media-transfer.yml","@$TRANSFER","transfer_host=manager-b","transfer_epoch=$EPOCH","share_receipt=$SIGNED_SHARE","share_trust=$PEER_TRUST"}<=c for c in commands)
 for mode in ("plan","approve","switch","recover","rollback"):
     cmd,=[c for c in commands if {"media-cutover.yml","@$SWITCH","switch_action="+mode}<=c]
     assert ("switch_signer=$REVIEW_KEY" in cmd)==(mode=="approve")
@@ -123,6 +123,20 @@ for args in ({"pilot-readiness.yml","@config/pilot.example.yml","pilot_output=$R
              {"media-share.yml","$PEERS","share_peer=manager-b","share_receipt=$SHARE","@$TRANSFER"},
              {"media-share.yml","share_peer=localhost","share_mode=Simulation","share_receipt=$SIMULATION"}):
     assert any(args<=cmd for cmd in calls)
+for action,extra in {
+    "sign":{"share_receipt=$SHARE","signed_receipt=$SIGNED_SHARE","custody_expected=$PAIR_DIGEST","custody_trust=$PEER_TRUST","custody_signer=$PEER_KEY"},
+    "verify":{"share_receipt=$SIGNED_SHARE","custody_expected=$PAIR_DIGEST","custody_trust=$PEER_TRUST"},
+    "preserve":{"media_route=$ROUTE","audit_head=$HEAD_DIGEST","switch_trust=$SWITCH_TRUST","custody_root=$VAULT","custody_expected=$PREVIOUS","custody_trust=$ARCHIVE_TRUST","custody_signer=$ARCHIVE_KEY"},
+    "inspect":{"custody_root=$VAULT","custody_expected=$ANCHOR","custody_trust=$ARCHIVE_TRUST"}}.items():
+    cmd, = [c for c in calls if {"media-custody.yml","media_tenant=north","custody_action="+action}<=c]
+    assert extra<=cmd and any(k.startswith("custody_signer=") for k in cmd)==(action in ("sign","preserve"))
+assert any({"media-schedule.yml","watch_mode=observer","schedule_action=render","watch_config=$SENTINEL"}<=cmd for cmd in calls)
+assert any({"media-watch.yml","watch_mode=observer","@$SENTINEL"}<=cmd for cmd in calls)
+demo = (root/"docs/DEMO-REBUILD.md").read_text()
+for action,path,options in (("plan","plan",set()),("stage","staged",{"kit_directory=$KIT","kit_parent=$KIT_PARENT","kit_sha256=$KIT_SHA"}),
+                            ("verify","verified",{"kit_directory=$RESTORED","kit_sha256=$KIT_SHA"})):
+    assert any(options|{"demo-rebuild.yml","demo_action="+action,"media_tenant=north","demo_arch=$DEMO_ARCH",
+               "demo_report=$REPORTS/"+path+".json"}<=set(shlex.split(line)) for line in demo.splitlines() if line.startswith("ansible-playbook "))
 for action in ("render","enable","status","stop"):
     assert any({"media-schedule.yml","schedule_action="+action,"watch_config=$WATCH","media_tenant=north"}<=cmd for cmd in calls)
 for action in ("preview","prune"):
