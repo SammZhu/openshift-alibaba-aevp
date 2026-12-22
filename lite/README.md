@@ -127,9 +127,12 @@ aevp_manage_space plan
 podman logs --tail 15 aevp-lite-pg16
 podman logs --tail 15 aevp-lite-engine
 podman logs --tail 15 aevp-lite-ee
-podman pod stop aevp-lite
+podman pod stop -t 30 aevp-lite
+podman ps -a --pod --filter pod=aevp-lite
 podman pod start aevp-lite
 ```
+
+逐条执行并记录停止后的退出码。出现 SIGKILL 或 137 时记录异常停机，复核数据库退出、剩余任务和证据后再恢复。重新登录并核对历史。服务恢复与优雅退出分别判定。
 
 仅在确认演练结果已导出且可丢弃所有项目、数据库和密钥后，在原目录移除整个临时实例。此操作无法恢复，也不会清理任何外部云资源。
 

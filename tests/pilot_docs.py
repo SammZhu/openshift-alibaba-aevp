@@ -205,5 +205,14 @@ assert ["ssh","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","Forwar
 jump,=[cmd for cmd in ssh_calls if "-J" in cmd]
 assert jump==["ssh","-J","rh-demo-bastion","-N","-o","ForwardAgent=no","-o","ExitOnForwardFailure=yes",
               "-L","127.0.0.1:8765:127.0.0.1:8765","rh-demo-node"]
+assert "{{json .RepoDigests}}" in compact and 'podman run --rm --network=none --pull=never --entrypoint=/usr/bin/postgres "$PG_IMAGE" --version' in compact
+assert 'mktemp -d /tmp/aevp-portal.XXXXXXXX' in compact
+assert '-L "$SOCK_DIR/port:127.0.0.1:8765" node' in compact
+assert '-L "127.0.0.1:8765:$SOCKET_PATH" rh-demo-bastion' in compact
+assert "/api/v1/workspace" in compact and "401" in compact
+kit_readme=(root/"lite/README.md").read_text()
+assert kit_readme.index("podman pod stop -t 30 aevp-lite") < kit_readme.index("podman ps -a --pod --filter pod=aevp-lite") < kit_readme.index("podman pod start aevp-lite")
+for block in re.findall(r"\x60{3}sh\n(.*?)\x60{3}",kit_readme,re.S):
+    subprocess.run(["bash","-n"],input=block,text=True,check=True)
 assert "podman kube down" not in compact and "podman system prune" not in compact
 print("PASS: documented playbooks and",len(actions),"field actions")

@@ -8,7 +8,7 @@
 | 同架构 Linux 准备机 | 从获批提交构建、签署并验证四文件交付包，保留独立副本。AMD64 运行机不能用 Mac 上已有的 ARM64 导出包 |
 | RHEL 9 运行机 | 专用普通用户、可用子 UID/GID、rootless Podman 5+、本地文件系统、Red Hat PostgreSQL 16 授权或已核验的同架构缓存。宿主机无需 Ansible、云 CLI、oc 或独立数据库服务 |
 
-准备机可以是已有的受信构建环境。当前没有公开正式 Lite 镜像。若只有一台干净的 RHEL 9 且没有同架构包，先完成预检，停在交付准备阶段。不能把构建镜像、RPM 缓存与完整 CI 的峰值算进本页运行预算。
+准备机可以是已有的受信构建环境。RH Demo 单机演练也可在额外核算空间后让同一台 AMD64 节点兼任准备机。建独立 0700 工作区，按[准备机要求](LITE.md#准备机和-ci)在私有虚拟环境运行 Ansible，使用不同目录存放源码、四文件包和签章。工作站独立复核，不将构建私钥复制到工作站。该方式不能证明构建主机独立可信。当前没有公开正式 Lite 镜像。若只有一台干净的 RHEL 9 且没有同架构包，先完成预检，具备构建和复核条件后再继续。不能把构建镜像、RPM 缓存与完整 CI 的峰值算进本页运行预算。
 
 ## 1. 先检查主机
 
@@ -78,7 +78,7 @@ podman images
 podman system df
 ```
 
-确认 linux、架构、rootless 为 true、Podman 主版本至少 5。对照 [Pod 清单](../lite/aevp-lite.yaml)，如有同名 Pod、容器、aevp-lite-tools、aevp-lite-releases 或三个已有应用标签，先确认归属，暂停新装。已有实例走查询和恢复，禁止直接清理或替换。
+确认 linux、架构、rootless 为 true、Podman 主版本至少 5。对照 [Pod 清单](../lite/aevp-lite.yaml)，如有同名 Pod、容器、aevp-lite-tools、aevp-lite-releases 或冲突的应用标签，先确认归属，暂停新装。已有实例走查询和恢复，禁止直接清理或替换。
 
 ## 2. 按文件系统复算空间
 
@@ -106,7 +106,7 @@ df -i /var/log "$HOME" "$GRAPH" "$VOLUMES" "$TEMP_DIR"
 
 这些是首轮保守估算，未经该机实测。若交付包不超过 2 GiB 且五项在同一设备，空缓存启动建议 **32 GiB 可用**，另带一套工具为 **37 GiB 可用**。例如系统和暂存共盘需 15 GiB，包、镜像和数据共用另一盘需 22 GiB。某一盘不足时不能拿另一盘空闲量抵扣。更大镜像或额外副本须上调预算并重新评审。
 
-在 **Mac 工作站** 仓库根目录启用已有 Ansible 环境。新环境用 Python 3.11–3.13 先执行 `python3 -m venv .venv` 和 `.venv/bin/python -m pip install ansible-core==2.18.20`。创建私有工作表，先演练内置样例。
+在 **Mac 工作站** 仓库根目录启用已有 Ansible 环境。新环境用 Python 3.11–3.13 先执行 `python3 -m venv .venv` 和 `.venv/bin/python -m pip install ansible-core==2.18.20 'PyJWT[crypto]==2.15.1' jsonschema==4.25.1`。创建私有工作表，先演练内置样例。
 
 ```sh
 source .venv/bin/activate
@@ -127,7 +127,7 @@ ansible-playbook -i localhost, demo-lite-sizing.yml -e "@$SIZING"
 
 ## 3. 首启交接
 
-构建、签发、复核使用同一获批提交的干净检出。随包 README 和 Pod 清单均须与该提交一致，不能手工替换旧包中的文件。
+构建、签发、复核使用同一获批提交的干净检出。若工作区备份工具生成硬链接，使用独立私有物理目录接收普通文件，重新验证清单、来源及签章。不要放宽单链接检查。随包 README 和 Pod 清单均须与该提交一致，不能手工替换旧包中的文件。
 
 1. **准备机** 按[构建和导出](LITE.md#准备机和-ci)取得交付包，按[来源签发](REBUILD-EVIDENCE.md#交付包签发)完成 attest。独立保管提交、架构、SHA256SUMS 文件摘要、来源签章、验收公钥和到期时间。核实空间后再交接。没有 OCP 客户端缓存也可以首启。
 2. **复核机** 按[交付复核](DEMO-REBUILD.md#模拟原管理机不可用)及来源指南对将移交的副本分别执行 demo_action=verify 和 evidence_action=verify。先保留原四文件结构。通过受信渠道传输到运行机专属空目录。私钥、原始凭据和其他租户的数据不得随包传输。
@@ -138,10 +138,13 @@ PG_IMAGE="$(awk '$1=="image:" && $2 ~ /^registry[.]redhat[.]io\/rhel9\/postgresq
 printf '%s\n' "$PG_IMAGE"
 ```
 
-确认只输出一个值且与锁一致。无缓存且已授权才运行 `podman pull "$PG_IMAGE"`。随后检查本地架构和平台摘要，与锁中的 platforms 对应项匹配才继续。
+确认只输出一个值且与锁一致。若无缓存，先用 `id -un` 核对运行 Pod 的节点普通账号。该账号可能与 Bastion 账号不同。仅在运行机私有终端执行 `podman login registry.redhat.io` 和 `podman pull "$PG_IMAGE"`。遇到 unauthorized 暂停，避免换账号、使用 sudo 或从其他机器复制登录文件。
+
+Podman 5.8.2 的 Digest 在本次实测中指向多架构索引。必须检查 Linux 架构和 RepoDigests 中的完整仓库引用，分别匹配锁中的 index 与对应 platforms 摘要。出现缺失或不符时停止。核对通过后用隔离命令验证 16.x。
 
 ```sh
-podman image inspect --format '{{.Os}} {{.Architecture}} {{.Digest}}' "$PG_IMAGE"
+podman image inspect --format '{{.Os}} {{.Architecture}} {{.Digest}} {{json .RepoDigests}}' "$PG_IMAGE"
+podman run --rm --network=none --pull=never --entrypoint=/usr/bin/postgres "$PG_IMAGE" --version
 podman system df
 ```
 
@@ -162,11 +165,40 @@ df -B1 --output=target,avail /var/log "$HOME" "$GRAPH" "$VOLUMES" "$TEMP_DIR"
 ssh -J rh-demo-bastion -N -o ForwardAgent=no -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 rh-demo-node
 ```
 
+**只有 Bastion 可以免密到达 node 时**，使用两段 SSH 和私有 Unix 套接字。先在 Bastion 终端执行下列命令，记下打印的套接字绝对路径。核实节点主机指纹，保持终端打开。若没有预存密钥，在提示中输入已核准的节点完整指纹。
+
+```sh
+SOCK_DIR="$(mktemp -d /tmp/aevp-portal.XXXXXXXX)" && test -n "$SOCK_DIR" && (
+  printf '%s\n' "$SOCK_DIR/port"
+  ssh -N -o ForwardAgent=no -o StrictHostKeyChecking=ask -o HostKeyAlgorithms=ssh-ed25519 \
+    -o PreferredAuthentications=publickey -o ExitOnForwardFailure=yes \
+    -L "$SOCK_DIR/port:127.0.0.1:8765" node
+)
+```
+
+在 Mac 另开终端，按提示粘贴上述路径，保持会话。以下在 Bash 中逐条执行，先运行 `read` 并输入路径，再执行 `case` 块。两段都只在本次验收期间使用。断开时先关 Mac 转发，再关 Bastion 到节点的转发。不要将 SSH 代理或凭据转发给跳板机。
+
+```sh
+printf '%s' '粘贴 Bastion 上的套接字绝对路径并按回车 > '
+read -r SOCKET_PATH
+case "$SOCKET_PATH" in
+  /tmp/aevp-portal.????????/port) ssh -N -o ForwardAgent=no -o ExitOnForwardFailure=yes -L "127.0.0.1:8765:$SOCKET_PATH" rh-demo-bastion ;;
+  *) echo '路径格式不正确，未启动隧道' ;;
+esac
+```
+
 直连模式下使用运行机别名。
 
 ```sh
 export DEMO=rh-demo-aevp
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 "$DEMO"
+```
+
+打开 [Portal](http://127.0.0.1:8765/)，按[运行机登录说明](../lite/README.md#启动)读取当前短期令牌。Mac 另开终端可先验证首页返回 200、匿名工作区返回 401。登录后检查就绪中心并导出报告。
+
+```sh
+curl --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/
+curl --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/api/v1/workspace
 ```
 
 ## 4. 现场验收单
@@ -178,8 +210,12 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 "$DEMO"
 | A 首启 | 同一用户完成加载，四服务稳定，使用随包说明的临时 north 令牌登录。完成主机摘要导入，在环境就绪中心刷新 | 版本、Podman、PostgreSQL 16、三仓索引、引擎与 EE、工作目录 Ready、启动耗时及资源余量 |
 | B 空缓存 | 初始化 Lite。查看版本与介质以及集群部署向导，缺工具应明确提示，禁止继续派单 | 缺包状态、无实机作业，导出 v2 就绪报告 |
 | C 可选单版本 | 仅在预留工具空间后，按[工具导入](../lite/README.md#按版本导入工具)导入所选执行架构的一套版本。按[就绪中心验收](LITE.md#环境就绪中心)用合成库存、单个公有云目标和 Local 完成复算、审批与六阶段演练 | 记录版本、计划摘要、离线回执及任务状态。现场结论仍为 NOT_TESTED |
-| D 同 Pod 重启 | 排空队列并留存已签材料，按[停止和恢复](../lite/README.md#停止恢复及移除)只执行 stop 和 start。重新登录，复核实例标记、工作目录、已有任务与历史 | 重启耗时、历史是否保持、同一 installation 标记。此项不计换机恢复 |
-| E 独立基线 | 重新采集主机摘要并导出 v2 报告，复核端在一小时内按[首次验收](REBUILD-EVIDENCE.md#首次与重建验收)签发 before 并另存 baseline | 报告及其 SHA-256、签章、独立摘要与剩余时间 |
+| D 独立基线 | 重新采集主机摘要并导出 v2 报告，复核端在一小时内按[首次验收](REBUILD-EVIDENCE.md#首次与重建验收)签发 before 并另存 baseline | 报告及其 SHA-256、签章、独立摘要与剩余时间 |
+| E 同 Pod 重启 | 排空队列并留存已签材料，按[停止和恢复](../lite/README.md#停止恢复及移除)只执行 stop 和 start。重新登录，复核实例标记、工作目录、已有任务与历史 | 重启耗时、历史是否保持、同一 installation 标记。此项不计换机恢复 |
 | F 后续重建 | 另有空白实例且原机已停派时，用同批次材料重复 A 至 C，保持前后工具范围一致。使用新实例标记，签发 after 并 compare | 记录容量和版本差异。Review、Blocked 或证据缺失时禁止接管 |
+
+**同 Pod 重启判定**　先核对当前用户、Pod ID、两个租户的队列和未决任务。记录实际停止时间和四个服务的退出码。若出现 SIGKILL 或 137，标记异常停机并保留记录。重新启动后再采集主机摘要，用新令牌登录，导出另一份报告。逐一对比 installation、revision、pins、数据库、工作目录、Engine 与 EE，确认任务与历史。空队列只能验证空闲恢复。不得将同实例第二份报告用作换机 after。
+
+RH Demo 单机试验中，PostgreSQL 正常退出，另三个服务在 30 秒后被强制终止。四服务随后恢复，优雅停机仍待修复。使用 `loginctl show-user "$(id -un)" -p Linger` 核对用户会话策略。本次仅在会话期间验收，未验证最后一次注销、宿主重启或自动启动。
 
 **中止和退出**　出现 OOM、重启循环、签名或来源不符、数据目录异常、任一相关文件系统可用空间低于 5 GiB，或剩余时间不足以导出证据时，停止提交任务。核对在途任务，保留现场并将证据移出 Demo。需要停机时只停止本次已确认归属的 Pod。不要执行全局清理、删除卷或直接重装。移除须另行确认数据可丢弃。完整 Payload、镜像仓库、大规模副本、真实数据库接管、ACM、AAP 和 GitOps 留待独立环境。云侧只读发现及变更分别授权。

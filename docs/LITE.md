@@ -40,12 +40,12 @@ podman kube play aevp-lite.yaml
 
 ## 准备机和 CI
 
-使用同架构 Linux、rootless Podman、Git、Python 3.11–3.13、可用的 UBI 软件源和 Python 包源。以下命令在已批准且干净的 AEVP Git 检出根目录执行。交付前按[来源签发](REBUILD-EVIDENCE.md#交付包签发)生成独立证明，在运行机导入前复核。三个同级 Git 仓库须包含[组合锁](../fixtures/deployment-lock.json)指定提交。也可将 PROJECTS_ROOT 指向存放这三个仓库的绝对路径。准备机和 CI 使用 Ansible。
+使用同架构 Linux、rootless Podman、Git、Python 3.11–3.13、可用的 UBI 软件源和 Python 包源。以下命令在已批准且干净的 AEVP Git 检出根目录执行。交付前按[来源签发](REBUILD-EVIDENCE.md#交付包签发)生成独立证明，在运行机导入前复核。三个同级 Git 仓库须包含[组合锁](../fixtures/deployment-lock.json)指定提交。也可将 PROJECTS_ROOT 指向存放这三个仓库的绝对路径。准备机和 CI 使用 Ansible。用 0700 私有父目录隔离准备区。仅检出公开源码及执行构建的子 Shell 用 `umask 022`，确保 `COPY` 进镜像的目录和脚本可由容器中的 1001 读取。若检出时使用了 077，单独修改后续构建的 umask 无法改变已有文件模式。应在私有父目录下重新检出同一提交，保留私钥和证据目录的严格权限。
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install ansible-core==2.18.20
+python -m pip install ansible-core==2.18.20 'PyJWT[crypto]==2.15.1' jsonschema==4.25.1
 export PROJECTS_ROOT="$(cd .. && pwd)"
 ansible-playbook -i localhost, lite-build.yml -e "projects_root=$PROJECTS_ROOT" -e fetch_tools=true -e export_lite=true
 (cd artifacts/lite && sha256sum -c SHA256SUMS)
