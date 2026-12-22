@@ -1,0 +1,34 @@
+---
+- name: Inspect one tenant from an independent management host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - heartbeat is match('^/') and watch_directory is match('^/')
+          - watch_gateway is not defined or (watch_gateway is mapping and watch_gateway.origin is match('^https://'))
+    - name: Persist every incident and recovery before attempting delivery
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_watch.py, inspect,
+               "{{ media_tenant }}", "{{ heartbeat }}", "{{ watch_directory }}"]
+        chdir: "{{ playbook_dir }}"
+        stdin: "{{ watch_gateway | default({}) | to_json }}"
+      register: observed
+    - name: Deliver oldest first and only advance on a matching consumption receipt
+      when: watch_gateway is defined
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_watch.py, notify,
+               "{{ media_tenant }}", "{{ heartbeat }}", "{{ watch_directory }}"]
+        chdir: "{{ playbook_dir }}"
+        stdin: "{{ watch_gateway | to_json }}"
+      register: delivered
+      no_log: true
+    - ansible.builtin.set_fact:
+        watch_result: "{{ (delivered.stdout | default(observed.stdout)) | from_json }}"
+    - ansible.builtin.assert:
+        that: not watch_result.faults and watch_result.pending == 0
+        fail_msg: "Observer alert {{ watch_result }}"
+        success_msg: "Observer healthy {{ watch_result }}"

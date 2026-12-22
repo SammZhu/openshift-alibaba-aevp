@@ -231,7 +231,17 @@ def batch_checks(browser):
             public=dict(missing=[],extra=[],corrupt=[]),apsara=dict(missing=[],extra=[],corrupt=["b"*64])),inventory="a"*64,
             checked=int(time.time()),public=domain,apsara=dict(domain,valid=2,corrupt=1),common=2,both=2,consistent=False)))
         reconciliation.chmod(0o600)
-        os.environ["AEVP_CONTINUITY"] = json.dumps(dict(north=dict(reconciliation=str(reconciliation))))
+        receipts = lab/"observation"
+        receipts.mkdir(mode=0o700)
+        for filename,kind,values in [
+                ("north.watch","watch",dict(sequence=5,sent=3,checked=int(time.time()),faults=["Stale"])),
+                ("progress","copy",dict(size=60,offset=22,epoch=3,until=0,status="Paused")),
+                ("route","route",dict(generation=2,checked=int(time.time()),status="Reverted"))]:
+            path = receipts/filename
+            path.write_text(json.dumps(dict(format="aevp-"+kind+"/v1",tenant="north",**values)))
+            path.chmod(0o600)
+        os.environ["AEVP_CONTINUITY"] = json.dumps(dict(north=dict(reconciliation=str(reconciliation),
+            watch=str(receipts),transfer=str(receipts),route=str(receipts))))
         report.write_text(json.dumps(dict(format="aevp-recovery/v2",synthetic=True,files=10000,
             restoredFiles=10000,transport="local",transferSeconds=1,restoreSeconds=4,rehashSeconds=1,switchSeconds=2,restartSeconds=3,
             bytes=40960000,hardlinks=1000,writeSeconds=2,scanSeconds=1,verifySeconds=3,
@@ -261,7 +271,8 @@ def batch_checks(browser):
         assert "离线接管演练" in page.locator("#media-pool").inner_text()
         assert "36.5 秒" in page.locator("#media-pool").inner_text()
         assert "17.5 秒" in page.locator("#media-pool").inner_text()
-        for label in ("全量恢复","本机传输","Portal 切换","跨域库存对账","损坏 1","检查点巡检","定位差异","重复重建","中位数 26.000"):
+        for label in ("心跳超时","待发送 2","任期 3","22 / 60 字节","第 2 代","已回退",
+                      "全量恢复","本机传输","Portal 切换","跨域库存对账","损坏 1","检查点巡检","定位差异","重复重建","中位数 26.000"):
             assert label in page.locator("#media-pool").inner_text()
         request("redrive-alert","viewer",{},403)
         request("redrive-alert","engineer",{},403)
@@ -335,7 +346,11 @@ def batch_checks(browser):
             page.locator("#login").click()
             page.locator("nav [data-tab=media]").click()
             assert key in page.locator("#media-pool").inner_text()
-            page.locator("[data-action="+action+"-storage]").click()
+            button=page.locator("[data-action="+action+"-storage]")
+            if not button.count():
+                pool=request(role=role,account="south")["planning"]["mediaStorage"]["pool"]
+                raise AssertionError((role,action,pool["status"],pool.get("preview"),pool["tasks"]))
+            button.click()
             page.locator("[data-cleanup="+phase+"]").wait_for()
             assert not page.locator("[data-action=release-storage]").count()
         from media_service import Replica

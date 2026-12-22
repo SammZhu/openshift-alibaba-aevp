@@ -221,6 +221,8 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
+[独立监控、持久续传与副本切换](MEDIA-TAKEOVER.md)给出三个可选的源码 Ansible 入口。先按下文运行隔离回归。现场用 media-watch.yml 定期检查，media-transfer.yml 分批续传，media-cutover.yml 独立签批和复验。只有选择 media_route 的 media-handoff.yml 消费者才跟随切换。操作前核对故障域、共享卷锁、回退副本和审批权限。不要将私钥传到 Portal。
+
 [积压、巡检、修复和多轮接管](MEDIA-OPERATIONS.md)说明网关队首复核、独立历史摘要、双域修复的申请与签名批准、传输限速和续传。按[回归前提](MEDIA-RECOVERY.md#回归入口)准备后运行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000 -e media_mib=16 -e media_cut=true -e media_rounds=2`。先核对每轮复用字节和重建耗时，再按需接入已授权的 SSH 中继。
 
 [全量接管与库存对账](MEDIA-RESILIENCE.md)提供网关限流与重试监控、异地检查点保全和恢复、双域副本对账及可选 SSH 中继。先按[回归前提](MEDIA-RECOVERY.md#回归入口)准备工具，在仓库根执行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000`。查看 artifacts/media-recovery.json 中的传输、重建、复验和 Portal 切换分段。只有使用获准中继才传输合成包到指定节点。

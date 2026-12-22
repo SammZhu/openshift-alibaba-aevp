@@ -64,11 +64,13 @@ ansible-playbook -i localhost, media-checkpoint.yml -e "@$ASSURANCE" -e media_te
 
 [异地检查点与告警隔离](MEDIA-RESILIENCE.md)说明可选 offsite、reconciliation、perSecond 设置、只读对账和故障处置。
 
-按[共享池指南](MEDIA-POOL.md#配置和启动)设置 POOL，初次接入保持 cleanup 为 false。网关与目录订阅二选一。配置 gateway.origin 为 HTTPS 根地址，ca 指向独立 CA，token 指向短期令牌文件。接收端使用与采集方相同的版本目录，不配置任何私钥。启动后会自动投递新事件，须预先确认网关授权。无可用网关时可将 gateway 和 retentionDays 同时移除，按目录示例设置 spool。
+按[共享池指南](MEDIA-POOL.md#配置和启动)设置 POOL，初次接入保持 cleanup 为 false。网关与目录订阅二选一。配置 gateway.origin 为 HTTPS 根地址，ca 指向独立 CA，token 指向短期令牌文件。接收端使用与采集方相同的版本目录，不配置任何私钥。启动后会自动投递新事件，须预先确认网关授权。无可用网关时可同时移除 gateway、retentionDays、perSecond 和 backlog，按目录示例设置 spool。
 
 ```sh
 ansible-playbook -i localhost, portal.yml -e "media_pool=$POOL" -e "@$ASSURANCE"
 ```
+
+另可配置[独立观察机](MEDIA-TAKEOVER.md#独立监控)，在主服务或网关不可用时保留告警和恢复事件。
 
 Portal 显示检查点、投递、待重试及已确认数。异常时核对独立来源、网关身份与订阅，勿清空队列。
 

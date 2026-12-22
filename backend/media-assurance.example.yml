@@ -1,6 +1,11 @@
 ---
 media_continuity:
   north:
+    # Optional private directories. 'transfer' points to the individual job.
+    # heartbeat: /srv/heartbeat
+    # watch: /srv/observer
+    # transfer: /srv/transfers/north-pilot
+    # route: /srv/routes/north
     feed:
       path: /srv/aevp/feeds/north.json
       trust: /srv/aevp/trust/producer.pem

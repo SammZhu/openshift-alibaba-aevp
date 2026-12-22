@@ -127,7 +127,7 @@ def monitor(db):
 def evaluate(db,account,transition):
     cfg = flow.settings(account)
     if not cfg.get("gateway"):
-        return
+        return "Clear"
     # Health notifications cannot recursively trigger another depth warning.
     limits = policy(cfg)
     total,old = db.execute("""SELECT count(*),coalesce(max(extract(epoch FROM now()-a.created)),0)
@@ -139,6 +139,7 @@ def evaluate(db,account,transition):
         state = "Stalled"
     if state!="Clear" or db.execute("SELECT 1 FROM media_alerts WHERE kind='Backlog' LIMIT 1").fetchone():
         transition(db,"Backlog",state,"Clear")
+    return state
 
 
 def redrive(db,account,data,actor):

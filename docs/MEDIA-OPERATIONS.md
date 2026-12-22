@@ -23,7 +23,7 @@ ansible-playbook -i "$RELAY_INVENTORY" verify-operator-media.yml -e media_relay=
   -e media_file_count=10000 -e media_mib=16 -e media_rounds=2
 ```
 
-SSH 模式按顺序发送、取回并复核各段，当前段传输任务失败时最多额外重试两次，已完成的段无需重发。主机不可达可能直接结束流程。此模式不支持 media_cut。两种模式的进度只保留在本次临时演练内，整个 Playbook 退出后需从头执行。不得据此认定生产环境已具备跨主机持续断点恢复能力。
+SSH 模式按顺序发送、取回并复核各段，当前段传输任务失败时最多额外重试两次，已完成的段无需重发。主机不可达可能直接结束流程。此模式不支持 media_cut。两种模式的进度只保留在本次临时演练内，整个 Playbook 退出后需从头执行。持久任务另用[共享卷传输入口](MEDIA-TAKEOVER.md#跨管理机持久续传)。
 
 仅使用本次成功返回后的 artifacts/media-recovery.json。v3 报告保留[旧版字段](MEDIA-RESILIENCE.md#本地全量演练)。rtoSeconds 只测首次中断到恢复可读，rpoSeconds 是同一份备份的探针间隔。rounds 中每轮 rebuildSeconds 从旧库已隔离后开始计时，到新 Portal 两租户可读为止，包含传输和复验。minimum、median、maximum 只统计该时间。resumedBytes 为本机复用的字节数，SSH 记 0。重启另列。结果用于比较同一测试条件下的变化，不据此承诺生产恢复目标。
 
@@ -43,7 +43,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 按[企业网关和签名清单](MEDIA-ASSURANCE.md#网关与接收端)配置租户。先完成[异地归档及独立批准](MEDIA-RESILIENCE.md#异地检查点保全与丢失恢复)，再按[样例](../backend/media-assurance.example.yml)配置。启动企业模式将向配置的网关实际投递。无现场授权时仅运行上面的隔离回归。
 
 - backlog 可选，三个字段同时设置。ageSeconds 范围 60 至 604800，pending 范围 1 至 100000，attempts 范围 2 至 100。样例采用 3600 秒、100 条和 10 次。不配置时仍按一小时或 100 条预警，沿用原有持续重试。
-- 总积压或最老事件达到阈值时产生 Backlog 事件。排除积压通知自身及其恢复事件。队首达到尝试上限或原目标与配置不符时报告阻塞。状态变化才入队，恢复进入 Recovery。网关完全失联时消息仍在同一发件箱内，应从 Portal 或独立监控发现。
+- 总积压或最老事件达到阈值时产生 Backlog 事件。排除积压通知自身及其恢复事件。队首达到尝试上限或原目标与配置不符时报告阻塞。状态变化才入队，恢复进入 Recovery。网关完全失联时消息仍在同一发件箱内，可由[独立观察机](MEDIA-TAKEOVER.md#独立监控)发现。
 - 队首暂停后检查目标、订阅、CA、令牌、接收方去重及原事件是否已消费。目标变化时先恢复原配置。复核员点击「复核并重试」，确认后仅开启当前队首的下一轮有限重试。沿用原幂等键和限速，记录复核身份、事件、订阅与累计次数。不得清空未确认消息或手工伪造回执。按状态刷新，先处理阻塞订阅。
 - 配置 checkpoint 后，维护副本约每 30 秒巡检主目录的全部记录，配置 offsite 时逐条核对两个目录。historyDigest 为独立复核方留存的最新归档 sha256，每次签发后同步更新配置。启用检查点后，未巡检、超过 120 秒未更新、序号或历史不符均暂停外部清单回收。状态变更通过 Checkpoint 和 Recovery 主题投递。巡检线程停机时由 Portal 显示过期，需独立监控进程存活。
 - 区分主目录故障、异地副本异常和独立摘要不符。保持回收关闭，使用 media-witness.yml 的 inspect 核对独立证据，必要时恢复到新目录，再更新配置、重启并等待健康巡检。诊断或恢复通知本身不会批准回收。
@@ -52,7 +52,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 
 按[双域实物对账](MEDIA-RESILIENCE.md#双域实物对账)生成新报告。v2 的 differences 按 public 和 apsara 分类。missing、corrupt 为对象摘要，extra 为额外摘要，非摘要文件名用 name: 加原始名称字节的 SHA-256 表示，避免展示路径。Portal 每类最多显示 5 个标识，完整差异在受控报告中。
 
-只修复已通过签名检查的交接目录，交接签名损坏时重新办理交接。另备来自同一签名清单、完整且可独立验证的两域备用副本。四个输入目录须彼此独立。公有云只能使用公有云备用对象，Apsara 同理。保留原件，修复后需人工选择是否切换。
+只修复已通过签名检查的交接目录，交接签名损坏时重新办理交接。另备来自同一签名清单、完整且可独立验证的两域备用副本。四个输入目录须彼此独立。公有云只能使用公有云备用对象，Apsara 同理。保留原件，修复后按[切换与故障处理](MEDIA-TAKEOVER.md#切换与故障处理)单独申请。
 
 1. 在执行端按[交接前准备](MEDIA-RECOVERY.md#交接前准备)导出 AEVP_PAYLOAD_REPORT、AEVP_MEDIA_INDEX、AEVP_READINESS_TRUST。将下例保存到私有文件，REMEDY 指向该文件。替换全部示例路径。输入目录只读，输出父目录归运行用户且禁止他人写入。request、approval 和目标目录均须尚不存在，父目录须已存在，并为两套完整副本预留空间。
 2. 审批公钥使用专用 Ed25519 PEM，与载荷和交接签名密钥分开，执行端预先固定公钥。私钥只在独立复核机可读，权限 0600。不要放入变量文件、Portal 或交付包。

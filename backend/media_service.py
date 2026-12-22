@@ -1,5 +1,6 @@
 """Tenant-scoped maintenance replicas. Hash outside transactions, fence every side effect."""
 import os
+from pathlib import Path
 import re
 import secrets
 import threading
@@ -9,6 +10,7 @@ from psycopg.types.json import Jsonb
 import releases
 import media_continuity as continuity
 import media_gateway
+import media_watch
 import media_dispatch
 import media_checkpoint
 import media_pool as pool
@@ -172,11 +174,17 @@ def cycle(space, node, monitor=False, stopped=lambda: False):
         if monitor:
             with db.transaction():
                 media_checkpoint.patrol(db,space.account,transition)
-                media_dispatch.evaluate(db,space.account,transition)
+                backlog = media_dispatch.evaluate(db,space.account,transition)
                 state = continuity.feed(db,space.account,True)[0]["state"]
                 if state != "Disabled":
                     transition(db,"Feed",state,"Verified")
                 sample(db, space)
+            heartbeat = continuity.settings(space.account).get("heartbeat")
+            if heartbeat:
+                try:
+                    media_watch.pulse(db,space.account,Path(heartbeat),backlog,state)
+                except continuity.REJECT as error:
+                    print("Media heartbeat unavailable:",type(error).__name__,flush=True)
         process(db, space, node, stopped)
         with db.transaction():
             continuity.deliver(db, space.account)

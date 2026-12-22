@@ -4,6 +4,8 @@
 
 [多轮演练和修复指南](MEDIA-OPERATIONS.md)覆盖合成包限速、注入中断和多轮数据对比，生产存储与真实流量切换仍需现场验收。
 
+静态双域路径适用于首次交接。已有批准的修复副本时，可按[受控路由](MEDIA-TAKEOVER.md#切换与故障处理)执行复验、接管与回退。静态路径不会跟随路由。
+
 ## 回归入口
 
 从工程根目录按[操作指南](OPERATIONS.md#项目控制台)准备普通用户、虚拟环境、PostgreSQL 16 全套工具和 AEVP_PG_BIN。浏览器需 Chrome。企业回归还需 requirements-enterprise.txt、[Operator 验证](OPERATOR.md)使用的本地工具和已缓存的 envtest 资产。先生成本次代码对应的 Bundle。
