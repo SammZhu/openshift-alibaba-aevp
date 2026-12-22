@@ -236,13 +236,15 @@ def batch_checks(browser):
     demo = lab/"demo"
     demo.write_text(json.dumps(demo_kit.report("north","plan","amd64",None)))
     demo.chmod(0o600)
-    with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(north=dict(pilot=str(pilot),demo=str(demo))))):
+    missing = dict(arch="amd64",revision="a"*40,kit="c"*64,proof=str(lab/"no-proof"),builder=str(lab/"no-key"))
+    with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(north=dict(pilot=str(pilot),demo=str(demo),evidence=missing)))):
         page=browser.new_page()
         page.goto(server.origin)
         page.locator("#key").fill(keys["north"]["engineer"])
         page.locator("#login").click()
         page.locator("nav [data-tab=management]").click()
         assert "RH Demo → 乌兰察布" in page.locator("article").inner_text()
+        assert "来源或验收记录无法核实" in page.locator("article").inner_text()
         assert "部署规划" in page.locator("article").inner_text()
         assert "模拟峰值" in page.locator("article").inner_text()
         assert "pilot" not in request(account="south")["planning"]["mediaStorage"]["pool"]["service"]["continuity"]["operations"]
@@ -465,6 +467,7 @@ def tests():
         with page.expect_download() as download:
             page.locator("[data-host-report]").click()
         summary = json.loads(download.value.path().read_text())
+        assert summary["format"]=="aevp-lite-readiness/v2" and summary["tenant"]=="south"
         assert summary["mode"] == "Development" and summary["engine"] is None
         assert summary["live"] is False and summary["verdict"] == "NOT_TESTED"
         assert "references" not in summary and "account" not in summary

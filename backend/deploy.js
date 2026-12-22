@@ -446,7 +446,9 @@ function poolPanel(p){
   if(sentinel) html+='<p>观察机巡检 · '+(sentinel.rejected?unavailable:
     (sentinel.faults.map(k=>({ObserverMissing:'观察记录缺失',ObserverInvalid:'观察记录无效',ObserverStale:'观察机失联',ObserverPending:'观察机投递积压'})[k]).join('、')||'观察机正常')+' · 巡检通知待发送 '+sentinel.pending)+'</p>'
   if(custody) html+='<p>异地链头 · '+(custody.rejected?'签名或外部摘要未核实':
-    (custody.matched?'签名与当前链头相符':'已验签，当前链头不符或缺失')+' · '+esc(new Date(custody.preserved*1000).toISOString())+' · 完整历史请在保全端复核')+'</p>'
+    (custody.matched?'签名与当前链头相符':'已验签，当前链头不符或缺失')+' · '+esc(new Date(custody.preserved*1000).toISOString())+(custody.rotated?' · 双签轮换':'')+' · 当前公钥 '+esc(custody.key.slice(0,12))+
+    (custody.sequence===undefined?' · 未接台账':custody.sequence?' · 外部台账第 '+custody.sequence+' 条已匹配':' · 台账未匹配，请暂停并核查')+
+    ' · 完整历史请在保全端复核')+'</p>'
   if(share) html+='<p>共享卷预检 · '+(share.rejected?unavailable:
     (share.mode==='Pair'?'双节点回执已验签，接管前复核任务匹配':'同机演练，不能用于接管')+' · '+esc(new Date(share.checked*1000).toISOString()))+'</p>'
   if(transfer) html+='<p>持久传输 · '+(transfer.rejected?unavailable:

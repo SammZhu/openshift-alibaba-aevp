@@ -1,0 +1,25 @@
+---
+- name: Compare the independent ledger before publishing an approved archive digest
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - ledger_action in ['preview','register','recover']
+          - custody_root is match('^/') and ledger_root is match('^/') and custody_trust is match('^/')
+          - ledger_previous == 'first' or ledger_previous is match('^[0-9a-f]{64}$')
+          - ledger_action == 'preview' or approved_anchor is match('^[0-9a-f]{64}$')
+          - custody_signer is not defined and next_signer is not defined
+    - name: Verify archive signatures and reconcile one successor under both locks
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_ledger.py,
+               "{{ custody_root }}", "{{ ledger_root }}", "{{ media_tenant }}", "{{ custody_trust }}",
+               "{{ ledger_previous }}", "{{ ledger_action }}", "{{ approved_anchor | default('-') }}"]
+        chdir: "{{ playbook_dir }}"
+      register: ledger
+      changed_when: (ledger.stdout | from_json).changed | default(false)
+    - ansible.builtin.debug:
+        msg: "{{ ledger.stdout | from_json }}"

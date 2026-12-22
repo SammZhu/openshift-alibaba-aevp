@@ -16,7 +16,7 @@ podman kube play aevp-lite.yaml
 
 ### 环境就绪中心
 
-1. 登录项目控制台，打开「环境就绪中心」，刷新数据。查看 PostgreSQL、工作目录可用空间、自动化引擎与 EE 握手、三仓文件索引、工具清单及未满足条件。可导出脱敏的 aevp-lite-readiness/v1 报告。
+1. 登录项目控制台，打开「环境就绪中心」，刷新数据。查看 PostgreSQL、工作目录可用空间、自动化引擎与 EE 握手、三仓文件索引、工具清单及未满足条件。可导出脱敏的 aevp-lite-readiness/v2 报告。按[验收流程](REBUILD-EVIDENCE.md)先提交主机摘要再导出。报告含租户代号、临时实例标记和 AEVP 构建提交，按内部证据保管。
 2. 主机概要由操作员可选提交，过期后重新采集。工作目录余量来自 Portal 所在文件系统。核验 EE 的基础工具和独立的 OCP 缓存。辅助工具只检查路径。未导入 OCP 工具时可以启动和配置，所选版本缺失会阻止该部署。KVM、宿主机磁盘与网络须另行核实。
 3. 「快速开始」初始化 Lite。在「安装评估」由复核员签发模拟引用、设定预算，工程师采集演练库存。进入「集群部署」，选择公有云或 Apsara、目标架构、OCP 版本和 Local 或 AAP 模拟调度，按[随包指南](../lite/README.md#按版本导入工具)导入所选版本，刷新后复算并送审，切换复核员批准，再由工程师确认及启动。查看每个目标的六阶段结果。只有完整回执才会更新该目标的完成数。
 4. EE 或引擎断开时刷新，部署前检查应暂停。检查镜像是否配套以及容器日志，恢复后重新核对计划。工具、版本锁或任务内容发生变化时重新复算、审批。不得依赖旧会话、人工修改状态或自动改走其他执行器。
@@ -40,7 +40,7 @@ podman kube play aevp-lite.yaml
 
 ## 准备机和 CI
 
-使用同架构 Linux、rootless Podman、Git、Python 3.11–3.13、可用的 UBI 软件源和 Python 包源。以下命令在 AEVP 仓库根目录执行。三个同级 Git 仓库须包含[组合锁](../fixtures/deployment-lock.json)指定提交。也可将 PROJECTS_ROOT 指向存放这三个仓库的绝对路径。准备机和 CI 使用 Ansible。
+使用同架构 Linux、rootless Podman、Git、Python 3.11–3.13、可用的 UBI 软件源和 Python 包源。以下命令在已批准且干净的 AEVP Git 检出根目录执行。交付前按[来源签发](REBUILD-EVIDENCE.md#交付包签发)生成独立证明，在运行机导入前复核。三个同级 Git 仓库须包含[组合锁](../fixtures/deployment-lock.json)指定提交。也可将 PROJECTS_ROOT 指向存放这三个仓库的绝对路径。准备机和 CI 使用 Ansible。
 
 ```sh
 python3 -m venv .venv

@@ -31,15 +31,23 @@ def validate(receiver=False):
     cfg = r.parse(os.environ["AEVP_CONTINUITY"])
     r.check(type(cfg) is dict and set(cfg) <= {"north", "south"})
     for account,row in cfg.items():
-        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest", "heartbeat", "watch", "transfer", "route", "share", "pilot", "sentinel", "shareTrust", "custody", "demo"})
+        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest", "heartbeat", "watch", "transfer", "route", "share", "pilot", "sentinel", "shareTrust", "custody", "demo", "evidence"})
         for name in ("heartbeat","watch","transfer","route","share","pilot","sentinel","shareTrust","demo"):
             if name in row:
                 r.check(Path(row[name]).is_absolute())
         if "custody" in row:
             vault = row["custody"]
-            r.fields(vault,"directory trust anchor")
+            r.fields(vault,"directory trust anchor ledger" if "ledger" in vault else "directory trust anchor")
+            if "ledger" in vault:
+                r.check(Path(vault["ledger"]).is_absolute())
             r.check(all(Path(vault[k]).is_absolute() for k in ("directory","trust"))
                     and re.fullmatch(r.SHA,vault["anchor"]))
+        if "evidence" in row:
+            proof = row["evidence"]
+            r.check(set(proof) in (set("arch revision kit proof builder".split()),
+                set("arch revision kit proof builder witness before baseline".split()),
+                set("arch revision kit proof builder witness before baseline after observation".split())))
+            r.check(all(Path(proof[k]).is_absolute() for k in ("builder","proof","before","after","witness") if k in proof))
         if "feed" in row:
             f = row["feed"]
             r.fields(f, "path trust clusters")
@@ -335,11 +343,23 @@ def operations(account,cfg):
                 result[name] = view(media_journal.load(Path(cfg[name])/file,account,kind))
             except REJECT:
                 result[name] = dict(rejected=True)
+    if "evidence" in cfg:
+        import demo_evidence
+        try:
+            result["evidence"] = demo_evidence.view(account,cfg["evidence"])
+        except REJECT:
+            result["evidence"] = dict(rejected=True)
     if "custody" in cfg:
         vault = cfg["custody"]
         try:
             seal = media_custody.archive_view(Path(vault["directory"]),account,vault["trust"],
                                                vault["anchor"],head_only=True)
+            if "ledger" in vault:
+                import media_ledger
+                try:
+                    seal["sequence"] = media_ledger.state(Path(vault["ledger"]),account,vault["anchor"],seal["key"])
+                except REJECT:
+                    seal["sequence"] = 0
             result["custody"] = dict(seal,matched=seal["head"]==result.get("route",{}).get("head"))
         except REJECT:
             result["custody"] = dict(rejected=True)

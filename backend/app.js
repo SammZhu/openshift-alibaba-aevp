@@ -68,6 +68,14 @@ function management(){
   const stamp=m.observed?new Date(m.observed*1000).toLocaleString():'开发模式'
   const pilot=model.planning.mediaStorage?.pool?.service?.continuity?.operations?.pilot
   const demo=model.planning.mediaStorage?.pool?.service?.continuity?.operations?.demo
+  const proof=model.planning.mediaStorage?.pool?.service?.continuity?.operations?.evidence
+  const issues={revision:'源码版本',arch:'架构',lock:'交付锁',database:'数据库',engine:'引擎与 EE',workspace:'工作目录',podman:'Podman',space:'可用空间'}
+  const evidence=proof?panel('重建验收 · 签名记录',proof.rejected?'<p>来源或验收记录无法核实，暂停接管。</p>':
+    item('来源已验签 · '+proof.arch,esc(proof.revision.slice(0,12)),({Baseline:'基线已登记',Consistent:'记录一致',Review:'需要复核',Blocked:'验收阻断'})[proof.status]||'待登记基线')+
+    '<p>签名绑定清单 <code>'+esc(proof.kit)+'</code></p>'+
+    (proof.delta?'<p>重建后变化 · '+proof.delta.cpus+' vCPU · 内存 '+proof.delta.memoryMiB+' MiB · 可用空间 '+proof.delta.workspaceMiB+' MiB</p>'+
+     '<p>两次采集间隔 '+proof.elapsed+' 秒 · 检查异常 '+(proof.blockers.map(k=>issues[k]).join('、')||'无')+' · 版本变化 '+(proof.versions.map(k=>k==='postgres'?'PostgreSQL':'Podman').join('、')||'无')+'</p>':'')+
+    '<p>仅复核已签记录。现场接管与数据库恢复须另行验收。</p>'):''
   const rebuild=demo?panel('RH Demo · 管理平台重建准备',demo.rejected?'<p>准备报告缺失、失效或无效。</p>':
     item('Lite · '+demo.arch,{plan:'部署规划',stage:'交付包已暂存',verify:'交付包已复核'}[demo.action],'离线记录')+
     '<p>仅检查交付材料。尚未验证首启、数据库恢复或云端接入。</p>'+
@@ -82,7 +90,7 @@ function management(){
   const healthy=connected&&w.gate.rehearsal&&m.workspace?.state==='Ready'
   return '<section class="panel deployHero"><div class="space"><h2>Lite · '+(pod?'一体化容器':'开发环境')+'</h2>'+badge(healthy?'离线演练就绪':'未确认容器就绪',healthy)+'</div>'+
     '<p>'+esc(stamp)+' · 数据来自当前 Portal、数据库与执行链路，未连接云端。</p>'+
-    '<button data-host-report>导出就绪报告</button></section>'+rebuild+rehearsal+'<div class="splitview">'+
+    '<button data-host-report>导出就绪报告</button></section>'+evidence+rebuild+rehearsal+'<div class="splitview">'+
     panel('01　管理机初始化',
       (pod?item('专用暂存区','管理员按随包指南运行独立的容器化 Ansible，初始化 media、cache 和 work。Portal 无宿主机挂载。','本机核对'):'')+
       item('管理机概要',host?host.arch+' · '+host.cpus+' vCPU · '+host.memoryMiB+' MiB · Podman '+host.version:'使用交付指南中的 podman info 命令提交最小摘要。',host?'操作员提供':'待提供')+
@@ -320,7 +328,7 @@ $('console').onclick=e=>{
   }
   if(!b)return
   if(b.hasAttribute('data-host-report')){
-    const report={format:'aevp-lite-readiness/v1',...model.management,workspace:model.management.workspace?.state,pins:model.planning.wizard.pins}
+    const report={format:'aevp-lite-readiness/v2',tenant:model.account,...model.management,workspace:model.management.workspace?.state,pins:model.planning.wizard.pins}
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
     a.download='aevp-lite-readiness.json'

@@ -49,7 +49,7 @@
         mode: '0644'
     - name: Add the verified native tools to the standalone EE
       ansible.builtin.command:
-        argv: [podman, build, --pull=never, --layers, -t, localhost/aevp-field-ee:dev, "{{ field_build.path }}"]
+        argv: [podman, build, --pull=never, --layers, --label, "io.aevp.revision={{ revision.stdout }}", -t, localhost/aevp-field-ee:dev, "{{ field_build.path }}"]
     - name: Check all version commands without network, elevated privileges or host mounts
       ansible.builtin.command:
         argv: [podman, run, --rm, --network=none, --pull=never, --read-only, --cap-drop=all,

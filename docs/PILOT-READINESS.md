@@ -181,3 +181,30 @@ ansible-playbook -i localhost, media-custody.yml -e media_tenant=north -e custod
 ```
 
 签名保全不能阻止存储层删除。保管端另设不可变存储与备份。摘要异常、孤立签章、传输中断或外部登记失败时停止推进，封存现场并与独立记录核实。不得删除或重置历史。Portal 可按[配置示例](../backend/media-assurance.example.yml)挂载只读副本，custody.anchor 使用独立登记值。页面只验最新签章与路由摘要，完整复核执行 inspect。
+
+## 密钥轮换与台账断写
+
+在独立保管端给每个租户准备单独的 LEDGER，使用外部持久挂载的 0700 物理目录，与 VAULT 分离。需同 UID、原子替换、可靠目录锁和 fsync。先核实挂载和容量，禁止以临时空目录接替丢失的台账。逐条文件登记用于检测缺口和恢复中断，无法提供存储端 WORM 或跨站原子事务。须另行保管获批摘要与公钥。每次只推进一个签章，登记核对后才能继续 preserve 或 rotate。
+
+沿用上节变量。ARCHIVE_TRUST 始终指向目标签章公钥，ANCHOR 为独立复核后的目标摘要。LEDGER_PREVIOUS 从外部上次登记凭证取得。只在首次接入专用空台账且已独立核实整个归档时设为 first。首条采用当前获批快照，之后不能跨过中间签章。
+
+```sh
+ansible-playbook -i localhost, media-ledger.yml -e media_tenant=north -e ledger_action=preview -e "custody_root=$VAULT" -e "ledger_root=$LEDGER" -e "custody_trust=$ARCHIVE_TRUST" -e "ledger_previous=$LEDGER_PREVIOUS"
+ansible-playbook -i localhost, media-ledger.yml -e media_tenant=north -e ledger_action=register -e "custody_root=$VAULT" -e "ledger_root=$LEDGER" -e "custody_trust=$ARCHIVE_TRUST" -e "ledger_previous=$LEDGER_PREVIOUS" -e "approved_anchor=$ANCHOR"
+```
+
+计划轮换前暂停写入。以当前公钥和独立登记的 ANCHOR 完成 inspect，确保台账已匹配。NEW_TRUST 和 NEW_KEY 是新的专用 Ed25519 公私钥，禁止复用任何退役密钥或其他职责的密钥。下例由获授权保管人于同一隔离签名端同时持有两把私钥时执行。新旧签名绑定相同租户、历史链头和前一签章，轮换不增加切换事件。原密钥已丢失或泄露时停止，走独立事故处置流程。
+
+```sh
+ansible-playbook -i localhost, media-custody.yml -e media_tenant=north -e custody_action=rotate -e "custody_root=$VAULT" -e "custody_expected=$ANCHOR" -e "custody_trust=$ARCHIVE_TRUST" -e "custody_signer=$ARCHIVE_KEY" -e "next_trust=$NEW_TRUST" -e "next_signer=$NEW_KEY"
+```
+
+将原 ANCHOR 作为 LEDGER_PREVIOUS。独立复核新公钥和输出后，更换 ARCHIVE_TRUST、ARCHIVE_KEY 与 ANCHOR，依次 preview、register 和 inspect。用当前公钥可追溯旧签章。验证完成后按机构策略停用旧私钥。下一轮 preserve 使用新 ANCHOR 作为 PREVIOUS。
+
+**断写演练**　在隔离回归执行，不要人为破坏真实台账。观察 preview 的 pointerPending、registered、sequence 和 anchor。若签章落盘后指针未更新、台账未落盘或写入响应丢失，先恢复挂载，保持原 LEDGER_PREVIOUS，核对唯一后继及独立批准摘要，再执行下列命令。不得把预览输出自动当成批准。丢失可信摘要、多分支、缺号、租户不符或旧头回放时停止，保留原件调查。
+
+```sh
+ansible-playbook -i localhost, media-ledger.yml -e media_tenant=north -e ledger_action=recover -e "custody_root=$VAULT" -e "ledger_root=$LEDGER" -e "custody_trust=$ARCHIVE_TRUST" -e "ledger_previous=$LEDGER_PREVIOUS" -e "approved_anchor=$ANCHOR"
+```
+
+恢复后核对 registered 为真、pointerPending 为假、序号符合预期，重试同一批准不会再次追加。按上节执行 inspect。源码 Portal 的 custody.ledger 指向只读台账目录，独立设置最新 custody.anchor 和 custody.trust。Portal 显示轮换签章、公钥前缀、登记序号或不匹配提示。完整签章链在独立操作端复核。
