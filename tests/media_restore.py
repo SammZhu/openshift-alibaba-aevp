@@ -50,7 +50,7 @@ for file in links.iterdir():
 assert sum(media_worker.verify_file(p,p.name,lambda:None) for p in cache.iterdir())==metrics["bytes"]
 stage.rename(root/"recovered-inventory")
 done = time.monotonic_ns()
-metrics.update(transport=mode,transferSeconds=round((transfer-start)/1e9,4),
+metrics.update(json.loads((root/"stream.json").read_text()),transport=mode,transferSeconds=round((transfer-start)/1e9,4),
                restoreSeconds=round((unpacked-transfer)/1e9,4),rehashSeconds=round((done-unpacked)/1e9,4),
                restoredFiles=count)
 (root/"full.json").write_text(json.dumps(metrics))

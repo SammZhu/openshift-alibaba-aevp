@@ -137,5 +137,45 @@ def exercise(lab):
                 worker.join(12)
         with connect(space.database) as db:
             assert flow.status(db)["acked"]==3
+        cfg.update(backlog=dict(ageSeconds=60,pending=2,attempts=2))
+        for limits in (dict(ageSeconds=59,pending=1,attempts=3),dict(ageSeconds=60,pending=0,attempts=2),
+                       dict(ageSeconds=60,pending=2,attempts=True)):
+            with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps(dict(south=dict(cfg,backlog=limits)))):
+                try:
+                    flow.validate(True)
+                except ValueError:
+                    continue
+                raise AssertionError("invalid backlog limits")
+        os.environ["AEVP_CONTINUITY"]=json.dumps(dict(south=cfg))
+        with connect(space.database) as db:
+            media_service.event(db,"Water","Alert")
+            db.execute("UPDATE media_alerts SET created=now()-interval '1 day' WHERE detail='Alert'")
+            dispatch.evaluate(db,"south",media_service.transition)
+            assert all(row["overdue"] for row in dispatch.monitor(db))
+            db.execute("UPDATE media_outbox SET attempts=2 WHERE delivered IS NULL")
+            dispatch.evaluate(db,"south",media_service.transition)
+            dispatch.evaluate(db,"south",media_service.transition)
+            assert db.execute("SELECT count(*) FROM media_alerts WHERE detail='Stalled'").fetchone()==(1,)
+            db.execute("UPDATE media_dispatch SET next_slot=now()")
+            assert dispatch.claim(db,"south") is None
+            held = dispatch.monitor(db)
+            assert len(held)==2 and all(row["held"] for row in held)
+            for row in held:
+                control = dict(id=row["redrive"])
+                dispatch.redrive(db,"south",control,"fixture-reviewer")
+                from repository import Conflict
+                try:
+                    dispatch.redrive(db,"south",control,"fixture-reviewer")
+                except Conflict:
+                    pass
+                else:
+                    raise AssertionError("replayed redrive")
+            assert db.execute("SELECT count(*) FROM media_redrives").fetchone()==(2,)
+            for _ in held:
+                db.execute("UPDATE media_dispatch SET next_slot=now()")
+                job = dispatch.claim(db,"south")
+                assert dispatch.complete(db,job,send(job))
+            dispatch.evaluate(db,"south",media_service.transition)
+            assert db.execute("SELECT count(*) FROM media_alerts WHERE detail='BacklogRestored'").fetchone()==(1,)
         server.shutdown()
-    print("PASS: paced claims, fenced crash redelivery, independent HTTPS and maintenance, latest retention")
+    print("PASS: paced claims, independent HTTPS, held heads, audited redrive and backlog recovery")

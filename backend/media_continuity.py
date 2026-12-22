@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import statistics
 import sys
 import tempfile
 import time
@@ -19,7 +20,7 @@ import media_gateway
 
 REJECT = (OSError, ValueError, TypeError, KeyError, InvalidSignature, UnsupportedAlgorithm,
           OverflowError, RecursionError, RuntimeError, IndexError, AttributeError)
-TOPICS = {"Water", "Feed", "Recovery", "Cleanup"}
+TOPICS = {"Water", "Feed", "Recovery", "Cleanup", "Checkpoint", "Backlog"}
 
 
 def settings(account):
@@ -30,7 +31,7 @@ def validate(receiver=False):
     cfg = r.parse(os.environ["AEVP_CONTINUITY"])
     r.check(type(cfg) is dict and set(cfg) <= {"north", "south"})
     for account,row in cfg.items():
-        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation"})
+        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest"})
         if "feed" in row:
             f = row["feed"]
             r.fields(f, "path trust clusters")
@@ -61,6 +62,14 @@ def validate(receiver=False):
         if "gateway" in row:
             r.check(subs)
             media_gateway.validate(row["gateway"])
+        if "historyDigest" in row:
+            r.check("checkpoint" in row and re.fullmatch(r.SHA,row["historyDigest"]))
+        if "backlog" in row:
+            limits = row["backlog"]
+            r.fields(limits,"ageSeconds pending attempts")
+            r.check("gateway" in row and all(type(i) is int for i in limits.values())
+                    and 60<=limits["ageSeconds"]<=604800 and 1<=limits["pending"]<=100000
+                    and 2<=limits["attempts"]<=100)
         if "perSecond" in row:
             r.check("gateway" in row and type(row["perSecond"]) is int and 1<=row["perSecond"]<=10)
         if "retentionDays" in row:
@@ -132,6 +141,8 @@ def feed(db, account, refresh=False):
                     mirror = dict(checkpoint,directory=row["offsite"])
                     r.check(not Path(row["offsite"]).samefile(checkpoint["directory"]))
                     r.check(media_checkpoint.current(account,mirror)==new[:2])
+                patrol = media_checkpoint.health(db,row)
+                r.check(patrol["state"]=="Healthy" and patrol["revision"]==new[0])
                 guard = "Matched"
             if refresh and (not old or new[0] > old[0]):
                 db.execute("""INSERT INTO media_feed(revision,stamp,expires,clusters,maintenance,rollback_keys)
@@ -225,7 +236,7 @@ def measurements():
         doc = r.parse(r.read(path,4096))
         schema = "format synthetic files bytes hardlinks writeSeconds scanSeconds verifySeconds rtoSeconds rpoSeconds lostCanaries"
         timings = ["writeSeconds","scanSeconds","verifySeconds","rtoSeconds","rpoSeconds"]
-        if doc["format"]=="aevp-recovery/v2":
+        if doc["format"] in ("aevp-recovery/v2","aevp-recovery/v3"):
             extra = ["transferSeconds","restoreSeconds","rehashSeconds","switchSeconds","restartSeconds"]
             schema += " restoredFiles transport "+" ".join(extra)
             timings += extra
@@ -233,6 +244,20 @@ def measurements():
                     and doc["restoredFiles"]==doc["files"] and doc["hardlinks"]==(doc["files"]+9)//10)
         else:
             r.check(doc["format"]=="aevp-recovery/v1")
+        if doc["format"]=="aevp-recovery/v3":
+            schema += " rateMiB parts resumedBytes rebuildSeconds rounds minimum median maximum"
+            timings += ["rebuildSeconds","minimum","median","maximum"]
+            r.check(type(doc["rateMiB"]) is int and 1<=doc["rateMiB"]<=512 and type(doc["parts"]) is int
+                    and doc["parts"]==(doc["bytes"]+16777215)//16777216)
+            rows = doc["rounds"]
+            r.check(type(rows) is list and 1<=len(rows)<=5)
+            for row in rows:
+                r.fields(row,"resumedBytes rebuildSeconds "+" ".join(extra))
+                r.check(type(row["resumedBytes"]) is int and 0<=row["resumedBytes"]<=doc["bytes"])
+                r.check(all(type(row[k]) in (float,int) and 0<=row[k]<10**8 for k in extra+["rebuildSeconds"]))
+            times = [s["rebuildSeconds"] for s in rows]
+            r.check(all(doc[k]==v for k,v in rows[0].items()) and type(doc["resumedBytes"]) is int
+                    and [min(times),statistics.median(times),max(times)]==[doc["minimum"],doc["median"],doc["maximum"]])
         r.fields(doc,schema)
         r.check(doc["synthetic"] is True)
         for field in ("files","bytes","hardlinks","lostCanaries"):
@@ -249,9 +274,21 @@ def reconciliation(account,cfg):
     if "reconciliation" not in cfg:
         return None
     try:
-        row = r.parse(r.read(cfg["reconciliation"],4096,private=True))
-        r.fields(row,"format tenant inventory checked public apsara common both consistent")
-        r.check(row["format"]=="aevp-reconcile/v1" and row["tenant"]==account
+        row = r.parse(r.read(cfg["reconciliation"],16*1024**2,private=True))
+        schema = "format tenant inventory checked public apsara common both consistent"
+        if row["format"]=="aevp-reconcile/v2":
+            schema += " differences"
+            r.fields(row["differences"],"public apsara")
+            for domain,diffs in row["differences"].items():
+                r.fields(diffs,"missing extra corrupt")
+                for key,items in diffs.items():
+                    r.check(type(items) is list and len(items)==row[domain][key] and items==sorted(set(items))
+                            and all(re.fullmatch(("(?:name:)?" if key=="extra" else "")+r.SHA,i) for i in items))
+                    diffs[key]=items[:5]
+        else:
+            r.check(row["format"]=="aevp-reconcile/v1")
+        r.fields(row,schema)
+        r.check(row["tenant"]==account
                 and re.fullmatch(r.SHA,row["inventory"]) and type(row["checked"]) is int
                 and 0<=time.time()-row["checked"]<3600)
         for key in ("common","both"):
@@ -276,7 +313,7 @@ def status(db):
     cfg = settings(account)
     pending,retry,sent,acked = db.execute("""SELECT count(*) FILTER(WHERE delivered IS NULL),
         count(*) FILTER(WHERE delivered IS NULL AND attempts>0 AND (lease IS NULL OR due<=now() OR attempts>1)),count(delivered),count(acknowledgement) FROM media_outbox""").fetchone()
-    return dict(feed=feed(db,account)[0], subscriptions=settings(account).get("subscriptions", {}),
+    return dict(patrol=media_checkpoint.health(db,cfg),feed=feed(db,account)[0], subscriptions=settings(account).get("subscriptions", {}),
                 pending=pending,retry=retry,sent=sent,acked=acked,gateway="gateway" in cfg,
                 retentionDays=cfg.get("retentionDays"),measurements=measurements(),
                 reconciliation=reconciliation(account,cfg),dispatch=media_dispatch.monitor(db),perSecond=cfg.get("perSecond",2) if "gateway" in cfg else None)

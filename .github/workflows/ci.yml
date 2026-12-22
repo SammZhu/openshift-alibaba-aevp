@@ -322,7 +322,7 @@ jobs:
       - name: Exercise release catalogs, registry and offline import with loopback TLS
         run: ansible-playbook -i localhost, verify-releases.yml
       - name: Exercise media adapters, cross-process leases and reference protection
-        run: ansible-playbook -i localhost, verify-operator-media.yml
+        run: ansible-playbook -i localhost, verify-operator-media.yml -e media_cut=true -e media_rounds=2
       - uses: actions/upload-artifact@v7
         with:
           name: media-inventory-benchmark

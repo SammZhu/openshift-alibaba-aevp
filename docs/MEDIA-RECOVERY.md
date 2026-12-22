@@ -2,6 +2,8 @@
 
 适用于源码 Portal 的离线准备机和隔离恢复机。公有云和 Apsara 各有独立文件副本，共用同一份受信双域索引。先演练重建并核对证据，结果为 NOT_TESTED。不会部署生产数据库、连接客户集群、切换服务地址或启动历史作业。
 
+[多轮演练和修复指南](MEDIA-OPERATIONS.md)覆盖合成包限速、注入中断和多轮数据对比，生产存储与真实流量切换仍需现场验收。
+
 ## 回归入口
 
 从工程根目录按[操作指南](OPERATIONS.md#项目控制台)准备普通用户、虚拟环境、PostgreSQL 16 全套工具和 AEVP_PG_BIN。浏览器需 Chrome。企业回归还需 requirements-enterprise.txt、[Operator 验证](OPERATOR.md)使用的本地工具和已缓存的 envtest 资产。先生成本次代码对应的 Bundle。

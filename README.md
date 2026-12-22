@@ -20,6 +20,8 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
+**[积压处置、巡检与修复审批](docs/MEDIA-OPERATIONS.md)**　按[回归前提](docs/MEDIA-RECOVERY.md#回归入口)准备后运行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000 -e media_mib=16 -e media_cut=true -e media_rounds=2`。在源码 Portal 查看暂停的订阅、检查点历史、双域差异和各轮重建时间。独立签名批准后可在新目录重建副本，原目录保持不变。
+
 **[全量恢复与跨域对账](docs/MEDIA-RESILIENCE.md)**　按[回归前提](docs/MEDIA-RECOVERY.md#回归入口)准备后运行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000`，查看传输、全量重建、复验和双租户切换耗时。默认本机执行，SSH 中继需显式配置。指南还覆盖告警投递隔离和租户限速、独立检查点异地保全与恢复、公有云和 Apsara 签名副本只读对账。
 
 **[ACM 只读采集与接管测量](docs/MEDIA-ASSURANCE.md)**　源码 Portal 可按集群绑定核对维护和回滚文件图，结合数据库外独立签名检查点阻断旧清单。可选 HTTPS 告警网关支持消费确认和保留策略。按[回归前提](docs/MEDIA-RECOVERY.md#回归入口)准备后，执行 `ansible-playbook -i localhost, verify-operator-media.yml -e media_file_count=10000`，查看真实文件统计及 RTO、RPO 对照测量。回归使用回环服务和合成数据。

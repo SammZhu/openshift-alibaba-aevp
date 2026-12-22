@@ -1,0 +1,5 @@
+---
+- name: Mark a common start for every isolated rebuild, after fencing the source
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", -c, "import sys,time,pathlib; pathlib.Path(sys.argv[1]).write_text(str(time.monotonic_ns()))", "{{ lab }}/round-start"]
+- ansible.builtin.include_tasks: management-rebuild.yml

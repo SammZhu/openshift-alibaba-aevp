@@ -1,0 +1,50 @@
+---
+- name: Review a dual-domain repair and publish only reverified replacement copies
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Check scope and separate operator and reviewer inputs
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - remedy_action in ['plan','approve','apply']
+          - media_tenant in ['north','south']
+          - remedy_request is match('^/') and remedy_approval is match('^/')
+          - remedy_trust is match('^/') and handoff_trust is match('^/')
+          - remedy_destination is match('^/')
+          - public_replica is match('^/') and apsara_replica is match('^/')
+          - public_donor is match('^/') and apsara_donor is match('^/')
+          - remedy_action != 'approve' or (remedy_signer is match('^/') and approved_plan is match('^[0-9a-f]{64}$'))
+          - remedy_action == 'approve' or remedy_signer is not defined
+    - name: Bind the scope for this specific tenant, replica pair and replacement directory
+      ansible.builtin.set_fact:
+        remedy_args: ["{{ ansible_playbook_python }}", -E, -B, backend/media_remedy.py,
+                      "{{ remedy_action }}", "{{ media_tenant }}", "{{ remedy_request }}", "{{ remedy_approval }}",
+                      "{{ remedy_trust }}", "{{ handoff_trust }}", "{{ remedy_destination }}",
+                      "{{ public_replica }}", "{{ apsara_replica }}", "{{ public_donor }}", "{{ apsara_donor }}"]
+    - name: Sign only the independently reviewed request on the approval host
+      when: remedy_action == 'approve'
+      ansible.builtin.command:
+        argv: "{{ remedy_args + [approved_plan,remedy_signer] }}"
+        chdir: "{{ playbook_dir }}"
+      no_log: true
+    - name: Compare fresh evidence before planning or publishing to a new directory
+      when: remedy_action != 'approve'
+      block:
+        - ansible.builtin.command:
+            argv: "{{ remedy_args }}"
+            chdir: "{{ playbook_dir }}"
+          register: remedy_result
+        - ansible.builtin.debug:
+            msg: "{{ remedy_result.stdout | from_json }}"
+    - name: Independently compare the published copies and retain a new diagnostic report
+      when: remedy_action == 'apply'
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python | dirname }}/ansible-playbook", -i, "localhost,", media-reconcile.yml,
+               -e, "media_tenant={{ media_tenant }}", -e, "public_replica={{ remedy_destination }}/verified/public",
+               -e, "apsara_replica={{ remedy_destination }}/verified/apsara", -e, "handoff_trust={{ handoff_trust }}",
+               -e, "reconciliation_report={{ remedy_destination }}/verified.json"]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        LC_ALL: C.UTF-8

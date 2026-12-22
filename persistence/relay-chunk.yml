@@ -1,0 +1,29 @@
+---
+- name: Stage a fixed-size synthetic segment over rate-limited SFTP
+  ansible.builtin.copy:
+    src: "{{ recovery_root.path }}/parts/{{ segment.name }}"
+    dest: "{{ relay.path }}/{{ segment.name }}"
+    mode: '0600'
+  delegate_to: "{{ media_relay }}"
+  register: sent_segment
+  retries: 2
+  delay: 2
+  until: sent_segment is succeeded
+- name: Fetch only this segment and leave earlier segments intact
+  ansible.builtin.fetch:
+    src: "{{ relay.path }}/{{ segment.name }}"
+    dest: "{{ recovery_root.path }}/returned/{{ segment.name }}"
+    flat: true
+    validate_checksum: true
+  delegate_to: "{{ media_relay }}"
+  register: received_segment
+  retries: 2
+  delay: 2
+  until: received_segment is succeeded
+- ansible.builtin.stat:
+    path: "{{ recovery_root.path }}/returned/{{ segment.name }}"
+    checksum_algorithm: sha256
+    follow: false
+  register: segment_stat
+- ansible.builtin.assert:
+    that: segment_stat.stat.isreg and segment_stat.stat.checksum == segment.sha256

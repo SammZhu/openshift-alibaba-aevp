@@ -80,9 +80,13 @@ def verify():
         assert flow.authenticate("south")[:2]==previous
         assert flow.feed(db,"south",True)[0]["state"]=="Blocked"
         assert db.execute("SELECT revision,stamp FROM media_feed").fetchone()==previous
+        original = packet.read_bytes()
         packet.write_bytes((source/"latest.json").read_bytes())
+        import media_service
+        flow.media_checkpoint.patrol(db,"south",media_service.transition)
         restored = flow.feed(db,"south",True)[0]
         assert restored["state"]=="Verified" and restored["guard"]=="Matched" and restored["revision"]==6
+    packet.write_bytes(original)
     del os.environ["AEVP_CONTINUITY"]
     heads = {}
     for account,database in server.DATABASES.items():
@@ -160,10 +164,12 @@ def verify():
     marker = int((source/"checkpoint-time").read_text())
     assert ready>start>marker
     metrics = json.loads((root/"full.json").read_text())
-    metrics.update(format="aevp-recovery/v2",synthetic=True,lostCanaries=2,
+    metrics.update(synthetic=True,lostCanaries=2,
                    switchSeconds=round((ready-switch_start)/1e9,4),restartSeconds=round((restarted-restart_start)/1e9,4),
-                   rtoSeconds=round((ready-start)/1e9,3),rpoSeconds=round((start-marker)/1e9,3))
-    (source.parent/"media-recovery.json").write_text(json.dumps(metrics))
+                   rpoSeconds=round((start-marker)/1e9,3))
+    metrics["rebuildSeconds"] = round((ready-int((source/"round-start").read_text()))/1e9,4)
+    metrics["rtoSeconds"] = round((ready-start)/1e9,3) if sys.argv[4]=="1" else None
+    (source/("round-"+sys.argv[4]+".json")).write_text(json.dumps(metrics))
     print(json.dumps(metrics))
     print("PASS: source fenced, dual PG, stale signed feed refused, signed identities, PVC rehash, Portal roles, Git review, restart and session rotation")
 

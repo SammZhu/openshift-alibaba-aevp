@@ -37,7 +37,7 @@ DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
     "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
-    "reviewer": media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
+    "reviewer": ["redrive-alert"] + media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
 
@@ -151,6 +151,9 @@ class Workspace:
         if (action in ("run-deployment", "retry", "confirm-deployment") and os.environ.get("AEVP_APPLIANCE") == "1"
                 and repairs.guard.report(self.account)["state"] != "Ready"):
             raise Conflict()
+        if action == "redrive-alert":
+            with connect(self.database) as db:
+                return media_dispatch.redrive(db,self.account,data,actor)
         if action in media_pool.ENGINEER + media_pool.REVIEWER:
             with media_pool.transaction(self) as db:
                 return media_pool.handle(db,self,action,data,actor)

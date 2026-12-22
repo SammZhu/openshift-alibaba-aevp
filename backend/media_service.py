@@ -9,6 +9,8 @@ from psycopg.types.json import Jsonb
 import releases
 import media_continuity as continuity
 import media_gateway
+import media_dispatch
+import media_checkpoint
 import media_pool as pool
 from media_store import require
 
@@ -169,6 +171,8 @@ def cycle(space, node, monitor=False, stopped=lambda: False):
             return False
         if monitor:
             with db.transaction():
+                media_checkpoint.patrol(db,space.account,transition)
+                media_dispatch.evaluate(db,space.account,transition)
                 state = continuity.feed(db,space.account,True)[0]["state"]
                 if state != "Disabled":
                     transition(db,"Feed",state,"Verified")

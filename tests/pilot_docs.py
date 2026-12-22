@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -104,4 +104,16 @@ for required in [{"verify-operator-media.yml","media_relay=relay1","$RELAY_INVEN
 assert sample["perSecond"]==2
 relay=yaml.safe_load(guide.split("```yaml")[1].split("```")[0])
 assert relay["all"]["children"]["aevp_relays"]["hosts"]["relay1"]["ansible_connection"]=="ssh"
+guide=(root/"docs/MEDIA-OPERATIONS.md").read_text()
+commands=[set(shlex.split(line)) for line in guide.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ansible-playbook ")]
+for mode in ("plan","approve","apply"):
+    required={"media-remedy.yml","@$REMEDY","remedy_action="+mode}
+    if mode=="approve":
+        required.update({"approved_plan=$APPROVED_PLAN","remedy_signer=$REVIEW_KEY"})
+    assert any(required<=args for args in commands)
+options=yaml.safe_load(guide.split("```yaml")[1].split("```")[0])
+assert set(options)=={"media_tenant","public_replica","apsara_replica","public_donor","apsara_donor",
+                     "handoff_trust","remedy_trust","remedy_request","remedy_approval","remedy_destination"}
+assert any({"media_rounds=2","media_cut=true","media_mib=16","verify-operator-media.yml"}<=args for args in commands)
+assert sample["backlog"]["attempts"]==10 and "Checkpoint" in sample["subscriptions"]["oncall"]
 print("PASS: documented playbooks and",len(actions),"field actions")
