@@ -1,0 +1,23 @@
+---
+- name: Approve a tenant revision on a separate trusted checkpoint host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require a separate key and independently approved snapshot
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - media_continuity[media_tenant].checkpoint is mapping
+          - checkpoint_signer is match('^/')
+          - cluster_revision | string is match('^[1-9][0-9]{0,18}$')
+          - approved_sha256 is match('^[0-9a-f]{64}$')
+    - name: Verify signatures and independent approval before appending a revision
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_checkpoint.py,
+               "{{ media_tenant }}", "{{ checkpoint_signer }}", "{{ cluster_revision }}", "{{ approved_sha256 }}"]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        AEVP_CONTINUITY: "{{ media_continuity | to_json }}"
+      no_log: true

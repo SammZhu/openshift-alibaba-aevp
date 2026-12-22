@@ -61,6 +61,8 @@ def exercise(media, report, graph):
         run = subprocess.run([cli,"-i","localhost,","media-handoff.yml","-e",json.dumps(args)],
                              env=env,cwd=lab,text=True,capture_output=True,timeout=110)
         assert (run.returncode==0)==success,run.stdout[-1300:]+run.stderr[-400:]
+    import media_acm_contract
+    media_acm_contract.exercise(lab,env)
     play("export")
     key.unlink()
     media.rename(lab/"disconnected")

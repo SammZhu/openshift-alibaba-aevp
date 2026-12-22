@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import time
 from threading import Thread
 from urllib.request import build_opener, ProxyHandler, Request
 from urllib.error import HTTPError
@@ -33,6 +34,13 @@ def safe(db):
         UNION ALL SELECT 1 FROM media_objects WHERE phase='Claimed' LIMIT 1""").fetchone()
 
 
+def canary(stage):
+    for database in server.DATABASES.values():
+        with connect(database) as db:
+            db.execute("INSERT INTO media_alerts(kind,detail) VALUES ('Drill',%s)", (stage,))
+    (source/stage).write_text(str(time.monotonic_ns()))
+
+
 def freeze():
     for account,database in server.DATABASES.items():
         workspace = server.Workspace(source,account,None)
@@ -56,6 +64,7 @@ def freeze():
         assert keys
         record = receipts.signed(workspace.signer,dict(tenant=account,head=repo.head(),objects=sorted(keys)))
         (vault/"proof").write_text(json.dumps(record))
+    canary("checkpoint-time")
     print("PASS: froze both identities, Git heads and complete Ready PVC sets")
 
 
@@ -63,11 +72,24 @@ def verify():
     root = Path(sys.argv[3]).resolve()
     assert root == Path(os.environ["PGHOST"]).resolve() and root.name.startswith("aevp-recovery-")
     assert not (source/"data/postmaster.pid").exists() and not (root/"sessions.json").exists()
+    import media_continuity as flow
+    os.environ["AEVP_CONTINUITY"] = (source/"guard-config.json").read_text()
+    with connect(server.DATABASES["south"]) as db:
+        previous = db.execute("SELECT revision,stamp FROM media_feed").fetchone()
+        packet = source/"external.json"
+        assert flow.authenticate("south")[:2]==previous
+        assert flow.feed(db,"south",True)[0]["state"]=="Blocked"
+        assert db.execute("SELECT revision,stamp FROM media_feed").fetchone()==previous
+        packet.write_bytes((source/"latest.json").read_bytes())
+        restored = flow.feed(db,"south",True)[0]
+        assert restored["state"]=="Verified" and restored["guard"]=="Matched" and restored["revision"]==6
+    del os.environ["AEVP_CONTINUITY"]
     heads = {}
     for account,database in server.DATABASES.items():
         with connect(database) as db:
             safe(db)
             keys = sorted(k for k, in db.execute("SELECT digest FROM media_objects WHERE store='PVC' AND phase='Ready'"))
+            assert db.execute("SELECT detail FROM media_alerts WHERE kind='Drill'").fetchall()==[("checkpoint-time",)]
             # Old remote receipts and old file identities must not imply local availability.
             db.execute("UPDATE media_objects SET observed=now()-interval '2 hours' WHERE phase='Ready'")
             db.execute("UPDATE media_usage SET identity=NULL")
@@ -116,6 +138,7 @@ def verify():
                 else:
                     assert feed["revision"]==0 and feed["state"]=="Disabled"
             if not restart:
+                ready = time.monotonic_ns()
                 data = dict(head=heads["north"],replicas=4)
                 call("north","viewer","propose",data,status=403)
                 proposal = call("north","engineer","propose",data)["repository"]["proposal"]
@@ -128,11 +151,21 @@ def verify():
             portal.shutdown()
             thread.join()
             portal.server_close()
-    print("PASS: source fenced, dual PG, signed identities, PVC rehash, Portal roles, Git review, restart and session rotation")
+    start = int((source/"outage").read_text())
+    marker = int((source/"checkpoint-time").read_text())
+    assert ready>start>marker
+    metrics = json.loads((source/"measurements.json").read_text())
+    metrics.update(format="aevp-recovery/v1",synthetic=True,lostCanaries=2,
+                   rtoSeconds=round((ready-start)/1e9,3),rpoSeconds=round((start-marker)/1e9,3))
+    (source.parent/"media-recovery.json").write_text(json.dumps(metrics))
+    print(json.dumps(metrics))
+    print("PASS: source fenced, dual PG, stale signed feed refused, signed identities, PVC rehash, Portal roles, Git review, restart and session rotation")
 
 
 if sys.argv[1] == "freeze":
     freeze()
+elif sys.argv[1]=="outage":
+    canary("outage")
 else:
     assert sys.argv[1] == "verify"
     verify()

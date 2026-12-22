@@ -104,16 +104,16 @@ def covers(gate, domain, executor):
                for k,r in gate["reports"].items() if k != "aap" or executor == "AAP")
 
 
-def inventory(report, paths=None):
+def inventory(report, paths=None, *, index=None, trust=None):
     """Only accept the detached file graph paired with this exact verified report."""
     require(report["status"]=="Verified" and report["expires"]>time.time())
-    raw=regular(os.environ["AEVP_MEDIA_INDEX"],16*1024**2)
+    raw=regular(index or os.environ["AEVP_MEDIA_INDEX"],16*1024**2)
     packet=json.loads(raw)
     body=packet["body"]
     require(encode(packet)==raw and packet.keys()=={"body","signature"} and
             body.keys()=={"format","report","files"} and body["format"]=="aevp-media/v1"
             and body["report"]==report["digest"] and set(body["files"])==set(report["domains"]))
-    key=load_pem_public_key(regular(os.environ["AEVP_READINESS_TRUST"],4096))
+    key=load_pem_public_key(regular(trust or os.environ["AEVP_READINESS_TRUST"],4096))
     require(isinstance(key,Ed25519PublicKey))
     key.verify(bytes.fromhex(packet["signature"]),encode(body))
     require(fingerprint(body["files"])==report["inventory"])

@@ -1,0 +1,5 @@
+---
+acm_reader:
+  origin: https://hub-api.example.invalid:6443
+  ca: /srv/aevp/trust/hub-ca.pem
+  token: /srv/aevp/private/hub-reader

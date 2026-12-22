@@ -64,11 +64,12 @@ def usage(root):
     st = root.lstat()
     require(st.st_uid == os.getuid() and not st.st_mode & 0o022)
 
-    def visit(path, category):
-        info = path.lstat()
+    def visit(entry, category):
+        info = entry.stat(follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
-            for child in path.iterdir():
-                visit(child, category)
+            with os.scandir(entry.path) as children:
+                for child in children:
+                    visit(child, category)
         else:
             require(stat.S_ISREG(info.st_mode))
             key = (info.st_dev, info.st_ino)
@@ -76,8 +77,9 @@ def usage(root):
                 seen.add(key)
                 sizes[category] += info.st_size
 
-    for path in sorted(root.iterdir(), key=lambda p: p.name != "sha256"):
-        visit(path, path.name if path.name in sizes else "other")
+    with os.scandir(root) as entries:
+        for entry in sorted(entries, key=lambda p: p.name != "sha256"):
+            visit(entry, entry.name if entry.name in sizes else "other")
     return sizes
 
 
@@ -148,7 +150,7 @@ def preview(db, space, cfg):
     tenant = cfg["tenants"][account]
     from media_continuity import feed
     external, stamp_id = feed(db, account)
-    if external["state"] == "Blocked":
+    if external["state"] == "Blocked" or (external["state"]=="Verified" and external["guard"]!="Matched"):
         return dict(blocked=True, reason="Feed")
     from media_service import dependencies
     protected = set(tenant["maintenance"] + tenant["rollback"] + tenant["audit"])
@@ -291,9 +293,15 @@ def finalize(db, space, ident, item):
                        (key,)).fetchone())
     db.execute("UPDATE media_usage SET identity=NULL WHERE digest=%s", (key,))
     from media_continuity import feed
-    require(feed(db,space.account)[0]["state"] != "Blocked")
+    external = feed(db,space.account)[0]
+    require(external["state"]=="Disabled" or
+            (external["state"]=="Verified" and external["guard"]=="Matched"))
     # Recheck the directory entry after the database writes as well.
     current = path.lstat()
-    require(path.resolve(strict=True) == path and current == checked
-            and current.st_ctime_ns == checked.st_ctime_ns and current.st_nlink == 1)
+    # A read may change atime on a shared mount. Check identity and all mutation
+    # fields explicitly, including nanosecond timestamps and link count.
+    require(path.resolve(strict=True) == path and identity(current)==identity(checked)
+            and current.st_mode==checked.st_mode and current.st_uid==checked.st_uid
+            and current.st_gid==checked.st_gid and current.st_ctime_ns==checked.st_ctime_ns
+            and current.st_nlink==checked.st_nlink==1)
     path.unlink()

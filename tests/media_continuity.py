@@ -87,6 +87,21 @@ def exercise():
     feed = dict(trust=str(trust),path=str(packet),clusters=["public/a","apsara/b"])
     os.environ["AEVP_CONTINUITY"] = json.dumps({"south":dict(feed=feed,subscriptions={"oncall":["Feed","Recovery"]},
                                                            spool=str(lab/"spool"))})
+    import media_checkpoint
+    witness = Ed25519PrivateKey.generate()
+    checkpoint = lab/"independent"
+    checkpoint.mkdir(mode=0o700)
+    signer,public = lab/"witness.key",lab/"witness.pem"
+    signer.write_bytes(witness.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,
+                                             serialization.NoEncryption()))
+    signer.chmod(0o600)
+    public.write_bytes(witness.public_key().public_bytes(serialization.Encoding.PEM,
+                                                        serialization.PublicFormat.SubjectPublicKeyInfo))
+    conf = json.loads(os.environ["AEVP_CONTINUITY"])
+    conf["south"]["checkpoint"] = dict(directory=str(checkpoint),trust=str(public))
+    os.environ["AEVP_CONTINUITY"] = json.dumps(conf)
+    def approve(revision):
+        media_checkpoint.advance("south",signer,revision,hashlib.sha256(packet.read_bytes()).hexdigest())
     flow.validate()
     data = b"reserved external media"
     digest = hashlib.sha256(data).hexdigest()
@@ -125,6 +140,10 @@ def exercise():
                                 env=dict(os.environ,LC_ALL="C.UTF-8"),capture_output=True,timeout=45)
         assert (result.returncode==0) == expected, result.stdout[-600:]
     private.unlink()
+    approve(2)
+    with patch.dict(os.environ,AEVP_CONTINUITY=json.dumps({"south":{"feed":feed}})), connect(space.database) as db, db.transaction(force_rollback=True):
+        assert flow.feed(db,"south",True)[0]["guard"]=="Disabled"
+        assert media_pool.preview(db,space,cfg)["blocked"]
     # Establish a normal baseline before registering the subscription.
     with patch.dict(os.environ,AEVP_CONTINUITY="{}"), connect(space.database) as db:
         service.sample(db,space)
@@ -149,6 +168,8 @@ def exercise():
     with patch.dict(os.environ,AEVP_CONTINUITY="{}"), connect(space.database) as db:
         assert media_pool.preview(db,space,cfg)["blocked"] and (digest,2) in service.dependencies(db)
     sign(revision=3)
+    assert cycle()["feed"]["guard"]=="Missing"
+    approve(3)
     cycle()
     assert cycle()["pending"] == 0
     messages = sorted([json.loads(p.read_bytes()) for p in output.iterdir()],key=lambda x:x["id"])
@@ -180,12 +201,15 @@ def exercise():
         media_pool.handle(db,space,"release-storage",dict(id=job),"alice")
     # A one-hour signature renewal must not reset the default 24-hour grace.
     sign(revision=4)
+    approve(4)
     with connect(space.database) as db:
         assert media_pool.preview(db,space,cfg)["blocked"]
         assert flow.feed(db,"south",True)[0]["state"]=="Verified"
         assert media_pool.preview(db,space,cfg)["item"]==item
     one["maintenance"]["digests"].append(key2)
     sign(revision=5)
+    approve(5)
+    historical = packet.read_bytes()
     cycle()
     with connect(space.database) as db:
         assert (key2,1) in service.dependencies(db)
@@ -194,9 +218,18 @@ def exercise():
     assert all(m["tenant"]=="south" and "path" not in m for m in messages)
     with connect("aevp_a1") as db:
         assert not flow.status(db)["sent"] and flow.status(db)["feed"]["state"] == "Disabled"
+    # Keep an older, still correctly signed snapshot and its backup for the takeover drill.
+    (lab/"guard-config.json").write_bytes(r.encode(dict(south=dict(feed=feed,checkpoint=conf["south"]["checkpoint"]))))
+    sign(revision=6)
+    approve(6)
+    packet.rename(lab/"latest.json")
+    packet.write_bytes(historical)
+    signer.unlink()
     print("PASS: signed full inventory, retained pins, replay refusal, ordered retries and recovery")
 
 
 if __name__ == "__main__":
     scale()
     exercise()
+    from media_gateway_contract import exercise as gateway
+    gateway(lab)

@@ -10,14 +10,42 @@
           - not ansible_check_mode
           - media_tenant in ['north','south']
           - media_continuity[media_tenant].feed is mapping
-          - cluster_source is match('^/')
+          - (cluster_source is defined) != (acm_reader is defined)
+          - (acm_reader is defined) == (media_continuity[media_tenant].acm is defined)
+          - cluster_source is not defined or cluster_source is match('^/')
           - cluster_signer is match('^/')
           - cluster_revision | string is match('^[1-9][0-9]{0,18}$')
-    - name: Check the declared scope and publish one authenticated snapshot atomically
-      ansible.builtin.command:
-        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_continuity.py,
-               "{{ media_tenant }}", "{{ cluster_source }}", "{{ cluster_signer }}", "{{ cluster_revision }}"]
-        chdir: "{{ playbook_dir }}"
-      environment:
-        AEVP_CONTINUITY: "{{ media_continuity | to_json }}"
-      no_log: true
+    - name: Publish the complete snapshot or discard temporary inputs
+      block:
+        - name: Resolve the configured Hub inventory without granting write access
+          when: acm_reader is defined
+          block:
+            - ansible.builtin.tempfile:
+                state: directory
+                path: "{{ playbook_dir }}"
+              register: collection
+            - name: Read only explicitly bound ManagedClusters and verify both file sets
+              ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_acm.py,
+                       "{{ media_tenant }}", "{{ collection.path }}/clusters.json"]
+                chdir: "{{ playbook_dir }}"
+              environment:
+                AEVP_CONTINUITY: "{{ media_continuity | to_json }}"
+                AEVP_ACM_READER: "{{ acm_reader | to_json }}"
+              no_log: true
+            - ansible.builtin.set_fact:
+                cluster_source: "{{ collection.path }}/clusters.json"
+        - name: Check the declared scope and publish one authenticated snapshot atomically
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", -E, -B, backend/media_continuity.py,
+                   "{{ media_tenant }}", "{{ cluster_source }}", "{{ cluster_signer }}", "{{ cluster_revision }}"]
+            chdir: "{{ playbook_dir }}"
+          environment:
+            AEVP_CONTINUITY: "{{ media_continuity | to_json }}"
+          no_log: true
+      always:
+        - name: Discard only the directory allocated for this collection
+          ansible.builtin.file:
+            path: "{{ collection.path }}"
+            state: absent
+          when: acm_reader is defined and collection.path is defined and collection.changed

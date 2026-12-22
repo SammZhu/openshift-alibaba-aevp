@@ -8,6 +8,7 @@ import time
 from psycopg.types.json import Jsonb
 import releases
 import media_continuity as continuity
+import media_gateway
 import media_pool as pool
 from media_store import require
 
@@ -175,6 +176,8 @@ def cycle(space, node, monitor=False, stopped=lambda: False):
         process(db, space, node, stopped)
         with db.transaction():
             continuity.deliver(db, space.account)
+            if monitor:
+                media_gateway.expire(db,continuity.settings(space.account).get("retentionDays"))
         return True
 
 

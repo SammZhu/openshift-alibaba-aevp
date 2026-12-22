@@ -66,6 +66,7 @@
     chdir: "{{ playbook_dir }}"
   environment:
     AEVP_PG_BIN: "{{ pg_bin }}"
+    AEVP_MEDIA_MEASUREMENTS: "{{ media_measurements | default('') }}"
     AEVP_CONTINUITY: "{{ media_continuity | default({}) | to_json }}"
     AEVP_MEDIA_REPLICAS: "{{ media_replicas | default(2) }}"
     AEVP_MEDIA_POOL: "{{ media_pool | default('') }}"

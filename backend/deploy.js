@@ -423,8 +423,15 @@ function poolPanel(p){
   const c=svc.continuity,feed=c.feed
   html+='<h3>外部集群依赖</h3><p role="status">'+({Disabled:'未配置 · 沿用本地与人工清单',Verified:'已验签',Blocked:'等待有效清单 · 暂停清理'}[feed.state])+
     ' · 最近导入 '+feed.clusters+' 个集群 · 版本 '+feed.revision+(feed.expires?' · 到期 '+esc(feed.expires):'')+'</p>'+
-    '<h3>离线通知</h3><p>'+ (Object.entries(c.subscriptions).map(([name,topics])=>esc(name)+'（'+topics.map(t=>({Water:'水位',Feed:'清单',Recovery:'恢复',Cleanup:'回收'}[t])).join('、')+'）').join(' · ')||'未订阅')+
-    ' · 已投递 '+c.sent+' · 待投递 '+c.pending+' · 其中重试 '+c.retry+'</p>'
+    '<p>'+(feed.source==='ACM'?'ACM · 校验双版本文件图':'文件清单 · 采集方负责完整性')+' · 独立检查点 '+({Matched:'已匹配',Missing:'缺失或不匹配',Disabled:'未配置'}[feed.guard])+'</p>'+
+    '<h3>'+(c.gateway?'企业告警网关':'离线通知')+'</h3><p>'+ (Object.entries(c.subscriptions).map(([name,topics])=>esc(name)+'（'+topics.map(t=>({Water:'水位',Feed:'清单',Recovery:'恢复',Cleanup:'回收'}[t])).join('、')+'）').join(' · ')||'未订阅')+
+    ' · 已投递 '+c.sent+' · 待投递 '+c.pending+' · 其中重试 '+c.retry+'</p>'+
+    '<p>已确认消费 '+c.acked+' · '+(c.retentionDays?'确认后保留至少 '+c.retentionDays+' 天':'未启用自动清理事件')+'</p>'
+  const metrics=c.measurements
+  html+='<h3>离线接管演练</h3>'+(metrics&&!metrics.rejected?
+    '<p>合成文件 '+metrics.files.toLocaleString()+' 个 · '+size(metrics.bytes)+' · 扫描 '+metrics.scanSeconds+' 秒 · 校验 '+metrics.verifySeconds+' 秒</p>'+
+    '<p>实测恢复时间 '+metrics.rtoSeconds+' 秒（RTO 对照） · 恢复点间隔 '+metrics.rpoSeconds+' 秒（RPO 对照） · 未恢复探针 '+metrics.lostCanaries+' 条</p>':
+    '<small>'+(metrics?'演练报告校验失败':'尚未加载演练报告')+'</small>')
   html+='<div id="media-activity"><h3>近 24 小时 · 增量统计</h3>'+
     '<p>维护依赖 '+svc.current+' 项 · 回滚依赖 '+svc.rollback+' 项 · 另保留冻结计划与人工清单</p>'+
     (svc.windows.length?'<details><summary>查看 '+svc.windows.length+' 个活跃时段</summary>'+
@@ -443,7 +450,7 @@ function poolPanel(p){
       '<div role="status"><b>'+state+' · '+m.percent+'%</b><br><progress max="100" value="'+Math.min(m.percent,100)+'"></progress></div></div>'+
       '<p>内容 '+size(c.sha256)+' · 暂存 '+size(c.staging)+' · 断点 '+size(c.partial)+' · 归档 '+size(c.archives)+' · 还原及其他 '+size(c.restored+c.other)+'</p>'+
       '<h3>清理预览</h3><p>保留 '+p.retention/3600+' 小时 · 审批后宽限 '+p.grace/60+' 分钟 · '+(p.enabled?'每次仅处理最早一项':'只读，回收已关闭')+'</p>'+
-      (b.blocked?(b.reason==='Feed'?'请核查外部清单签名、版本及有效期':'任务或租约尚未结束，暂停清理'):'可申请 '+b.count+' 项 · '+size(b.bytes))+
+      (b.blocked?(b.reason==='Feed'?'请核查外部清单、独立检查点及有效期':'任务或租约尚未结束，暂停清理'):'可申请 '+b.count+' 项 · '+size(b.bytes))+
       (i?'<p>下一项 <code>'+esc(i.digest)+'</code> · '+size(i.size)+' · 最后使用 '+esc(i.touched)+'</p>'+
         (p.enabled&&!pending?button('request-storage','申请回收一项',i.revision):''):'')
   }else html+='<p>'+(p.status==='Disabled'?'未配置共享池策略，回收关闭':'策略、存储或库存异常，请先对账。禁止回收。')+'</p>'

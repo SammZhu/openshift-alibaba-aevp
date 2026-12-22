@@ -200,6 +200,14 @@
               changed_when: false
             - ansible.builtin.debug:
                 var: dual.stdout
+            - name: Measure real file inventory and content verification
+              ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python }}", tests/media_files.py, "{{ lab }}",
+                       "{{ media_file_count | default(10000) | string }}"]
+                chdir: "{{ playbook_dir }}"
+              register: physical
+            - ansible.builtin.debug:
+                var: physical.stdout
             - name: Prepare synthetic Portal state, identities and inventory
               ansible.builtin.command:
                 argv: ["{{ ansible_playbook_python }}", tests/media_takeover.py, freeze, "{{ lab }}"]
@@ -222,6 +230,10 @@
               register: management_test
             - ansible.builtin.assert:
                 that: management_test.stdout is search('"transfers"\s*:\s*1')
+            - name: Mark the outage after writing one unsaved canary per tenant
+              ansible.builtin.command:
+                argv: ["{{ ansible_playbook_python }}", tests/media_takeover.py, outage, "{{ lab }}"]
+                chdir: "{{ playbook_dir }}"
             - name: Fence the original test instance before bringing up its successor
               ansible.builtin.command:
                 argv: ["{{ pg_bin }}/pg_ctl", -D, "{{ lab }}/data", -m, fast, -w, stop]
