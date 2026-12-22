@@ -10,6 +10,11 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Rotate archive keys and recover interrupted external publication
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/custody_recovery.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Exercise detached notifications and a durable transfer across process boundaries
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/media_failover.py]

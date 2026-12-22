@@ -27,8 +27,12 @@ def sign(body,trust,private):
 
 
 def verify(packet,trust):
+    return verified(packet,key(trust))
+
+
+def verified(packet,public):
     r.fields(packet,"body signature")
-    key(trust).verify(bytes.fromhex(packet["signature"]),r.encode(packet["body"]))
+    public.verify(bytes.fromhex(packet["signature"]),r.encode(packet["body"]))
     return packet["body"]
 
 
@@ -98,17 +102,36 @@ def history(root,tenant,head,stop=None,mirror=None,anchors=None):
     return latest,count
 
 
-def archive_view(root,tenant,trust,expected,*,head_only=False):
-    packet = j.load(root/(tenant+".latest"),tenant,"anchor")
+def archive_view(root,tenant,trust,expected,*,head_only=False,chain=None,candidate=False):
+    r.check(re.fullmatch(r.SHA,expected))
+    packet = j.load(root/(expected+".seal" if candidate else tenant+".latest"),tenant,"anchor")
+    active = key(trust)
+    used = {active.public_bytes_raw().hex()}
+    rotation = False
     r.check(re.fullmatch(r.SHA,expected) and r.digest(packet)==expected)
     top = packet
     next_head = None
     anchors = {}
     seals = set()
     while packet:
-        seals.add(r.digest(packet)+".seal")
-        r.fields(packet,"format tenant proof")
-        body = verify(packet["proof"],trust)
+        digest = r.digest(packet)
+        r.check(len(seals)<101000 and digest+".seal" not in seals)
+        seals.add(digest+".seal")
+        if chain is not None:
+            chain.append((digest,active.public_bytes_raw().hex()))
+        rotating = "retirement" in packet
+        r.fields(packet,"format tenant proof retirement" if rotating else "format tenant proof")
+        body = verified(packet["proof"],active)
+        if rotating:
+            change = packet["retirement"]["body"]
+            old = change["old"]
+            r.check(old not in used and len(used)<1001 and re.fullmatch(r.SHA,old)
+                    and change==dict(format="aevp-rotation/v1",tenant=tenant,old=old,
+                                    new=active.public_bytes_raw().hex(),statement=r.digest(body)))
+            active = Ed25519PublicKey.from_public_bytes(bytes.fromhex(old))
+            verified(packet["retirement"],active)
+            used.add(old)
+            r.check(body["previous"] is not None)
         r.fields(body,"format tenant head generation events previous preserved")
         r.check(body["format"]=="aevp-preserved/v1" and body["tenant"]==tenant
                 and type(body["preserved"]) is int and 0<body["preserved"]<=time.time()
@@ -117,9 +140,15 @@ def archive_view(root,tenant,trust,expected,*,head_only=False):
                 and re.fullmatch(r.SHA,body["head"])
                 and j.load(root/(r.digest(packet)+".seal"),tenant,"anchor")==packet)
         if head_only:
-            return dict(head=body["head"],generation=body["generation"],preserved=body["preserved"])
+            return dict(head=body["head"],generation=body["generation"],preserved=body["preserved"],
+                        rotated=rotating,key=key(trust).public_bytes_raw().hex())
         if next_head:
-            r.check(body["events"]<next_head["events"] and body["preserved"]<=next_head["preserved"])
+            r.check(body["preserved"]<=next_head["preserved"])
+            if rotation:
+                r.check(all(body[k]==next_head[k] for k in ("head","generation","events")))
+            else:
+                r.check(body["events"]<next_head["events"])
+        rotation = rotating
         anchors[top["proof"]["body"]["events"]-body["events"]] = (body["head"],body["generation"])
         next_head = body
         prior = body["previous"]
@@ -133,7 +162,25 @@ def archive_view(root,tenant,trust,expected,*,head_only=False):
     latest,count = history(root,tenant,body["head"],anchors=anchors)
     r.check(latest["generation"]==body["generation"] and count==body["events"])
     return dict(head=body["head"],events=count,generation=body["generation"],anchor=expected,
-                preserved=body["preserved"])
+                preserved=body["preserved"],rotations=len(used)-1)
+
+
+def rotate(root,tenant,trust,expected,private,new_trust,new_private):
+    with j.locked(root):
+        chain = []
+        prev = archive_view(root,tenant,trust,expected,chain=chain)
+        current = key(trust).public_bytes_raw().hex()
+        new = key(new_trust).public_bytes_raw().hex()
+        r.check(new not in {k for _,k in chain} and prev["rotations"]<1000 and len(chain)<101000)
+        body = dict(format="aevp-preserved/v1",tenant=tenant,previous=expected,preserved=int(time.time()),
+                    **{k:prev[k] for k in ("events","generation","head")})
+        change = dict(format="aevp-rotation/v1",tenant=tenant,old=current,new=new,statement=r.digest(body))
+        packet = dict(format="aevp-anchor/v1",tenant=tenant,proof=sign(body,new_trust,new_private),
+                      retirement=sign(change,trust,private))
+        digest = r.digest(packet)
+        j.store(root/(digest+".seal"),packet)
+        j.store(root/(tenant+".latest"),packet)
+        return archive_view(root,tenant,new_trust,digest)
 
 
 def preserve(root,tenant,trust,expected,source,head,approval,private):
@@ -174,6 +221,8 @@ if __name__=="__main__":
     elif action=="verify":
         r.check(r.digest(pair(Path(path),tenant,trust))==expected)
         print(json.dumps(dict(verified=True)))
+    elif action=="rotate":
+        print(json.dumps(rotate(Path(path),tenant,trust,expected,*args)))
     elif action=="preserve":
         print(json.dumps(preserve(Path(path),tenant,trust,expected,Path(args[0]),*args[1:])))
     else:

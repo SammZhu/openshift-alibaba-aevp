@@ -8,13 +8,14 @@
         that:
           - not ansible_check_mode
           - media_tenant in ['north','south']
-          - custody_action in ['sign','verify','preserve','inspect']
+          - custody_action in ['sign','verify','preserve','rotate','inspect']
           - custody_trust is match('^/')
           - (custody_action == 'preserve' and custody_expected == 'first') or custody_expected is match('^[0-9a-f]{64}$')
-          - custody_signer is match('^/') if custody_action in ['sign','preserve'] else custody_signer is not defined
+          - custody_signer is match('^/') if custody_action in ['sign','preserve','rotate'] else custody_signer is not defined
           - custody_action not in ['sign','verify'] or share_receipt is match('^/')
           - custody_action != 'sign' or signed_receipt is match('^/')
-          - custody_action not in ['preserve','inspect'] or custody_root is match('^/')
+          - custody_action not in ['preserve','inspect','rotate'] or custody_root is match('^/')
+          - custody_action != 'rotate' or (next_trust is match('^/') and next_signer is match('^/'))
           - custody_action != 'preserve' or (media_route is match('^/') and switch_trust is match('^/') and audit_head is match('^[a-f0-9]{64}$'))
     - ansible.builtin.set_fact:
         custody_cli: ["{{ ansible_playbook_python }}", -E, -B, backend/media_custody.py,
@@ -32,6 +33,13 @@
         chdir: "{{ playbook_dir }}"
       no_log: true
       register: anchor
+    - name: Bind both key holders to the same approved head before retiring the old signer
+      when: custody_action == 'rotate'
+      ansible.builtin.command:
+        argv: "{{ custody_cli + [custody_root,custody_signer,next_trust,next_signer] }}"
+        chdir: "{{ playbook_dir }}"
+      no_log: true
+      register: rotation
     - name: Check the transferred receipt or independently verify the archived chain
       when: custody_action in ['inspect','verify']
       ansible.builtin.command:
@@ -40,5 +48,5 @@
       changed_when: false
       register: checked
     - ansible.builtin.debug:
-        msg: "{{ (anchor.stdout if custody_action == 'preserve' else checked.stdout) | from_json }}"
+        msg: "{{ (anchor.stdout if custody_action == 'preserve' else rotation.stdout if custody_action == 'rotate' else checked.stdout) | from_json }}"
       when: custody_action != 'sign'

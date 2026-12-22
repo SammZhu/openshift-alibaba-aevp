@@ -221,7 +221,9 @@ ansible-playbook -i localhost, portal.yml
 ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator
 ```
 
-首次试点从[RH Demo 准备与离线复算](PILOT-READINESS.md)开始，建立私有报告目录后运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。按指南预览观察机定时器、通知保留，换机前核验共享卷。大包按阶段签发激活批准，独立保留审计摘要。试点报告不开放云端操作。按[管理平台部署与重建](DEMO-REBUILD.md)依次执行 demo-rebuild.yml 的 plan、stage 和 verify。启用跨机接管前完成[回执签名](PILOT-READINESS.md#跨节点共享卷预检)，设置[独立巡检](PILOT-READINESS.md#观察机失联演练)，并在每次切换后[异地保全](PILOT-READINESS.md#异地保全与复核)。
+首次试点从[RH Demo 准备与离线复算](PILOT-READINESS.md)开始，建立私有报告目录后运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。按指南预览观察机定时器、通知保留，换机前核验共享卷。大包按阶段签发激活批准，独立保留审计摘要。试点报告不开放云端操作。
+
+按[来源与重建验收](REBUILD-EVIDENCE.md)核对源码提交、独立公钥及交付清单，运行 demo-evidence.yml 的 attest 和 verify。首次和重建后分别导出 v2 就绪报告，由独立验收端执行 before、after 和 compare。版本或容量变化需暂停复核。轮换和中断恢复按[外部台账指南](PILOT-READINESS.md#密钥轮换与台账断写)先 preview，逐条登记。按[管理平台部署与重建](DEMO-REBUILD.md)依次执行 demo-rebuild.yml 的 plan、stage 和 verify。启用跨机接管前完成[回执签名](PILOT-READINESS.md#跨节点共享卷预检)，设置[独立巡检](PILOT-READINESS.md#观察机失联演练)，并在每次切换后[异地保全](PILOT-READINESS.md#异地保全与复核)。
 
 [独立监控、持久续传与副本切换](MEDIA-TAKEOVER.md)给出三个可选的源码 Ansible 入口。先按下文运行隔离回归。现场用 media-watch.yml 定期检查，media-transfer.yml 分批续传，media-cutover.yml 独立签批和复验。只有选择 media_route 的 media-handoff.yml 消费者才跟随切换。操作前核对故障域、共享卷锁、回退副本和审批权限。不要将私钥传到 Portal。
 

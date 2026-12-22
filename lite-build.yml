@@ -11,9 +11,25 @@
           - projects_root is match('^/')
           - not ansible_check_mode
           - output == playbook_dir ~ '/artifacts/lite'
+    - name: Identify the AEVP source revision of this export
+      ansible.builtin.command:
+        argv: [git, rev-parse, --verify, HEAD]
+        chdir: "{{ playbook_dir }}"
+      register: revision
+      changed_when: false
+    - name: Refuse to label a modified export with the committed revision
+      ansible.builtin.command:
+        argv: [git, status, --porcelain, --untracked-files=all, --, Containerfile, .containerignore, requirements-ci.txt,
+               ansible.cfg, portal.yml, metadata.yml, releases.yml, backend, executor/aap.py, config, fixtures,
+               gitops, operator, persistence, src, lite, lite-build.yml, integration/material.py]
+        chdir: "{{ playbook_dir }}"
+      when: export_lite | default(false) | bool
+      register: modifications
+      changed_when: false
+      failed_when: modifications.rc != 0 or modifications.stdout != ''
     - name: Build the Portal on the preparation machine
       ansible.builtin.command:
-        argv: [podman, build, --layers, -t, localhost/aevp-lite:ubi10-dev, .]
+        argv: [podman, build, --layers, --build-arg, "AEVP_REVISION={{ revision.stdout }}", --label, "io.aevp.revision={{ revision.stdout }}", -t, localhost/aevp-lite:ubi10-dev, .]
         chdir: "{{ playbook_dir }}"
     - name: Build the dedicated offline execution image
       ansible.builtin.command:
@@ -43,7 +59,7 @@
             mode: '0644'
         - name: Embed the exact pack without credentials or working trees
           ansible.builtin.command:
-            argv: [podman, build, --pull=never, -t, localhost/aevp-automation:dev, "{{ build.path }}"]
+            argv: [podman, build, --pull=never, --label, "io.aevp.revision={{ revision.stdout }}", -t, localhost/aevp-automation:dev, "{{ build.path }}"]
       always:
         - ansible.builtin.file:
             state: absent

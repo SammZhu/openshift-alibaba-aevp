@@ -36,5 +36,7 @@ COPY operator/ operator/
 COPY persistence/ persistence/
 COPY src/ src/
 RUN mkdir -p artifacts && chown 1001:1001 artifacts
+ARG AEVP_REVISION=development
+ENV AEVP_REVISION=$AEVP_REVISION
 USER 1001:1001
 ENTRYPOINT ["ansible-playbook","-i","localhost,","portal.yml"]

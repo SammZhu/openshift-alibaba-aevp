@@ -1,0 +1,50 @@
+---
+- name: Attest the exported Lite kit and compare independent installation records
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - media_tenant in ['north','south']
+          - evidence_action in ['attest','verify','before','after','compare']
+          - evidence.arch in ['amd64','arm64']
+          - evidence.revision is match('^[a-f0-9]{40}$') and evidence.kit is match('^[a-f0-9]{64}$')
+          - evidence.proof is match('^/') and evidence.builder is match('^/')
+          - evidence.keys() | difference(['arch','revision','kit','proof','builder','witness','before','after','baseline','observation']) | length == 0
+          - evidence_action not in ['attest','verify'] or kit_directory is match('^/')
+          - evidence_action in ['attest','verify'] or (evidence.witness is match('^/') and evidence.before is match('^/'))
+          - evidence_action not in ['after','compare'] or (evidence.after is match('^/') and evidence.baseline is match('^[a-f0-9]{64}$'))
+          - evidence_action != 'compare' or evidence.observation is match('^[a-f0-9]{64}$')
+          - evidence_action not in ['before','after'] or (readiness_report is match('^/') and approved_report is match('^[a-f0-9]{64}$'))
+          - evidence_signer is match('^/') if evidence_action in ['attest','before','after'] else evidence_signer is not defined
+    - name: Confirm the approved revision on the signing or verification workstation
+      ansible.builtin.command:
+        argv: [git, rev-parse, --verify, HEAD]
+        chdir: "{{ playbook_dir }}"
+      register: revision
+      changed_when: false
+      failed_when: revision.rc != 0 or revision.stdout != evidence.revision
+    - name: Reject local changes to verification code or release inputs
+      ansible.builtin.command:
+        argv: [git, status, --porcelain, --untracked-files=all, --, backend, fixtures, lite, standalone/postgresql.yml, demo-evidence.yml]
+        chdir: "{{ playbook_dir }}"
+      register: dirty
+      changed_when: false
+      failed_when: dirty.rc != 0 or dirty.stdout != ''
+    - name: Verify payload bytes or bind a reviewed tenant observation to the witnessed export
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -B, backend/demo_evidence.py, "{{ evidence_action }}", "{{ media_tenant }}"]
+        chdir: "{{ playbook_dir }}"
+        stdin: "{{ evidence | combine(dict(directory=kit_directory | default(''), private=evidence_signer | default(''), report=readiness_report | default(''), approved=approved_report | default(''))) | to_json }}"
+      changed_when: evidence_action in ['attest','before','after']
+      no_log: true
+      register: verified
+    - ansible.builtin.debug:
+        msg: "{{ verified.stdout | from_json }}"
+    - name: Hold acceptance on any failed check or unresolved regression
+      when: evidence_action in ['after','compare']
+      ansible.builtin.assert:
+        that: (verified.stdout | from_json).status == 'Consistent'
+        fail_msg: Review the signed observation and capacity or version differences before proceeding.

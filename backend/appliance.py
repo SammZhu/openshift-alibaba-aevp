@@ -109,6 +109,19 @@ def record_host():
     os.replace(temp.name, path)
 
 
+def installation():
+    # A fresh emptyDir gets a new random marker. A restart reuses it.
+    path = ROOT / "artifacts/installation.id"
+    try:
+        with os.fdopen(os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),"w") as out:
+            out.write(os.urandom(16).hex())
+    except FileExistsError:
+        pass
+    marker = path.read_text()
+    require(re.fullmatch("[0-9a-f]{32}",marker))
+    return marker
+
+
 def readiness(db, gate):
     import shutil
     active = os.environ.get("AEVP_APPLIANCE") == "1"
@@ -124,7 +137,9 @@ def readiness(db, gate):
                 summary = value
         except (OSError, ValueError, TypeError, KeyError):
             pass
-    return dict(mode="Podman" if active else "Development", live=False, host=summary,
+    return dict(installation=installation() if active else None,
+                revision=os.getenv("AEVP_REVISION","development") if active else None,
+                mode="Podman" if active else "Development", live=False, host=summary,
                 observed=int(time.time()) if active else None, postgres=db.info.server_version,
                 workspaceMiB=shutil.disk_usage(ROOT / "artifacts").free // 1048576 if active else None,
                 engine=(gate["environment"] or {}).get("appliance"), verdict="NOT_TESTED")

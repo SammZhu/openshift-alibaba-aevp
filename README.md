@@ -22,6 +22,8 @@ podman kube play aevp-lite.yaml
 
 **[RH Demo 与乌兰察布试点准备](docs/PILOT-READINESS.md)**　准备机按指南创建私有 REPORTS 目录，运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。源码 Portal 在环境就绪中心复算合成报告。独立观察机支持定时检查和确认后保留策略，换机续传先探测共享卷，大包重建可单独续签并核对切换记录。首次现场只读发现和变更分别授权。
 
+**[交付来源与重建验收](docs/REBUILD-EVIDENCE.md)**　准备机用 `demo-evidence.yml` 签发和验证真实 Lite 包，复核员对比两次独立实例的 v2 就绪报告。按[保管轮换与台账恢复](docs/PILOT-READINESS.md#密钥轮换与台账断写)执行双签轮换和中断恢复。源码 Portal 显示来源、验收差异及台账状态。第一阶段可准备独立 RH Demo 实例进行不接云联调。
+
 [管理平台部署与重建](docs/DEMO-REBUILD.md)提供准备机 Ansible 入口 `demo-rebuild.yml`，支持离线规划、暂存与断开源端后复核。Lite 运行机仍使用 Podman。跨机续传需独立签署双节点回执，观察机失联由第二处巡检，切换审计按[保全流程](docs/PILOT-READINESS.md#异地保全与复核)在独立目录验签。
 
 **[独立监控、持久续传与副本切换](docs/MEDIA-TAKEOVER.md)**　源码管理端可用 Ansible 在独立主机检查心跳、投递备用通知，在支持跨机锁的共享卷上恢复冻结文件传输。双域修复后另行签批，通过管理机介质重建复验再启用。Portal 只展示本租户摘要。下方介质回归包含合成故障测试。

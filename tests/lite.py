@@ -44,6 +44,12 @@ else:
 
 m = view["management"]
 assert m["mode"] == "Podman" and m["live"] is False and m["postgres"] // 10000 == 16
+assert re.fullmatch("[a-f0-9]{32}",m["installation"])
+marker = Path(folder)/"installation"
+if action=="run":
+    marker.write_text(m["installation"])
+if action in ("down","restart"):
+    assert m["installation"]==marker.read_text()
 planning = view["planning"]
 gate = planning["wizard"]["gate"]
 assert gate["live"] is False

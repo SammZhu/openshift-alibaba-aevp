@@ -91,6 +91,11 @@ jobs:
           reports="$(mktemp -d)"
           digest="$(sha256sum artifacts/lite/SHA256SUMS | cut -d' ' -f1)"
           ansible-playbook -i localhost, demo-rebuild.yml -e media_tenant=north -e demo_action=verify -e demo_arch=${{ matrix.arch }} -e "kit_directory=$PWD/artifacts/lite" -e "kit_sha256=$digest" -e "demo_report=$reports/verified.json"
+          openssl genpkey -algorithm ED25519 -out "$reports/builder.key"
+          openssl pkey -in "$reports/builder.key" -pubout -out "$reports/builder.pem"
+          evidence=$(printf '{"evidence":{"kit":"%s","revision":"%s","arch":"%s","proof":"%s/origin.json","builder":"%s/builder.pem"}}' "$digest" "$(git rev-parse HEAD)" "${{ matrix.arch }}" "$reports" "$reports")
+          ansible-playbook -i localhost, demo-evidence.yml -e media_tenant=north -e evidence_action=attest -e "kit_directory=$PWD/artifacts/lite" -e "$evidence" -e "evidence_signer=$reports/builder.key"
+          ansible-playbook -i localhost, demo-evidence.yml -e media_tenant=north -e evidence_action=verify -e "kit_directory=$PWD/artifacts/lite" -e "$evidence"
           (cd artifacts/lite && sha256sum -c SHA256SUMS && podman load -i lite.tar)
           ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.49 -e tool_arch=${{ matrix.arch }} -e fetch_tools=true
           ansible-playbook -i localhost, ocp-media.yml -e ocp=4.20.50 -e tool_arch=${{ matrix.arch }} -e fetch_tools=true

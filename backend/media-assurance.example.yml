@@ -12,7 +12,19 @@ media_continuity:
     # custody:
     #   directory: /srv/archive/north
     #   trust: /srv/trust/archive.pem
+    #   ledger: /srv/external-ledger/north
     #   anchor: "replace-with-independently-retained-64-hex-digest"
+    # evidence:
+    #   arch: amd64
+    #   revision: "approved-40-hex-aevp-commit"
+    #   kit: "approved-64-hex-kit-digest"
+    #   builder: /srv/trust/builder.pem
+    #   proof: /srv/reports/origin.json
+    #   witness: /srv/trust/assessor.pem
+    #   before: /srv/reports/before.json
+    #   baseline: "approved-64-hex-baseline-digest"
+    #   after: /srv/reports/after.json
+    #   observation: "approved-64-hex-observation-digest"
     # demo: /srv/reports/verified.json
     # pilot: /srv/reports/pilot.json
     feed:

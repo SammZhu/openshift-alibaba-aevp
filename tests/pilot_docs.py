@@ -12,7 +12,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","DEMO-REBUILD","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","REBUILD-EVIDENCE","DEMO-REBUILD","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -137,6 +137,23 @@ for action,path,options in (("plan","plan",set()),("stage","staged",{"kit_direct
                             ("verify","verified",{"kit_directory=$RESTORED","kit_sha256=$KIT_SHA"})):
     assert any(options|{"demo-rebuild.yml","demo_action="+action,"media_tenant=north","demo_arch=$DEMO_ARCH",
                "demo_report=$REPORTS/"+path+".json"}<=set(shlex.split(line)) for line in demo.splitlines() if line.startswith("ansible-playbook "))
+for step in ("preview","register","recover"):
+    cmd, = [c for c in calls if {"media-ledger.yml","media_tenant=north","ledger_action="+step}<=c]
+    assert {"ledger_root=$LEDGER","custody_root=$VAULT","custody_trust=$ARCHIVE_TRUST","ledger_previous=$LEDGER_PREVIOUS"}<=cmd
+    assert ("approved_anchor=$ANCHOR" in cmd)==(step!="preview")
+assert any({"media-custody.yml","custody_action=rotate","custody_signer=$ARCHIVE_KEY","next_trust=$NEW_TRUST",
+            "next_signer=$NEW_KEY","custody_expected=$ANCHOR"}<=c for c in calls)
+evidence=(root/"docs/REBUILD-EVIDENCE.md").read_text()
+vars_file=yaml.safe_load(evidence.split("```yaml")[1].split("```")[0])
+assert set(vars_file["evidence"])==set("arch revision kit proof builder witness before after".split())
+entries=[set(shlex.split(line)) for line in evidence.splitlines() if line.startswith("ansible-playbook ")]
+for step,required in {"attest":{"kit_directory=$KIT","evidence_signer=$BUILD_KEY"},
+    "verify":{"kit_directory=$RESTORED"},"before":{"readiness_report=$BEFORE","approved_report=$BEFORE_SHA"},
+    "after":{"readiness_report=$AFTER","approved_report=$AFTER_SHA"},"compare":set()}.items():
+    cmd, = [c for c in entries if {"demo-evidence.yml","@$EVIDENCE","evidence_action="+step}<=c]
+    assert required<=cmd
+    assert ("evidence_signer=$ASSESSOR_KEY" in cmd)==(step in ("before","after"))
+    assert ("evidence_signer=$BUILD_KEY" in cmd)==(step=="attest")
 for action in ("render","enable","status","stop"):
     assert any({"media-schedule.yml","schedule_action="+action,"watch_config=$WATCH","media_tenant=north"}<=cmd for cmd in calls)
 for action in ("preview","prune"):

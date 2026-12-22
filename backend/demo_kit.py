@@ -51,7 +51,9 @@ def view(row):
     return {k:row[k] for k in ("action","arch","kit","checked")}
 
 
-def images(stream,arch):
+def images(stream,arch,revision=None):
+    evidence = {}
+    hashes = {}
     members = {}
     with tarfile.open(fileobj=stream,mode="r:") as tar:
         for m in tar:
@@ -79,10 +81,45 @@ def images(stream,arch):
             layers = entry["Layers"]
             r.check(cfg["architecture"]==arch and cfg["os"]=="linux" and type(layers) is list and layers
                     and all(members[k].isfile() and members[k].size>0 for k in layers))
+            if revision:
+                evidence[names[0]] = prove_image(tar,members,entry,cfg,revision,hashes,names[0])
         r.check(tags==TAGS)
+        if revision:
+            portal = evidence["localhost/aevp-lite:ubi10-dev"]
+            engine = evidence["localhost/aevp-automation:dev"]
+            r.check(engine["layers"][:-1]==portal["layers"])
+    return evidence
 
 
-def verify(source,expected,arch):
+def prove_image(tar,members,entry,cfg,revision,hashes,tag):
+    import delivery
+    r.check(cfg["config"]["Labels"]["io.aevp.revision"]==revision)
+    config = hashlib.sha256(tar.extractfile(members[entry["Config"]]).read()).hexdigest()
+    layers = []
+    for name in entry["Layers"]:
+        if name not in hashes:
+            digest = hashlib.sha256()
+            with tar.extractfile(members[name]) as stream:
+                while data:=stream.read(1024*1024):
+                    digest.update(data)
+            hashes[name] = "sha256:"+digest.hexdigest()
+        layers.append(hashes[name])
+    r.check(cfg["rootfs"]["type"]=="layers" and cfg["rootfs"]["diff_ids"]==layers)
+    proof = dict(config=config,layers=layers)
+    if tag=="localhost/aevp-automation:dev":
+        layer = members[entry["Layers"][-1]]
+        r.check(layer.size<=delivery.LIMIT+1024*1024)
+        with tarfile.open(fileobj=tar.extractfile(layer),mode="r:") as archive:
+            files = [m for m in archive if not m.isdir()]
+            r.check(len(files)==1 and files[0].name=="opt/lite/source.tar"
+                    and files[0].isfile() and not files[0].sparse and files[0].size<=delivery.LIMIT)
+            content = archive.extractfile(files[0]).read()
+            r.check(delivery.fingerprint(content)==r.parse(delivery.INDEX.read_bytes()))
+            proof["source"] = hashlib.sha256(content).hexdigest()
+    return proof
+
+
+def verify(source,expected,arch,revision=None):
     j.private(source)
     r.check({p.name for p in source.iterdir()}==set(FILES)|{"SHA256SUMS"})
     sums = r.read(source/"SHA256SUMS",1024)
@@ -99,13 +136,14 @@ def verify(source,expected,arch):
                     digest.update(chunk)
                 r.check(sums.decode().splitlines()==lines+[digest.hexdigest()+"  "+name])
                 stream.seek(0)
-                images(stream,arch)
+                proof = images(stream,arch,revision)
                 end = os.fstat(stream.fileno())
                 r.check(os.path.samestat(st,end) and st.st_mtime_ns==end.st_mtime_ns and st.st_size==end.st_size)
         else:
             data = r.read(path)
             r.check(data==(ROOT/"lite"/name).read_bytes())
             lines.append(hashlib.sha256(data).hexdigest()+"  "+name)
+    return proof
 
 
 if __name__=="__main__":

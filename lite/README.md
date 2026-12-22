@@ -4,7 +4,7 @@
 
 多集群批次、后台审批和复用在源码工作区按 docs/MEDIA-BATCH.md 操作。源端载荷准备参见 docs/MEDIA-SYNC.md。Lite 包不分发 oc-mirror、发行载荷或工作 Job。未挂接签名索引时安装向导的镜像缺口待核实。
 
-首次 RH Demo 试点的离线复算和独立监控由准备机按源码仓库 docs/PILOT-READINESS.md 执行。准备机按 docs/DEMO-REBUILD.md 从独立保管的清单摘要复核同版交付包。重建前重新验证数据库镜像可用并保存应保留的证据，新 Pod 不会恢复原数据库或密钥。交付目录不包含这些源码操作入口。运行机仍按下文启动。
+首次 RH Demo 试点的离线复算和独立监控由准备机按源码仓库 docs/PILOT-READINESS.md 执行。准备机按 docs/DEMO-REBUILD.md 复核同版交付包，导入前按 docs/REBUILD-EVIDENCE.md 验证独立来源签章。重建前重新验证数据库镜像可用并保存应保留的证据，新 Pod 不会恢复原数据库或密钥。交付目录不包含这些源码操作入口。运行机仍按下文启动。
 
 ## 加载
 
@@ -32,7 +32,9 @@ podman logs --tail 15 aevp-lite-portal
 podman exec aevp-lite-portal python -c 'import json; print(json.load(open("artifacts/web/sessions.json"))["north"]["engineer"])'
 ```
 
-在同一 Linux 主机上执行可选的最小信息采集，随后进入「环境就绪中心 → 刷新数据」。命令只提交 Linux 标识、架构、CPU 数、内存、rootless 标志和 Podman 版本。拒绝 rootful、架构不符、旧版本和额外字段。操作员提供的数据一小时后过期，不能授权现场操作。
+重建验收时在原机和空白机分别采集下列最小信息，进入「环境就绪中心」刷新并导出 aevp-lite-readiness/v2。报告含临时实例标记、租户代号与构建提交，受控交给验收端，不要随包分发。重启同一 Pod 不能代替空白机重建。
+
+日常使用可在同一 Linux 主机上执行可选的最小信息采集，随后进入「环境就绪中心 → 刷新数据」。命令只提交 Linux 标识、架构、CPU 数、内存、rootless 标志和 Podman 版本。拒绝 rootful、架构不符、旧版本和额外字段。操作员提供的数据一小时后过期，不能授权现场操作。
 
 ```sh
 podman info --format '{{.Host.OS}} {{.Host.Arch}} {{.Host.CPUs}} {{.Host.MemTotal}} {{.Host.Security.Rootless}} {{.Version.Version}}' | podman exec -i aevp-lite-portal python backend/appliance.py

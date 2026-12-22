@@ -19,6 +19,11 @@
         argv: ["{{ ansible_playbook_python }}", tests/demo_rebuild.py]
         chdir: "{{ playbook_dir }}"
       changed_when: false
+    - name: Verify Lite provenance and independent before and after acceptance signatures
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/demo_evidence.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Load the redacted three-project contract
       ansible.builtin.set_fact:
         deployment_lock: "{{ lookup('ansible.builtin.file', playbook_dir + '/fixtures/deployment-lock.json') | from_json }}"
