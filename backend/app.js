@@ -66,10 +66,18 @@ function management(){
   const panel=(title,body)=>'<section class="panel"><h2>'+title+'</h2>'+body+'</section>'
   const connected=!!m.engine, pod=m.mode==='Podman'
   const stamp=m.observed?new Date(m.observed*1000).toLocaleString():'开发模式'
+  const pilot=model.planning.mediaStorage?.pool?.service?.continuity?.operations?.pilot
+  const reasons={QuotaOrNetwork:'容量或网络',Budget:'预算',Window:'有效窗口',Space:'可用空间',DemoSizing:'管理机演练配置',Version:'版本状态'}
+  const rehearsal=pilot?panel('RH Demo → 乌兰察布 · 首次试点',
+    pilot.rejected?'<p>报告缺失、过期或复算不符，请重新生成。</p>':
+    item('Standalone · Local',pilot.method+' · OCP '+pilot.version+' · '+pilot.arch,'仅离线复算')+
+    item('模拟峰值',pilot.demand.map((n,i)=>n+' '+['ECS','vCPU','GiB 内存','GiB 磁盘','负载均衡','快照'][i]).join(' · '),'合成库存')+
+    item('模拟月费',(pilot.monthlyFen/100).toFixed(2)+' 元 · 未取真实报价',pilot.blockers.length?'阻断 · '+pilot.blockers.map(k=>reasons[k]).join('、'):'待现场只读核验')+
+    '<p>先核对 RH Demo 到期与外置备份，再独立授权云端只读发现。尚未授权创建、变更或清理。</p>'):''
   const healthy=connected&&w.gate.rehearsal&&m.workspace?.state==='Ready'
   return '<section class="panel deployHero"><div class="space"><h2>Lite · '+(pod?'一体化容器':'开发环境')+'</h2>'+badge(healthy?'离线演练就绪':'未确认容器就绪',healthy)+'</div>'+
     '<p>'+esc(stamp)+' · 数据来自当前 Portal、数据库与执行链路，未连接云端。</p>'+
-    '<button data-host-report>导出就绪报告</button></section><div class="splitview">'+
+    '<button data-host-report>导出就绪报告</button></section>'+rehearsal+'<div class="splitview">'+
     panel('01　管理机初始化',
       (pod?item('专用暂存区','管理员按随包指南运行独立的容器化 Ansible，初始化 media、cache 和 work。Portal 无宿主机挂载。','本机核对'):'')+
       item('管理机概要',host?host.arch+' · '+host.cpus+' vCPU · '+host.memoryMiB+' MiB · Podman '+host.version:'使用交付指南中的 podman info 命令提交最小摘要。',host?'操作员提供':'待提供')+

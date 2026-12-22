@@ -1,0 +1,108 @@
+---
+- name: Manage a single independent per-tenant observer timer
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    unit: "aevp-watch-{{ media_tenant }}"
+    units: "{{ lookup('env','HOME') }}/.config/systemd/user"
+    runner: "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - schedule_action in ['render','enable','stop','status']
+          - media_tenant in ['north','south']
+          - item is match('^/[a-zA-Z0-9_./-]+$')
+      loop: ["{{ runner }}","{{ playbook_dir }}","{{ watch_config }}","{{ units }}"]
+    - name: Check the observer configuration file without exposing its contents
+      when: schedule_action in ['render','enable']
+      block:
+        - ansible.builtin.stat:
+            path: "{{ watch_config }}"
+            follow: false
+          register: source
+        - ansible.builtin.assert:
+            that:
+              - source.stat.isreg and source.stat.mode == '0600'
+              - source.stat.pw_name == lookup('pipe','id -un')
+              - watch_config | realpath == watch_config
+        - ansible.builtin.include_vars:
+            file: "{{ watch_config }}"
+            name: observer
+          no_log: true
+        - ansible.builtin.assert:
+            that:
+              - observer.media_tenant == media_tenant
+              - observer.keys() | difference(['media_tenant','heartbeat','watch_directory','watch_gateway']) | length == 0
+              - observer.heartbeat is match('^/') and observer.watch_directory is match('^/')
+        - ansible.builtin.set_fact:
+            definitions:
+              service: |
+                # AEVP managed observer v1
+                [Unit]
+                Description=AEVP independent media observer {{ media_tenant }}
+                [Service]
+                Type=oneshot
+                WorkingDirectory={{ playbook_dir }}
+                ExecStart={{ runner }} -i localhost, media-watch.yml -e @{{ watch_config }} -e media_tenant={{ media_tenant }}
+                TimeoutStartSec=100s
+                UMask=0077
+                NoNewPrivileges=yes
+              timer: |
+                # AEVP managed observer v1
+                [Unit]
+                Description=AEVP independent media observer timer {{ media_tenant }}
+                [Timer]
+                OnStartupSec=10s
+                OnUnitInactiveSec=30s
+                AccuracySec=1s
+                [Install]
+                WantedBy=timers.target
+        - ansible.builtin.debug:
+            var: definitions
+          when: schedule_action == 'render'
+    - when: schedule_action != 'render'
+      block:
+        - ansible.builtin.stat:
+            path: "{{ units }}/{{ unit }}.{{ item }}"
+            follow: false
+          loop: [service,timer]
+          register: installed
+        - ansible.builtin.assert:
+            that:
+              - units | realpath == units
+              - item.stat.isreg and item.stat.pw_name == lookup('pipe','id -un')
+              - lookup('file',item.stat.path).startswith('# AEVP managed observer v1')
+          loop: "{{ installed.results }}"
+          when: item.stat.exists
+        - name: Refuse to control undeclared units
+          ansible.builtin.assert:
+            that: installed.results | selectattr('stat.exists') | list | length == 2
+          when: schedule_action in ['stop','status']
+        - name: Install only owned user units
+          when: schedule_action == 'enable'
+          block:
+            - ansible.builtin.file:
+                path: "{{ units }}"
+                state: directory
+              when: not installed.results[0].stat.exists
+            - ansible.builtin.copy:
+                dest: "{{ units }}/{{ unit }}.{{ item }}"
+                content: "{{ definitions[item] }}"
+                mode: '0600'
+              loop: [service,timer]
+        - ansible.builtin.systemd_service:
+            scope: user
+            name: "{{ unit }}.timer"
+            daemon_reload: "{{ schedule_action == 'enable' }}"
+            enabled: "{{ schedule_action == 'enable' }}"
+            state: "{{ 'started' if schedule_action == 'enable' else 'stopped' }}"
+          when: schedule_action in ['enable','stop']
+        - name: Read timer and most recent unit result
+          ansible.builtin.command:
+            argv: [systemctl, --user, show, "{{ unit }}.timer", "{{ unit }}.service", --property=ActiveState, --property=Result, --property=LastTriggerUSec]
+          register: result
+          changed_when: false
+        - ansible.builtin.debug:
+            var: result.stdout_lines

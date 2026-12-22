@@ -10,6 +10,7 @@ import sys
 import time
 
 import media_journal as j
+import media_share
 import releases as r
 
 CHUNK = 8*1024**2
@@ -54,7 +55,7 @@ def verify(file,state,source=None):
         r.check(digest.hexdigest()==state["sha"])
 
 
-def run(action,params,token=""):
+def run(action,params,token="",receipt=""):
     tenant,name,host,base,src,size,sha,expected,rate,batch = params
     r.check(tenant in ("north","south") and re.fullmatch(LABEL,name) and re.fullmatch(LABEL,host)
             and re.fullmatch(r.SHA,sha))
@@ -68,6 +69,8 @@ def run(action,params,token=""):
         j.sync(root.parent)
     journal,part,final = root/"progress",root/"partial",root/"pack"
     scope = r.digest([tenant,name,src,size,sha])
+    def authorize_peer():
+        media_share.check_receipt(Path(receipt),tenant,media_share.scope(tenant,name,base,src,size,sha),state.get("node"))
     with j.locked(root):
         if not os.path.lexists(journal):
             r.check(action=="claim" and not any(root.iterdir()) and not expected)
@@ -79,6 +82,10 @@ def run(action,params,token=""):
             view(state)
             r.check(state["scope"]==scope and state["size"]==size and state["sha"]==sha)
         if action=="claim":
+            node = media_share.probe.node()
+            if receipt or state.get("shared") or host!=state["host"] or (state["epoch"] and state.get("node")!=node):
+                authorize_peer()
+                state["shared"] = True
             if state.get("status")=="Complete":
                 verify(final,state)
                 return view(state)
@@ -97,13 +104,14 @@ def run(action,params,token=""):
             else:
                 r.check(state["offset"]==0)
             capability = secrets.token_hex(24)
-            state.update(host=host,epoch=state["epoch"]+1,token=r.digest(capability),
+            state.update(host=host,node=node,epoch=state["epoch"]+1,token=r.digest(capability),
                          until=int(time.time())+LEASE,status="Running")
             j.store(journal,state)
             return dict(view(state),token=capability)
 
         def fence():
             r.check(state["status"]=="Running" and state["host"]==host and state["token"]==r.digest(token)
+                    and state["node"]==media_share.probe.node()
                     and time.time()<state["until"])
         fence()
         if action=="finish":
@@ -155,4 +163,4 @@ def run(action,params,token=""):
 
 
 if __name__=="__main__":
-    print(json.dumps(run(sys.argv[1],sys.argv[2:],sys.stdin.read().strip())))
+    print(json.dumps(run(sys.argv[1],sys.argv[2:],sys.stdin.read().strip(),os.getenv("AEVP_SHARE_RECEIPT",""))))

@@ -31,8 +31,8 @@ def validate(receiver=False):
     cfg = r.parse(os.environ["AEVP_CONTINUITY"])
     r.check(type(cfg) is dict and set(cfg) <= {"north", "south"})
     for account,row in cfg.items():
-        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest", "heartbeat", "watch", "transfer", "route"})
-        for name in ("heartbeat","watch","transfer","route"):
+        r.check(type(row) is dict and set(row) <= {"feed", "subscriptions", "spool", "acm", "checkpoint", "gateway", "retentionDays", "perSecond", "offsite", "reconciliation", "backlog", "historyDigest", "heartbeat", "watch", "transfer", "route", "share", "pilot"})
+        for name in ("heartbeat","watch","transfer","route","share","pilot"):
             if name in row:
                 r.check(Path(row[name]).is_absolute())
         if "feed" in row:
@@ -315,6 +315,9 @@ def operations(account,cfg):
     import media_transfer
     import media_route
     import media_journal
+    import media_share
+    import pilot_readiness
+    from repository import Conflict
     result = {}
     for name,file,kind,view in (("watch",account+".watch","watch",media_watch.view),
                                 ("transfer","progress","copy",media_transfer.view),
@@ -323,6 +326,12 @@ def operations(account,cfg):
             try:
                 result[name] = view(media_journal.load(Path(cfg[name])/file,account,kind))
             except REJECT:
+                result[name] = dict(rejected=True)
+    for name,kind,view in (("share","shared",media_share.view),("pilot","pilot",pilot_readiness.view)):
+        if name in cfg:
+            try:
+                result[name] = view(media_journal.load(Path(cfg[name]),account,kind))
+            except REJECT+(Conflict,):
                 result[name] = dict(rejected=True)
     return result
 

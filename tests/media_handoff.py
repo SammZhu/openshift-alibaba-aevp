@@ -168,6 +168,36 @@ def exercise(media, report, graph):
     (lab/"quarantined").rename(backup)
     play("cutover",switch_action="recover",**third)
     assert status()=="Reverted"
+    fourth = trial(4)
+    play("cutover",switch_action="stage",**fourth)
+    assert status()=="Testing"
+    challenge = lab/"extension-request"
+    packet = lab/"extension"
+    play("cutover",switch_action="challenge",switch_challenge=str(challenge),**fourth)
+    renewal = dict(fourth,switch_challenge=str(challenge),switch_extension=str(packet),
+                   extension_seconds=7200,challenge_digest=r.fingerprint(json.loads(challenge.read_bytes())),
+                   switch_signer=str(lab/"witness.key"))
+    play("cutover",False,switch_action="renew",**dict(renewal,extension_seconds=86401))
+    play("cutover",switch_action="renew",**renewal)
+    grant = json.loads(packet.read_bytes())
+    damaged = dict(grant,signature="00"*64)
+    packet.write_bytes(r.encode(damaged))
+    play("cutover",False,switch_action="activate",switch_extension=str(packet),**fourth)
+    assert status()=="Testing"
+    packet.write_bytes(r.encode(grant))
+    play("cutover",switch_action="activate",switch_extension=str(packet),**fourth)
+    assert status()=="Active"
+    play("cutover",False,switch_action="activate",switch_extension=str(packet),**fourth)
+    head = json.loads((route/"route").read_bytes())["head"]
+    play("cutover",switch_action="audit",audit_head=head,**fourth)
+    play("cutover",False,switch_action="audit",audit_head="a"*64,**fourth)
+    audit = route/(head+".audit")
+    raw = audit.read_bytes()
+    audit.write_bytes(r.encode(dict(json.loads(raw),event="Fake")))
+    play("cutover",False,switch_action="audit",audit_head=head,**fourth)
+    play("verify",False,media_route=str(route))
+    audit.write_bytes(raw)
+    play("verify",media_route=str(route))
     assert extra.exists() and obj.read_bytes()==b"corrupt"
     play("repair",False,remedy_action="apply",**params)
     extra.rename(missing)

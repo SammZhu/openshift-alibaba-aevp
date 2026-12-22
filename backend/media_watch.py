@@ -46,7 +46,10 @@ def view(data):
     r.check(all(type(data[k]) is int for k in ("sent","sequence")) and 0<=pending<=data["sequence"]<2**53
             and type(data["checked"]) is int and 0<=time.time()-data["checked"]<=120
             and type(data["faults"]) is list and set(data["faults"])<=set(ISSUES))
-    return dict(pending=pending,faults=data["faults"],checked=data["checked"])
+    purged = data.get("purged",0)
+    r.check(type(purged) is int and 0<=purged<=data["sent"])
+    return dict(pending=pending,faults=data["faults"],checked=data["checked"],
+                retained=data["sequence"]-purged,purged=purged)
 
 
 def inspect(account,source,out,gate):
@@ -97,6 +100,8 @@ def notify(account,out,gate):
             r.check(packet["id"]==n and packet["subscription"]=="watch")
             if media_dispatch.transmit(gate,packet):
                 break
+            j.store(out/f"{account}-{n}.ack",dict(format="aevp-ack/v1",tenant=account,id=n,
+                    event=r.digest(packet),target=state["target"],consumed=int(time.time())))
             state["sent"] = n
             j.store(path,state)
         return view(state)

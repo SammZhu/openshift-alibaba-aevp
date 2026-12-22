@@ -30,7 +30,7 @@ ansible-playbook -i localhost, portal.yml -e "media_pool=$POOL" -e "@$ASSURANCE"
 ansible-playbook -i localhost, portal.yml -e portal_action=stop
 ```
 
-将下例保存到 WATCH 指向的私有变量文件。按需移除注释并替换为经授权的备用 HTTPS 服务，其地址、令牌和故障域须独立于主网关。令牌是 0600 文件。观察机无需访问业务库。每 30 秒由外部调度器执行一次，禁止重叠，另监控调度器失联和挂载超时。
+将下例保存到 WATCH 指向的私有变量文件。按需移除注释并替换为经授权的备用 HTTPS 服务，其地址、令牌和故障域须独立于主网关。令牌是 0600 文件。观察机无需访问业务库。按[观察机调度](PILOT-READINESS.md#独立观察机调度)部署用户定时器或由外部调度器定期执行一次，禁止重叠，另监控失联和挂载超时。
 
 ```yaml
 media_tenant: north
@@ -46,7 +46,7 @@ watch_directory: /srv/observer
 ansible-playbook -i localhost, media-watch.yml -e "@$WATCH"
 ```
 
-心跳约 30 秒更新。超 120 秒、缺失、未来时间、错租户、格式异常及采样到的积压、检查点、清单、水位问题都会令检查失败。状态变化才写入 租户-序号.event，恢复写 Recovery。默认投递到独立本地目录，sent 表示已写入。HTTPS 模式每次按序最多发 8 条，第一条失败即留待重试。有欠账时检查也失败。遵循[消费回执](MEDIA-ASSURANCE.md#网关与接收端)，订阅 watch，kind 为 Incident 或 Recovery，detail 为故障代码数组。接收方按 Idempotency-Key 持久去重。不要删除游标和事件或直接切换目标，先排空并归档，再为新目标使用独立目录。
+心跳约 30 秒更新。超 120 秒、缺失、未来时间、错租户、格式异常及采样到的积压、检查点、清单、水位问题都会令检查失败。状态变化才写入 租户-序号.event，恢复写 Recovery。默认投递到独立本地目录，sent 表示已写入。HTTPS 模式每次按序最多发 8 条，第一条失败即留待重试。有欠账时检查也失败。遵循[消费回执](MEDIA-ASSURANCE.md#网关与接收端)，订阅 watch，kind 为 Incident 或 Recovery，detail 为故障代码数组。接收方按 Idempotency-Key 持久去重。按[独立通知保留](PILOT-READINESS.md#独立通知保留)预览和复核。不要手工删除游标和事件或直接切换目标，先排空并归档，再为新目标使用独立目录。
 
 在「版本与介质 → 共享容量与清理 → 介质接管」刷新查看本租户摘要。观察记录超过 120 秒即不可用。Portal 停机时依靠外部调度结果和通知目录。此监控只能反映采样状态，不能证明空闲网关可达。
 
@@ -54,7 +54,7 @@ ansible-playbook -i localhost, media-watch.yml -e "@$WATCH"
 
 用于已获批准、冻结的单个文件。先从可信清单独立取得字节数和 SHA-256。两台控制机以相同路径挂载只读源和独立可写目标，确认目标有足够容量并支持跨节点目录 flock、fsync 和同目录原子重命名。不支持这些语义时停用接管。不要把 SSH 临时中继、对象存储桶或不可靠的网络挂载当作此共享卷。
 
-将下例保存到 TRANSFER 指向的文件。替换示例大小和摘要。transfer_id 和主机标识用 1 至 48 位小写字母、数字及连字符，首位为字母或数字。每台主机固定唯一标识，限制执行用户。
+将下例保存到 TRANSFER 指向的文件。替换示例大小和摘要。transfer_id 和主机标识用 1 至 48 位小写字母、数字及连字符，首位为字母或数字。每台主机固定唯一标识，限制执行用户。先按[跨节点共享卷预检](PILOT-READINESS.md#跨节点共享卷预检)生成 SHARE。仅单机且从未启用共享模式的任务可省略 share_receipt，切换主机时必须提供新鲜回执。
 
 ```yaml
 media_tenant: north
@@ -68,13 +68,13 @@ media_mib: 64
 ```
 
 ```sh
-ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-a
+ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-a -e "share_receipt=$SHARE"
 ```
 
 每段最多 8 MiB，每次 1 至 1024 段，默认 128 段。每秒 1 至 512 MiB，默认 64。查看 /srv/transfers/north-pilot 的进度摘要，Paused 说明本批已落盘，继续同一命令直至 Complete。仅 Complete 时可使用 pack。不要公开 progress，其中含写入令牌的摘要。运行中每段续租 120 秒。暂停后换机或进程异常退出时，先核对现场写入者，确认暂停或租约已过期，从 Portal 取得当前任期 EPOCH，在第二台管理机运行。原机崩溃后重入也需同样指定任期。
 
 ```sh
-ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-b -e "transfer_epoch=$EPOCH"
+ansible-playbook -i localhost, media-transfer.yml -e "@$TRANSFER" -e transfer_host=manager-b -e "transfer_epoch=$EPOCH" -e "share_receipt=$SHARE"
 ```
 
 仍在持锁或租约有效时拒绝接管。每次接管复读已确认前缀，成本与已传字节数成正比。断电残尾重新写入。摘要不符时隔离现场，重新取得可信源和新任务 ID。禁止编辑进度或手工改名。最终校验只证明与冻结摘要一致，介质入库仍需验签。
@@ -96,7 +96,7 @@ switch_approval: /srv/review/approval-1.json
 switch_probe: /srv/trial/tree-1
 ```
 
-执行端生成申请。复核员在独立主机核实路径、库存、代次及申请摘要，使用独立 Ed25519 私钥 REVIEW_KEY，禁止使用交接或报告密钥。通过受控渠道传递申请与批准，路径保持一致。DIGEST 为独立确认的本次申请 digest。批准 30 分钟内需完成复验，大包可能超时，先实测耗时。
+执行端生成申请。复核员在独立主机核实路径、库存、代次及申请摘要，使用独立 Ed25519 私钥 REVIEW_KEY，禁止使用交接或报告密钥。通过受控渠道传递申请与批准，路径保持一致。DIGEST 为独立确认的本次申请 digest。单步 switch 需在批准后 30 分钟内完成复验。大包改按[分阶段续签与审计](PILOT-READINESS.md#大包审批续签与审计)执行，先实测耗时。
 
 ```sh
 ansible-playbook -i localhost, media-cutover.yml -e "@$SWITCH" -e switch_action=plan
