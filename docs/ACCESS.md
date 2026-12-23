@@ -24,7 +24,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=test -e portal_runtim
 
 1. 为单个目标选择专用账号、隔离网络和预算。确认域名、VPC、路由与混合云互联不冲突。首次建议公有云 Local，AAP 另开一份专用计划。每次试点指定停止条件、恢复负责人和资源归属复核人。
 2. 按[冻结和复核](PILOT.md#冻结和复核)准备签名源码、同架构完整 Payload、Portal 回执、现场授权链和独立 freeze_file。保留 FIELD_VARS，指向受控 YAML 文件。接收方移除 freeze_key。旧版缺少 stages、diskTest 或 estimateFen 的回执不能编译安装工作流，须重新规划、审批、演练及冻结。
-3. 在「集群部署 → 实机安装」查看目标、subject、config 和 latestDigest。独立授权同步方将当前有效的 latestDigest 放入本机 current 文件，撤销、同步失效或断联时清空。绝对路径、非符号链接，密钥、令牌、外部配置及 current 文件均为操作用户持有的 0600。不要把凭据、原始账单、证据正文或数据库连接参数上传到 Portal。
+3. 在「安装向导 → 实机安装」查看目标、subject、config 和 latestDigest。独立授权同步方将当前有效的 latestDigest 放入本机 current 文件，撤销、同步失效或断联时清空。绝对路径、非符号链接，密钥、令牌、外部配置及 current 文件均为操作用户持有的 0600。不要把凭据、原始账单、证据正文或数据库连接参数上传到 Portal。
 4. 所有入口重验原件。discover、flow 仅用于进度 0。check-flow 需另设 current_grant，指向上述 current 文件。check-flow 和 observe-flow 支持有效的 Authorized、Running、Renewed。镜像报告和授权以较早失效时间为准。进入 Running 后按[进度交接](SITE.md)维护事件链。不同项目、环境和授权窗口的材料不可混用。
 
 ## 按标签自动发现
@@ -149,4 +149,4 @@ ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=
 ansible-playbook -i localhost, site-field.yml -e "@$FIELD_VARS" -e field_action=countersign
 ```
 
-原 reviewer 在「集群部署 → 实机安装」点击「导入双签验收记录」，核对九项摘要、作业数和末检查点。按[验收归档](CLOSURE.md#验收归档)传递和复核。验收只表示签名材料一致，离线结果保持 NOT_TESTED。
+原 reviewer 在「安装向导 → 实机安装」点击「导入双签验收记录」，核对九项摘要、作业数和末检查点。按[验收归档](CLOSURE.md#验收归档)传递和复核。验收只表示签名材料一致，离线结果保持 NOT_TESTED。

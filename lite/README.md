@@ -38,7 +38,7 @@ podman exec aevp-lite-portal python -c 'import json; print(json.load(open("artif
 podman info --format '{{.Host.OS}} {{.Host.Arch}} {{.Host.CPUs}} {{.Host.MemTotal}} {{.Host.Security.Rootless}} {{.Version.Version}}' | podman exec -i aevp-lite-portal python backend/appliance.py
 ```
 
-核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「集群部署」选择版本并按下节准备工具后演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
+核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「安装向导」选择版本并按下节准备工具后演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
 
 ## 导入已批准的目录
 
@@ -57,7 +57,7 @@ podman run --rm --pull=never --read-only --network=none --cap-drop=all \
 
 ## 按版本导入工具
 
-基础镜像内置 aliyun 3.3.15，空缓存可启动。首次启动 Podman 会使用独立命名卷 aevp-lite-tools。常驻 EE 只读挂载。不要与其他项目共用该卷。在「集群部署 → 新建部署 → 配置集群」为每个目标选择架构和 OpenShift 补丁版本。4.20.49 和 4.20.50 为本批演练目录。根据界面显示的**执行架构**准备工具。目标集群架构另用于核对目标介质，实机交接仅限 AMD64。
+基础镜像内置 aliyun 3.3.15，空缓存可启动。首次启动 Podman 会使用独立命名卷 aevp-lite-tools。常驻 EE 只读挂载。不要与其他项目共用该卷。在「安装向导 → 新建部署 → 配置集群」为每个目标选择架构和 OpenShift 补丁版本。4.20.49 和 4.20.50 为本批演练目录。根据界面显示的**执行架构**准备工具。目标集群架构另用于核对目标介质，实机交接仅限 AMD64。
 
 准备机管理员可在本地缓存中复用已核验的归档。向运行机移交独立副本，不要直接对准备机缓存或原有硬链接执行 SELinux 重标记。准备机管理员按所选版本提供 ocp/版本/执行架构 目录，内含同版 openshift-client-linux-版本.tar.gz 和 openshift-install-linux-版本.tar.gz。该目录与 lite.tar 同级，单独传输，不在基础包校验清单中。容器内按可信目录校验。确保目录可遍历、归档可读且无其他数据。使用专用副本，挂载选项 Z 会重新标记其 SELinux 标签。
 

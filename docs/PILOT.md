@@ -23,7 +23,7 @@ ansible-playbook -i localhost, verify-enterprise.yml
 建议先选独立公有云账号、单集群、Standalone + Local、专用 Worker 池。Apsara 使用独立项目与域内材料。每个目标分别操作。
 
 1. 按[交付包](OPERATIONS.md#准备与核对源码交付包)验签源码，按[完整发行内容](READINESS.md#完整发行内容与配套镜像)验签 payload。启动 Portal 前同时配置这两类报告所需的环境变量，确认架构和域一致。基础 images 报告不能同时启用。若回执仅绑定 Fixture，重新规划和演练。
-2. 在「集群部署 → 实机安装」展开「首次实机验收」，按[授权包](FIELD.md#独立复核授权包)准备 FIELD_VARS。仅初次 Authorized 且已完成阶段为 0 时可冻结。由另一名复核员管理独立 Ed25519 PEM 密钥，私钥文件为 0600。把以下路径追加到该变量文件，替换所有示意值。接收方从独立渠道取得公钥并移除 freeze_key。
+2. 在「安装向导 → 实机安装」展开「首次实机验收」，按[授权包](FIELD.md#独立复核授权包)准备 FIELD_VARS。仅初次 Authorized 且已完成阶段为 0 时可冻结。由另一名复核员管理独立 Ed25519 PEM 密钥，私钥文件为 0600。把以下路径追加到该变量文件，替换所有示意值。接收方从独立渠道取得公钥并移除 freeze_key。
 3. 签署方执行 freeze，复核方在独立目录使用相同的原件、当前授权锚点与冻结清单执行 inspect。两端核对 freeze 摘要、subject 和 expires。保管原始介质、签名和授权链，单独记录冻结摘要。
 
 ```yaml
