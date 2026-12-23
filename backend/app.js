@@ -342,6 +342,10 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action==='save-group'){
+    const input=b.closest('label').querySelector('input')
+    return request(action,{uid:value,label:input.value.trim(),revision:model.fleetGroups[value]?.revision||0})
+  }
   if(action==='redrive-alert'){
     if(!confirm('已核对网关与订阅目标，允许该队首按原幂等键开启下一轮有限重试？'))return
     return request(action,{id:value})

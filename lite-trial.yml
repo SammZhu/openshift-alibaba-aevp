@@ -5,7 +5,7 @@
   gather_facts: false
   vars:
     ui_trial: "{{ lite_ui | default(false) | bool }}"
-    trial_tag: "{{ 'ui' if ui_trial else 'trial' }}"
+    trial_tag: "{{ 'ui9' if ui_trial else 'trial' }}"
     manifest: "{{ lookup('file', playbook_dir ~ '/lite/aevp-lite.yaml') }}"
     db: "{{ lookup('file', playbook_dir ~ '/standalone/postgresql.yml') | from_yaml }}"
     instance: "aevp-n-{{ trial_id }}"
@@ -77,9 +77,9 @@
                  | replace('localhost/aevp-automation:dev', 'localhost/aevp-automation:dev-trial')
                  | replace('localhost/aevp-lite:ubi10-dev', 'localhost/aevp-lite:ubi10-dev-trial')
                  | replace('dev-trial', 'dev-' ~ trial_tag)
-                 | replace('18765', '28765' if ui_trial else '18765')
-                 | replace('8765 Standalone', '28765 Standalone' if ui_trial else '8765 Standalone')
-                 | replace('containerPort: 8765', 'containerPort: 28765' if ui_trial else 'containerPort: 8765') }}
+                 | replace('18765', '38765' if ui_trial else '18765')
+                 | replace('8765 Standalone', '38765 Standalone' if ui_trial else '8765 Standalone')
+                 | replace('containerPort: 8765', 'containerPort: 38765' if ui_trial else 'containerPort: 8765') }}
         - name: Refuse a trial using any ordinary development image or an unscoped volume
           ansible.builtin.assert:
             that:
@@ -88,7 +88,7 @@
               - rendered.spec.volumes | map(attribute='name') | select('match', '^' ~ instance ~ '-') | list | length == 7
               - rendered.spec.volumes[-1].persistentVolumeClaim.claimName == instance ~ '-tools'
               - rendered.spec.volumes[-2].persistentVolumeClaim.claimName == instance ~ '-releases'
-              - rendered.spec.containers[2].ports == [{'hostIP':'127.0.0.1','hostPort':(28765 if ui_trial else 18765),'containerPort':(28765 if ui_trial else 8765)}]
+              - rendered.spec.containers[2].ports == [{'hostIP':'127.0.0.1','hostPort':(38765 if ui_trial else 18765),'containerPort':(38765 if ui_trial else 8765)}]
           vars:
             rendered: "{{ lookup('file',scratch_dir ~ '/trial.yaml') | from_yaml }}"
         - ansible.builtin.command:
@@ -146,7 +146,7 @@
 
     - name: Check anonymous boundary on the isolated UI
       ansible.builtin.uri:
-        url: http://127.0.0.1:28765/api/v1/workspace
+        url: http://127.0.0.1:38765/api/v1/workspace
         use_proxy: false
         status_code: 401
       register: ui_ready

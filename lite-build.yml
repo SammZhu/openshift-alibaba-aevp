@@ -5,7 +5,7 @@
   gather_facts: false
   vars:
     trial: "{{ lite_trial | default(false) | bool }}"
-    suffix: "{{ '-ui' if lite_ui | default(false) | bool else '-trial' if trial else '' }}"
+    suffix: "{{ '-ui9' if lite_ui | default(false) | bool else '-trial' if trial else '' }}"
     output: "{{ playbook_dir }}/artifacts/lite"
   tasks:
     - ansible.builtin.assert:

@@ -41,9 +41,10 @@ def state(cid, expected):
 # Keep session material in the Portal process namespace. Never print it.
 PROBE = """
 import json, sys, urllib.request
+port = 38765 if b"38765" in open("/proc/1/cmdline","rb").read().split(bytes([0])) else 8765
 keys=json.load(open("artifacts/web/sessions.json"))
 for name in ("north","south"):
-    req=urllib.request.Request("http://127.0.0.1:8765/api/v1/workspace",
+    req=urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/workspace",
         headers={"Authorization":"Bearer "+keys[name]["viewer"]})
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=15) as response:
         v=json.load(response)

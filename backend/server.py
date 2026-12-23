@@ -38,7 +38,7 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["save-group", "register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
     "reviewer": ["redrive-alert"] + media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
@@ -105,6 +105,8 @@ class Workspace:
             management["workspace"] = repairs.snapshot(db, self)
             if management["workspace"] and management["workspace"]["state"] != "Ready":
                 assessment["wizard"]["gate"]["rehearsal"] = False
+            groups = {uid: dict(label=label, revision=rev) for uid,label,rev in
+                      db.execute("SELECT uid,label,revision FROM fleet_groups")}
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -127,7 +129,7 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(demoFleet=DEMO_FLEET, management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(fleetGroups=groups, demoFleet=DEMO_FLEET, management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
@@ -153,6 +155,24 @@ class Workspace:
         if (action in ("run-deployment", "retry", "confirm-deployment") and os.environ.get("AEVP_APPLIANCE") == "1"
                 and repairs.guard.report(self.account)["state"] != "Ready"):
             raise Conflict()
+        if action == "save-group":
+            check(set(data) == {"uid","label","revision"})
+            uid, label, rev = data["uid"], data["label"], data["revision"]
+            check(isinstance(uid,str) and uid in {
+                row["metadata"]["uid"] for mode in ("shared","isolated")
+                for hub in DEMO_FLEET[mode] for row in hub["items"] if row["kind"]=="ManagedCluster"})
+            check(isinstance(label,str) and label == label.strip() and label.isprintable() and len(label)<=24)
+            check(type(rev) is int and 0 <= rev < 2**63-1)
+            with connect(self.database) as db:
+                if rev == 0:
+                    result = db.execute("""INSERT INTO fleet_groups(uid,label,revision,actor)
+                        VALUES (%s,%s,1,%s) ON CONFLICT DO NOTHING""",(uid,label,actor))
+                else:
+                    result = db.execute("""UPDATE fleet_groups SET label=%s,revision=revision+1,
+                        actor=%s,updated=now() WHERE uid=%s AND revision=%s""",(label,actor,uid,rev))
+                if result.rowcount != 1:
+                    raise Conflict()
+            return
         if action == "redrive-alert":
             with connect(self.database) as db:
                 return media_dispatch.redrive(db,self.account,data,actor)

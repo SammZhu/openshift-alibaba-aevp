@@ -11,14 +11,14 @@ function navigation(){
  sections.map(([name,...items])=>'<div class="cap">'+name+'</div>'+items.map(([id,label,path])=>
  '<button class="'+(tab===id?'on':'')+'" data-tab="'+id+'">'+icon(path)+label+'</button>').join('')).join('')+'</nav>'
 }
-let axis,isolated,chosen,filters,custom
+let axis,isolated,chosen,filters
 function resetFleet(){
- axis=0; isolated=false; chosen=null; filters=['','','']; custom={}
+ axis=0; isolated=false; chosen=null; filters=['','','']
 }
 resetFleet()
 const dims=['云平台','ACM 集群集','环境','业务线','我的分组']
 function attrs(c){
- return [['阿里云公有云','Apsara 专有云','AWS'][c.cloud],c.set,['生产','预发布','开发'][c.env],['零售','支付','平台'][c.team],custom[c.uid]||'未分组']
+ return [['阿里云公有云','Apsara 专有云','AWS'][c.cloud],c.set,['生产','预发布','开发'][c.env],['零售','支付','平台'][c.team],model.fleetGroups[c.uid]?.label||'未分组']
 }
 function topology(){
  const hubs=readTopology(model.demoFleet,isolated),rows=hubs.flatMap(h=>h.rows)
@@ -49,8 +49,8 @@ function fleet(){
  '<section class="panel space topgap"><b>本项目已注册 '+model.registry.clusters.length+' 个集群</b><button data-tab="clusters">查看只读身份 →</button></section>'
 }
 function groups(){
- return '<section class="panel"><div class="space"><b>自定义视图 · 仅当前登录会话</b><button data-axis="4">按我的分组查看 →</button></div><p>为集群填写相同的组名即可归组，不修改 ACM 绑定或权限。</p>'+
- topology().rows.map(c=>'<label class="entry">'+esc(c.name)+' · '+esc(c.set)+'<input data-group="'+esc(c.uid)+'" maxlength="24" placeholder="未分组" value="'+esc(custom[c.uid]||'')+'"></label>').join('')+'</section>'
+ return '<section class="panel"><div class="space"><b>自定义视图 · 当前租户共享</b><button data-axis="4">按我的分组查看 →</button></div><p>为集群填写组名后逐行保存，清空后保存可移除分组，不修改 ACM 绑定或权限。</p>'+
+ topology().rows.map(c=>'<label class="entry">'+esc(c.name)+' · '+esc(c.set)+'<input data-group="'+esc(c.uid)+'" maxlength="24" '+(model.permissions.includes('save-group')?'':'disabled')+' placeholder="未分组"  value="'+esc(model.fleetGroups[c.uid]?.label||'')+'">'+button('save-group','保存分组',c.uid)+'</label>').join('')+'</section>'
 }
 function snapshot(){
  return '<section class="panel"><h2>ACM 样例 · '+demoScope.asOf+'</h2>'+topology().rows.map(c=>'<div class="entry"><b>'+esc(c.name)+'</b>'+esc(c.hub+' / '+c.set+' · '+c.compliance+' · '+(c.reasons.join('、')||'决策匹配'))+'</div>').join('')+'</section>'
@@ -71,7 +71,6 @@ function fleetHeader(){
 }
 document.addEventListener('change',({target:t})=>{
  if(!model||busy)return
- if(t.dataset.group){custom[t.dataset.group]=t.value.trim();return}
  if(t.id==='hubMode'){isolated=!!t.selectedIndex;chosen=null}
  else if(t.dataset.filter!==undefined){filters[t.dataset.filter]=t.value;chosen=null}
  else if(t.dataset.pick){chosen[t.checked?'add':'delete'](t.dataset.pick)}
