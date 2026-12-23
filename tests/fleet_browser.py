@@ -4,11 +4,19 @@ from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright
 
-origin = "http://127.0.0.1:38765"
+import argparse
+parser = argparse.ArgumentParser()
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--delivery", action="store_true")
+mode.add_argument("--recheck", action="store_true")
+parser.add_argument("--lab-port", type=int)
+parser.add_argument("--screenshots", type=Path)
+args = parser.parse_args()
+origin = f"http://127.0.0.1:{args.lab_port or 38765}"
 if not __debug__:
     raise RuntimeError("Checks must be enabled")
 keys = json.load(sys.stdin)["north"]
-recheck = "--recheck" in sys.argv
+recheck = args.recheck
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome")
     page = browser.new_page(viewport={"width":1440,"height":960})
@@ -37,13 +45,13 @@ with sync_playwright() as pw:
             click("#logout")
         page.locator("#key").fill(keys[role])
         p=send("workspace","#login")
-        assert not p["external"] and p["wizard"]["releases"]["4.20.50"]=="Ready"
+        assert not p["external"] and p["wizard"]["releases"]["4.20.50"]==("CatalogOnly" if args.lab_port else "Ready")
         assert not errors, errors
         assert page.locator(".cluster").count()==6
         return p
     def shot(name):
-        if len(sys.argv)>1 and not recheck:
-            page.screenshot(path=str(Path(sys.argv[1])/(name+".png")))
+        if args.screenshots and not recheck:
+            page.screenshot(path=str(args.screenshots/(name+".png")))
     def delivery():
         import time
         login("engineer")
@@ -85,7 +93,7 @@ with sync_playwright() as pw:
                 assert all(j["route"]["replicas"]==4 for j in jobs)
             nav("repository")
         print("PASS application rollout and rollback")
-    if "--delivery" in sys.argv:
+    if args.delivery:
         delivery()
         browser.close()
         sys.exit()
@@ -93,13 +101,13 @@ with sync_playwright() as pw:
         p=login("viewer")
         assert len(p["deployments"])==1 and p["reserved"]["active"]==0
         assert not page.locator("[data-config]").count()
-        if last["jobs"]:
+        if args.lab_port or last["jobs"]:
             assert len(last["jobs"])==4
             assert all(j["phase"]=="Succeeded" for j in last["jobs"])
             current=[j for j in last["jobs"] if j["revision"]==last["repository"]["head"]]
             assert len(current)==2
             print("Restored replica counts", [j["route"]["replicas"] for j in current])
-            assert all(j["route"]["replicas"]!=4 for j in current)
+            assert all(j["route"]["replicas"]==2 for j in current)
         nav("groups")
         assert page.locator("[data-group]").first.input_value()=="demo"
         assert not page.locator("[data-action=save-group]").count()
@@ -107,6 +115,11 @@ with sync_playwright() as pw:
         assert page.locator(".depRun .done").count()==12
         nav("reports")
         assert "NOT_TESTED" in page.inner_text("article")
+        with page.expect_download() as download:
+            click("[data-download=receipt]")
+        packet=json.loads(download.value.path().read_bytes())
+        assert packet["proof"] and packet["receipt"]["execution"]==p["deployments"][0]["id"]
+        assert packet["receipt"]["mode"]=="Simulation" and packet["receipt"]["outcome"]=="Succeeded"
         assert not errors, errors
         browser.close()
         print("PASS viewer and two completed targets")

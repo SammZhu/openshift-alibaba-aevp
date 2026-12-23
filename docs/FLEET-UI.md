@@ -50,7 +50,25 @@ loginctl show-user "$(id -un)" -p Linger
 
 ## Chrome 验收
 
-在 Mac 检出根激活含 Ansible、Playwright 的环境并安装 Chrome。以下入口要求已核验并可免交互直达工作节点的 SSH 别名 UI_NODE，使用同一 Node 用户。仅有跳板机密码时先配置经过核验的工作节点连接。本轮使用临时双跳会话直接向同一浏览器测试传入会话数据。不要保存令牌或打开命令跟踪。
+在 Mac 检出根激活含 Ansible、Playwright 的环境并安装 Chrome。按[操作指南](OPERATIONS.md)设置 PostgreSQL 16 的 AEVP_PG_BIN。先在临时数据库做完整模拟，不占用 Node 端口。第一条依次执行九步向导、应用发布与回退、观察员复核。第二条独立覆盖常规 Portal、权限、备份恢复和异常场景。CI 同时运行两条。临时环境使用目录模拟，Node 额外检查实际缓存。
+
+```sh
+ansible-playbook -i localhost, portal.yml -e portal_action=test -e fleet_test=true
+ansible-playbook -i localhost, portal.yml -e portal_action=test
+```
+
+### 已有实例只读复核
+
+先确认 Mac 的 38765 隧道指向同一 Node。使用已核验的 SSH 别名 UI_BASTION 和可免交互访问的跳板会话，UI_NODE 为跳板机上的工作节点名。UI_FINGERPRINT 必须来自独立核验的工作节点 ED25519 指纹。可选 ui_ssh_config 指向本机私有 SSH 配置。仅传递观察员令牌，不保存令牌或打开命令跟踪。
+
+```sh
+: "${UI_BASTION:?跳板别名}" "${UI_NODE:?节点名}" "${UI_FINGERPRINT:?已核验的节点指纹}" "${TRIAL_ID:?试验编号}"
+ansible-playbook -i localhost, verify-fleet.yml -e ui_bastion="$UI_BASTION" -e ui_node="$UI_NODE" -e ui_fingerprint="$UI_FINGERPRINT" -e trial_id="$TRIAL_ID" -e ui_action=recheck
+```
+
+### 全新试验专用
+
+以下三条仅用于空白实例和可直达工作节点的 SSH 别名 UI_NODE。已有数据时只运行 recheck。
 
 ```sh
 : "${UI_NODE:?工作节点 SSH 别名}" "${TRIAL_ID:?工作节点试验编号}"

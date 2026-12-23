@@ -723,7 +723,14 @@ def tests():
 
 
 try:
-    tests()
+    if os.getenv("AEVP_FLEET_TEST")=="1":
+        import subprocess
+        for flags in ([], ["--delivery"], ["--recheck"]):
+            subprocess.run([sys.executable, str(ROOT/"tests/fleet_browser.py"),
+                            "--lab-port", str(server.server_port), *flags],
+                           input=json.dumps(keys), text=True, check=True, timeout=360)
+    else:
+        tests()
 finally:
     server.shutdown()
     server.server_close()
