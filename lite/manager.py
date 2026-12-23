@@ -41,7 +41,7 @@ def state(cid, expected):
 # Keep session material in the Portal process namespace. Never print it.
 PROBE = """
 import json, sys, urllib.request
-port = 38765 if b"38765" in open("/proc/1/cmdline","rb").read().split(bytes([0])) else 8765
+port = next((n for n in (38765,48765,48766,48767) if str(n).encode() in open("/proc/1/cmdline","rb").read().split(bytes([0]))),8765)
 keys=json.load(open("artifacts/web/sessions.json"))
 for name in ("north","south"):
     req=urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/workspace",
@@ -52,6 +52,8 @@ for name in ("north","south"):
     if not (v["account"]==name and v["liveEvidence"] is False and m["mode"]=="Podman"
             and m["postgres"]//10000==16 and m["engine"] and m["workspace"]["state"]=="Ready"):
         sys.exit(2)
+    if sys.argv[1]=="idle" and "maintenance" in v and (not v["maintenance"]["enabled"] or v["maintenance"]["blockers"]):
+        sys.exit(3)
     if sys.argv[1]=="idle" and any(t["phase"] in ("Queued","Running","Cancelling") for t in v["queue"]):
         sys.exit(3)
 """

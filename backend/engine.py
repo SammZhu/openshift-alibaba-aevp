@@ -123,7 +123,7 @@ def handle(conn, request):
         item = fields["cluster"]
         arch = field_tools.ARCH[platform.machine()]
         api.require(item["toolchain"] == field_tools.selection(item["version"], arch, "Cache"))
-        return execute(conn, fields)
+        return execute(conn, dict(fields, lite_step=True))
     expected = content()
     response = api.exchange(api.EE, {"op": "probe"})
     expected["tools"] = response.pop("tools")

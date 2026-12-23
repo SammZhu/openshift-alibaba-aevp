@@ -81,12 +81,18 @@ def dispatch(fields, stopped, update, expected):
     if stopped():
         return "Cancelled"
     try:
-        result = exchange(ENGINE, dict(op="run", binding=expected, fields=fields),
-                          stopped=stopped, timeout=75)
-        require(result == dict(intent=fields["intent"], completed=6, simulation=True))
-        if stopped():
-            return "Cancelled"
-        update(None, 6, "Running")
+        start = fields.get("checkpoint", 0)
+        require(type(start) is int and 0 <= start < 6)
+        for stage in range(start, 6):
+            if stopped():
+                return "Cancelled"
+            result = exchange(ENGINE, dict(op="run", binding=expected,
+                              fields=dict(fields, checkpoint=stage)), stopped=stopped, timeout=75)
+            require(result == dict(intent=fields["intent"], completed=stage+1, simulation=True)
+                    and type(result["completed"]) is int)
+            if stopped():
+                return "Cancelled"
+            update(None, stage+1, "Running")
         return "Passed"
     except (OSError, ValueError):
         return "Cancelled" if stopped() else "Playbook failed"

@@ -5,12 +5,13 @@
   gather_facts: false
   vars:
     trial: "{{ lite_trial | default(false) | bool }}"
-    suffix: "{{ '-ui9' if lite_ui | default(false) | bool else '-trial' if trial else '' }}"
+    suffix: "{{ '-recovery' if recovery_trial | default(false) | bool else '-ui9' if lite_ui | default(false) | bool else '-trial' if trial else '' }}"
     output: "{{ playbook_dir }}/artifacts/lite"
   tasks:
     - ansible.builtin.assert:
         that:
           - projects_root is match('^/')
+          - not (recovery_trial | default(false) | bool) or (trial and lite_ui | default(false) | bool)
           - not (lite_ui | default(false) | bool) or trial
           - not trial or not (export_lite | default(false) | bool)
           - not ansible_check_mode

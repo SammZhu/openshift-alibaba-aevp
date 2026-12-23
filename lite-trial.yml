@@ -5,7 +5,9 @@
   gather_facts: false
   vars:
     ui_trial: "{{ lite_ui | default(false) | bool }}"
-    trial_tag: "{{ 'ui9' if ui_trial else 'trial' }}"
+    recovery: "{{ recovery_trial | default(false) | bool }}"
+    ui_port: "{{ recovery_port | default(48765) if recovery else 38765 }}"
+    trial_tag: "{{ 'recovery' if recovery else 'ui9' if ui_trial else 'trial' }}"
     manifest: "{{ lookup('file', playbook_dir ~ '/lite/aevp-lite.yaml') }}"
     db: "{{ lookup('file', playbook_dir ~ '/standalone/postgresql.yml') | from_yaml }}"
     instance: "aevp-n-{{ trial_id }}"
@@ -15,6 +17,8 @@
     - ansible.builtin.assert:
         that:
           - not ansible_check_mode
+          - not recovery or (ui_trial and ui_port | string in ['48765','48766','48767'])
+          - not (restore_empty | default(false) | bool) or (recovery and trial_action == 'create' and ui_port | int != 48765)
           - trial_id is match('^[0-9a-f]{12}$')
           - trial_action in ['create', 'probe', 'cache', 'run', 'down', 'restart', 'interrupt', 'check']
           - not ui_trial or trial_action in ['create','probe','cache','check']
@@ -77,9 +81,9 @@
                  | replace('localhost/aevp-automation:dev', 'localhost/aevp-automation:dev-trial')
                  | replace('localhost/aevp-lite:ubi10-dev', 'localhost/aevp-lite:ubi10-dev-trial')
                  | replace('dev-trial', 'dev-' ~ trial_tag)
-                 | replace('18765', '38765' if ui_trial else '18765')
-                 | replace('8765 Standalone', '38765 Standalone' if ui_trial else '8765 Standalone')
-                 | replace('containerPort: 8765', 'containerPort: 38765' if ui_trial else 'containerPort: 8765') }}
+                 | replace('18765', ui_port | string if ui_trial else '18765')
+                 | replace('8765 Standalone', (ui_port ~ ' Standalone') if ui_trial else '8765 Standalone')
+                 | replace('containerPort: 8765', ('containerPort: ' ~ ui_port) if ui_trial else 'containerPort: 8765') }}
         - name: Refuse a trial using any ordinary development image or an unscoped volume
           ansible.builtin.assert:
             that:
@@ -88,11 +92,11 @@
               - rendered.spec.volumes | map(attribute='name') | select('match', '^' ~ instance ~ '-') | list | length == 7
               - rendered.spec.volumes[-1].persistentVolumeClaim.claimName == instance ~ '-tools'
               - rendered.spec.volumes[-2].persistentVolumeClaim.claimName == instance ~ '-releases'
-              - rendered.spec.containers[2].ports == [{'hostIP':'127.0.0.1','hostPort':(38765 if ui_trial else 18765),'containerPort':(38765 if ui_trial else 8765)}]
+              - rendered.spec.containers[2].ports == [{'hostIP':'127.0.0.1','hostPort':(ui_port | int if ui_trial else 18765),'containerPort':(ui_port | int if ui_trial else 8765)}]
           vars:
             rendered: "{{ lookup('file',scratch_dir ~ '/trial.yaml') | from_yaml }}"
         - ansible.builtin.command:
-            argv: [podman, kube, play, "{{ scratch_dir }}/trial.yaml"]
+            argv: [podman, kube, play, "--start={{ 'false' if restore_empty | default(false) | bool else 'true' }}", "{{ scratch_dir }}/trial.yaml"]
         - ansible.builtin.command:
             argv: [podman, pod, inspect, --format, !unsafe '{{.Id}}', "{{ instance }}"]
           register: deployed
@@ -146,11 +150,11 @@
 
     - name: Check anonymous boundary on the isolated UI
       ansible.builtin.uri:
-        url: http://127.0.0.1:38765/api/v1/workspace
+        url: http://127.0.0.1:{{ ui_port }}/api/v1/workspace
         use_proxy: false
         status_code: 401
       register: ui_ready
       until: ui_ready.status == 401
       retries: 45
       delay: 2
-      when: ui_trial
+      when: ui_trial and not (restore_empty | default(false) | bool)

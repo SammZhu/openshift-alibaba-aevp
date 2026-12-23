@@ -15,6 +15,9 @@ def run():
     if not data or len(data)>65536 or os.getuid()!=1001:
         raise ValueError()
     fields = json.loads(data)
+    single = fields.pop("lite_step",False)
+    if type(single) is not bool:
+        raise ValueError()
     if set(fields) != {"simulation","intent","cluster","checkpoint","runtime_digest","play"}:
         raise ValueError()
     content = [Path(name).read_text() for name in ("deploy-local.yml","deploy-stage.yml")]
@@ -46,6 +49,8 @@ def run():
         if selected["mode"] == "Cache":
             field_tools.verify(version)
             env["PATH"] = str(field_tools.directory(version, arch)) + ":" + env["PATH"]
+        expected = count+1 if single else 6
+        fields["lite_step"] = single
         result = subprocess.run(["/opt/ee/bin/ansible-playbook","-i","localhost,","deploy-local.yml","-e",
                                  json.dumps(fields)],env=env,timeout=60,stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -54,7 +59,7 @@ def run():
                 raise ValueError()
             count += 1
         print(json.dumps(dict(intent=fields["intent"],completed=count,simulation=True)),flush=True)
-        return int(result.returncode != 0 or count != 6)
+        return int(result.returncode != 0 or count != expected)
 
 
 if __name__ == "__main__":
