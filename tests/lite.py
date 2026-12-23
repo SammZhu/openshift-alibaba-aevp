@@ -102,8 +102,17 @@ if action == "restart":
     sys.exit()
 assert action in ("run","interrupt","restored")
 assert single or m["host"] is None
-assert "环境就绪中心" in opener.open(urllib.request.Request(
-    "http://127.0.0.1:18765/app.js", headers={"Host":"127.0.0.1:8765"}), timeout=5).read().decode()
+def asset(path):
+    req = urllib.request.Request("http://127.0.0.1:18765/"+path, headers={"Host":"127.0.0.1:8765"})
+    with opener.open(req, timeout=5) as response:
+        return response.read().decode()
+
+
+shell = asset("")
+for script in ("acm.js", "fleet.js", "deploy.js", "app.js"):
+    assert f'src="/{script}"' in shell
+    assert asset(script).encode() == Path("src" if script=="acm.js" else "backend",script).read_bytes()
+assert "环境就绪中心" in asset("fleet.js")
 
 def denied(name, role, body, code=409):
     try:
