@@ -347,6 +347,7 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action==='maintenance-on'||action==='maintenance-off')return request(action,{})
   if(action==='save-group'){
     const input=b.closest('label').querySelector('input')
     return request(action,{uid:value,label:input.value.trim(),revision:model.fleetGroups[value]?.revision||0})
