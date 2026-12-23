@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright
 
-origin = "http://127.0.0.1:28765"
+origin = "http://127.0.0.1:38765"
 if not __debug__:
     raise RuntimeError("Checks must be enabled")
 keys = json.load(sys.stdin)["north"]
@@ -28,6 +28,8 @@ with sync_playwright() as pw:
         page.locator('#console[aria-busy="false"]').wait_for()
         doc=result.value.json()
         assert not doc["liveEvidence"] and doc["verdict"]=="NOT_TESTED"
+        global last
+        last=result.value.json()
         print(action,flush=True)
         return doc["planning"]
     def login(role):
@@ -42,10 +44,65 @@ with sync_playwright() as pw:
     def shot(name):
         if len(sys.argv)>1 and not recheck:
             page.screenshot(path=str(Path(sys.argv[1])/(name+".png")))
+    def delivery():
+        import time
+        login("engineer")
+        assert not last["jobs"] and not last["repository"]["proposal"]
+        if not last["platform"]["deliveryEnabled"]:
+            nav("quick")
+            send("discover","[data-action=lite]")
+            login("reviewer")
+            nav("platform")
+            send("accept-plan")
+            login("engineer")
+            nav("platform")
+            send("initialize")
+        nav("repository")
+        start=last["repository"]["head"]
+        for action in ("propose","rollback"):
+            if action=="propose":
+                page.select_option("#replicas","4")
+            send(action)
+            assert last["repository"]["head"]==start and last["repository"]["proposal"]
+            login("reviewer")
+            nav("repository")
+            send("approve")
+            revision=last["repository"]["head"]
+            assert revision!=start
+            start=revision
+            login("engineer")
+            nav("jobs")
+            for sample in ("public-lab","apsara-lab"):
+                send("run",f'[data-action=run][data-value="{sample}"]')
+            for _ in range(25):
+                send("workspace","[data-refresh]")
+                jobs=[j for j in last["jobs"] if j["revision"]==revision]
+                if len(jobs)==2 and all(j["phase"]=="Succeeded" for j in jobs):
+                    break
+                time.sleep(1)
+            assert {j["sample"] for j in jobs if j["phase"]=="Succeeded"}=={"public-lab","apsara-lab"}
+            if action=="propose":
+                assert all(j["route"]["replicas"]==4 for j in jobs)
+            nav("repository")
+        print("PASS application rollout and rollback")
+    if "--delivery" in sys.argv:
+        delivery()
+        browser.close()
+        sys.exit()
     if recheck:
         p=login("viewer")
         assert len(p["deployments"])==1 and p["reserved"]["active"]==0
         assert not page.locator("[data-config]").count()
+        if last["jobs"]:
+            assert len(last["jobs"])==4
+            assert all(j["phase"]=="Succeeded" for j in last["jobs"])
+            current=[j for j in last["jobs"] if j["revision"]==last["repository"]["head"]]
+            assert len(current)==2
+            print("Restored replica counts", [j["route"]["replicas"] for j in current])
+            assert all(j["route"]["replicas"]!=4 for j in current)
+        nav("groups")
+        assert page.locator("[data-group]").first.input_value()=="demo"
+        assert not page.locator("[data-action=save-group]").count()
         nav("runs")
         assert page.locator(".depRun .done").count()==12
         nav("reports")
@@ -68,7 +125,7 @@ with sync_playwright() as pw:
     click("[data-axis='2']")
     nav("groups")
     page.locator("[data-group]").first.fill("demo")
-    page.keyboard.press("Tab")
+    send("save-group")
     click("[data-axis='4']")
     assert "demo" in page.inner_text(".board")
     nav("snapshot")
@@ -82,6 +139,9 @@ with sync_playwright() as pw:
         page.select_option("#dep-version","4.20.50")
         page.select_option("#dep-executor","Local")
     shot("wizard")
+    assert page.locator(".deployPath span").count()==9
+    for _ in range(4):
+        click("[data-deploy=next]")
     send("plan-deployment","[data-deploy=assess]")
     review=send("freeze-install","[data-deploy=freeze]")["reviews"][0]
     login("reviewer")

@@ -52,16 +52,22 @@ def exercise(page, server, request, keys, wait_for, finished):
     page.locator("[data-deploy=next]").click()
     assert page.locator("#dep-version").input_value() == ""
     page.locator("#dep-version").select_option("4.20.49")
+    page.locator('[data-deploy=target][data-id="1"]').click()
+    page.locator("#dep-version").select_option("4.20.50")
+    page.locator("#dep-executor").select_option("AAP")
+    page.locator("[data-deploy=next]").click()
+    page.locator("#dep-name").fill("new-private")
+    page.locator('[data-deploy=target][data-id="0"]').click()
     page.locator("#dep-name").fill("new-public")
     page.locator("#dep-method").select_option("Agent-based")
     assert page.locator("#dep-name").input_value() == "new-public"
     page.locator("#dep-rep").select_option("2")
+    page.locator("[data-deploy=next]").click()
     page.locator("#dep-verify").select_option("1")
     page.locator('[data-deploy=target][data-id="1"]').click()
-    page.locator("#dep-version").select_option("4.20.50")
-    page.locator("#dep-name").fill("new-private")
-    page.locator("#dep-executor").select_option("AAP")
     page.locator("#dep-verify").select_option("1")
+    for _ in range(2):
+        page.locator("[data-deploy=next]").click()
     view = send("plan-deployment","[data-deploy=assess]")
     planned = view["history"][0]
     local, aap = planned["deployment"]["items"]

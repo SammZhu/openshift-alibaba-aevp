@@ -94,6 +94,18 @@ def recovery_checks():
 
 
 def queue_checks():
+    uid = "demo-hub-main-public-lab"
+    group = dict(uid=uid, label="工程验证", revision=0)
+    request("save-group", "viewer", group, 403)
+    request("save-group", "reviewer", group, 403)
+    request("save-group", "engineer", dict(group,uid="outside"), 400)
+    request("save-group", "engineer", dict(group,label="a"*25), 400)
+    request("save-group", "engineer", group)
+    request("save-group", "engineer", group, 409)
+    assert uid not in request(account="south")["fleetGroups"]
+    assert request()["fleetGroups"][uid] == dict(label="工程验证",revision=1)
+    request("save-group", "engineer", dict(group,label="",revision=1))
+    request("save-group", "engineer", group, 409)
     name = {"name":"public-lab"}
     request("register", "viewer", name, 403)
     request("register", "engineer", {**name, "server":"https://example.invalid"}, 400)

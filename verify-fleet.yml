@@ -9,7 +9,7 @@
           - not ansible_check_mode
           - trial_id is match('^[a-f0-9]{12}$')
           - ui_node is match('^[A-Za-z0-9][A-Za-z0-9_-]+$')
-          - ui_action in ['recheck','simulate']
+          - ui_action in ['recheck','simulate','delivery']
           - ui_action == 'recheck' or confirm_trial | default('') == trial_id
     - name: Verify exact Pod and published port before passing tokens directly to Chrome test
       ansible.builtin.shell: |
@@ -17,13 +17,13 @@
         ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "{{ ui_node }}" '
           set -e
           pod=aevp-n-{{ trial_id }}
-          test "$(podman pod inspect --format "{% raw %}{{.Id}}{% endraw %}" "$pod")" = "$(cat "$HOME/aevp-p0-lab/ui/.ansible/$pod/id")"
-          test "$(podman inspect --format "{% raw %}{{.Config.Image}}{% endraw %}" "$pod-portal")" = localhost/aevp-lite:ubi10-dev-ui
-          podman port "$pod-portal" 28765/tcp | grep -qx "127[.]0[.]0[.]1:28765" >/dev/null
+          test "$(podman pod inspect --format "{% raw %}{{.Id}}{% endraw %}" "$pod")" = "$(cat "$HOME/aevp-p0-lab/ui9/.ansible/$pod/id")"
+          test "$(podman inspect --format "{% raw %}{{.Config.Image}}{% endraw %}" "$pod-portal")" = localhost/aevp-lite:ubi10-dev-ui9
+          podman port "$pod-portal" 38765/tcp | grep -qx "127[.]0[.]0[.]1:38765" >/dev/null
           podman exec "$pod-portal" cat artifacts/web/sessions.json
-        ' | {{ ansible_playbook_python | quote }} tests/fleet_browser.py {{ '--recheck' if ui_action == 'recheck' else '' }}
+        ' | {{ ansible_playbook_python | quote }} tests/fleet_browser.py {{ '--recheck' if ui_action == 'recheck' else '--delivery' if ui_action == 'delivery' else '' }}
       args:
         executable: /bin/bash
         chdir: "{{ playbook_dir }}"
-      changed_when: ui_action == 'simulate'
+      changed_when: ui_action != 'recheck'
       no_log: true
