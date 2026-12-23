@@ -9,7 +9,7 @@ function versionInfo(x){
   const t=x.toolchain
   return t?'OpenShift '+esc(x.version)+' · 目标 '+esc(x.targetArch)+' · 工具 '+esc(t.arch)+' / kubectl '+esc(t.versions.kubectl)+' · '+(t.mode==='Cache'?'缓存已校验':'仅目录模拟')+' · '+esc(t.digest.slice(0,12)):'旧计划 · 请重新复算'
 }
-const deployNames=['选择环境','配置集群','核对与送审','执行与验收']
+const deployNames=['选择环境','版本与资源','评估与送审','执行与验收']
 const deployStatus={Queued:'等待执行',Running:'执行中',Succeeded:'模拟通过',Failed:'失败',Cancelled:'已取消',Cancelling:'取消中',Reconciling:'待对账'}
 const depButton=(cmd,label,value='',primary=false,disabled=false)=>
   '<button data-deploy="'+cmd+'" data-id="'+esc(value)+'" class="'+(primary?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>'
@@ -86,7 +86,7 @@ function deploy(){
   if(editing&&engineer){
     const content=step===0?selectEnvironments(p):step===1?configureTarget(p):
       selected?reviewDraft(selected,p):'<p>历史已更新，请返回复算。</p>'
-    return header+'<section class="panel deployForm">'+content+'<div class="space deployFoot">'+
+    return header+'<div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
       depButton('exit','返回部署中心')+'<div class="row">'+(step>0?depButton('back','上一步'):'')+
       (step===0?depButton('next','配置集群 →','',true,!draft.clusters.length):
        step===1?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track

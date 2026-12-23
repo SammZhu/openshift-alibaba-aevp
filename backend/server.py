@@ -28,6 +28,7 @@ import native
 from controlplane import runtime
 
 ROOT = Path(__file__).resolve().parents[1]
+DEMO_FLEET = json.loads((ROOT / "fixtures/acm.json").read_text())
 BASELINE = json.loads((ROOT / "src/architecture.json").read_text())
 sys.path.insert(0, str(ROOT / "persistence"))
 import execution
@@ -126,7 +127,7 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(demoFleet=DEMO_FLEET, management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
@@ -285,6 +286,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != server.host or self.headers.get("Origin", server.origin) != server.origin:
             return self.reply(403, {"error": "origin"})
         assets = {"/": ("backend/portal.html", "text/html; charset=utf-8"),
+                  "/acm.js": ("src/acm.js", "text/javascript; charset=utf-8"),
+                  "/fleet.js": ("backend/fleet.js", "text/javascript; charset=utf-8"),
                   "/deploy.js": ("backend/deploy.js", "text/javascript; charset=utf-8"),
                   "/wizard.js": ("backend/wizard.js", "text/javascript; charset=utf-8"),
                   "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
