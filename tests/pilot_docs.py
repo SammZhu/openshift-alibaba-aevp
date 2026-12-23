@@ -215,4 +215,23 @@ assert kit_readme.index("podman pod stop -t 30 aevp-lite") < kit_readme.index("p
 for block in re.findall(r"\x60{3}sh\n(.*?)\x60{3}",kit_readme,re.S):
     subprocess.run(["bash","-n"],input=block,text=True,check=True)
 assert "podman kube down" not in compact and "podman system prune" not in compact
+lifecycle=(root/"docs/LITE-LIFECYCLE.md").read_text()
+for entry in ("README.md","docs/OPERATIONS.md","docs/LITE.md","docs/RH-DEMO-70G.md","lite/README.md"):
+    assert "LITE-LIFECYCLE.md" in (root/entry).read_text()
+for block in re.findall(r"`{3}sh\n(.*?)`{3}",lifecycle,re.S):
+    subprocess.run(["bash","-n"],input=block,text=True,check=True)
+commands=[shlex.split(line) for line in lifecycle.splitlines() if line.startswith("ansible-playbook ")]
+assert all(cmd[:3]==["ansible-playbook","-i","localhost,"] for cmd in commands)
+assert [cmd[3] for cmd in commands]==["lite-build.yml"]+["lite-trial.yml"]*2+["lite-service.yml"]*2+[
+    "ocp-media.yml"]*2+["lite-trial.yml"]*3+["lite-service.yml","lite-trial.yml"]
+assert {"lite_trial=true","projects_root=$PROJECTS_ROOT"}<=set(commands[0])
+for i,action in zip((1,2,7,8,9,11),("create","probe","cache","run","interrupt","restart")):
+    assert {"trial_id=$TRIAL_ID","expected_arch=amd64","trial_action="+action}<=set(commands[i])
+    assert i<7 or "ocp=4.20.50" in commands[i]
+for i,action in zip((3,4,10),("install","check","restart")):
+    assert {"lite_name=$INSTANCE","lite_id=$POD_ID","lite_action="+action}<=set(commands[i])
+assert "enable_linger=true" in commands[3]
+for i in (5,6):
+    assert {"tool_arch=amd64","ocp=4.20.50","fetch_tools=false"}<=set(commands[i])
+    assert ("media_seed=$SEED" in commands[i])==(i==5)
 print("PASS: documented playbooks and",len(actions),"field actions")

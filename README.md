@@ -8,6 +8,8 @@
 
 **[RH Demo 首次联调 · RHEL 9 / 8 vCPU / 16 GB / 70 GiB](docs/RH-DEMO-70G.md)**　先在工作站用 `demo-lite-sizing.yml` 复算运行机各分区余量，再做空缓存首启、基线签发和同 Pod 重启。跳板访问与停机异常处理见[现场验收单](docs/RH-DEMO-70G.md#4-现场验收单)。按需增加一套工具。完整云端规划、换机恢复与实机安装另验。
 
+同机准备的 RH Demo 可选用[用户服务和隔离演练](docs/LITE-LIFECYCLE.md)，验证注销与开机恢复、单版本缓存、执行环境中断和重试。普通交付包无需这些源码工具。
+
 新管理机优先使用[四容器交付包](docs/LITE.md)。在可信准备机[构建和导出](docs/LITE.md#准备机和-ci)，在运行机按[随包说明](lite/README.md)加载三个应用镜像并准备已授权的红帽 PostgreSQL 16 镜像。暂未发布正式镜像。运行机无需预装 Ansible。进入交付目录执行以下命令。
 
 ```sh

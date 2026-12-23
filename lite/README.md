@@ -24,7 +24,7 @@ podman ps -a --pod
 podman logs --tail 15 aevp-lite-portal
 ```
 
-等待 Portal 完成租户迁移，日志进入 Serve 阶段后打开 http://127.0.0.1:8765/ 。仅限本机可信单用户，未启用 TLS 和外部路由。首次启动可能需要等待数据库。四个容器都应保持运行。仅在私有终端查看 north 工程师的一小时演练令牌，服务持续运行，到期或重启请重新读取。需要复核时将 engineer 换为 reviewer。不要将令牌写入日志或聊天。
+等待 Portal 完成租户迁移。使用 `curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/api/v1/workspace` 确认匿名工作区请求返回 401 后打开 http://127.0.0.1:8765/ 。仅限本机可信单用户，未启用 TLS 和外部路由。首次启动可能需要等待数据库。四个容器都应保持运行。仅在私有终端查看 north 工程师的一小时演练令牌，服务持续运行，到期或重启请重新读取。需要复核时将 engineer 换为 reviewer。不要将令牌写入日志或聊天。
 
 ```sh
 podman exec aevp-lite-portal python -c 'import json; print(json.load(open("artifacts/web/sessions.json"))["north"]["engineer"])'
@@ -121,12 +121,18 @@ aevp_manage_space plan
 
 ## 停止、恢复及移除
 
+已配置用户服务时，按源码仓库 docs/LITE-LIFECYCLE.md 使用 lite-service.yml 管理启停，不执行下方命令。以下仅供没有用户服务的独立交付包手动操作。
+
 停止后可恢复同一 Pod，重新获取令牌并查看历史。先等待队列结束。数据库或引擎故障时查看对应组件日志，核对状态和摘要，禁止通过替换数据库或绕过审批恢复。
 
 ```sh
 podman logs --tail 15 aevp-lite-pg16
 podman logs --tail 15 aevp-lite-engine
 podman logs --tail 15 aevp-lite-ee
+podman stop -t 110 aevp-lite-portal
+podman stop -t 110 aevp-lite-engine
+podman stop -t 110 aevp-lite-ee
+podman stop -t 110 aevp-lite-pg16
 podman pod stop -t 30 aevp-lite
 podman ps -a --pod --filter pod=aevp-lite
 podman pod start aevp-lite

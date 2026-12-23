@@ -91,14 +91,25 @@
             stdin: "linux {{ expected_arch }} 4 8589934592 true 5.4.2"
         - name: Stop the execution environment only
           ansible.builtin.command:
-            argv: [podman, stop, -t, "3", "{{ instance }}-ee"]
+            argv: [podman, stop, -t, "30", "{{ instance }}-ee"]
         - name: Block deployments while the Portal remains available
           ansible.builtin.command:
             argv: ["{{ ansible_playbook_python }}", tests/lite.py, "{{ instance }}", down, "{{ scratch.path }}"]
             chdir: "{{ playbook_dir }}"
+        - name: Drain remaining services before shutting down the database
+          ansible.builtin.command:
+            argv: [podman, stop, -t, "110", "{{ instance }}-{{ item }}"]
+          loop: [portal, engine, pg16]
         - name: Stop the Pod for a cold start
           ansible.builtin.command:
             argv: [podman, pod, stop, -t, "10", "{{ instance }}"]
+        - name: Reject SIGKILL, OOM and nonzero exit even if the next boot succeeds
+          ansible.builtin.command:
+            argv: [podman, container, inspect, --format, !unsafe '{{.State.ExitCode}} {{.State.OOMKilled}}', "{{ instance }}-{{ item }}"]
+          loop: [portal, engine, ee, pg16]
+          register: stopped
+          changed_when: false
+          failed_when: stopped.rc != 0 or stopped.stdout != '0 false'
         - name: Start all containers again
           ansible.builtin.command:
             argv: [podman, pod, start, "{{ instance }}"]

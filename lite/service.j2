@@ -1,0 +1,16 @@
+{{ identity }}
+[Unit]
+Description=AEVP Lite existing pod {{ lite_name }}
+After=basic.target
+RequiresMountsFor=%h/.local/share/containers
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=270
+TimeoutStopSec=540
+ExecStart=/usr/bin/python3 {{ adapter }} start {{ lite_name }} {{ lite_id }}
+ExecStop=/usr/bin/python3 {{ adapter }} stop {{ lite_name }} {{ lite_id }}
+
+[Install]
+WantedBy=default.target
