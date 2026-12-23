@@ -1,5 +1,8 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+> 新版 Lite 计划停机或重启前，工程师须在备份页为两个租户开启维护，待任务和预留清零。恢复后核验再退出维护。旧版仅执行原空闲检查。 参见[断点恢复与同机升级回退演练](docs/LITE-RECOVERY.md)。
+
+
 [![Portal CI](https://github.com/SammZhu/openshift-alibaba-aevp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SammZhu/openshift-alibaba-aevp/actions/workflows/ci.yml)
 
 **Agentic Engineering Assessment & Validation Portal** 面向架构师、交付工程师和客户验收人员。通过一个安装向导，核对阿里云公有云与 Apsara 专有云的目标、参数、变更风险和所需证据。默认使用 Lite，公有云与 Apsara 的本地演练无需 ACM、GitOps、AAP 或它们的社区版本。

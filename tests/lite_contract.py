@@ -64,3 +64,16 @@ except ValueError:
 with patch.object(engine, "IS_EE", True), patch.object(engine, "checked_tools", return_value={}), patch.object(engine, "identity", return_value={}), \
         patch.object(engine.shutil, "which", side_effect=lambda name, path: name if path.split(":")[0] == "/opt/ee/bin" else None):
     a.tools_ok(engine.handle(None, {"op": "probe"})["tools"])
+
+# Each acknowledged stage is committed once, with the same intent on retry.
+seen = []
+def reply(path, request, **kwargs):
+    count = request["fields"]["checkpoint"]
+    return dict(intent="one", completed=count+1, simulation=True)
+
+with patch.object(a, "exchange", side_effect=reply):
+    assert a.dispatch(dict(intent="one",checkpoint=2), lambda:False,
+                      lambda _,n,state: seen.append(n), {})=="Passed"
+    assert seen==[3,4,5,6]
+with patch.object(a, "exchange", return_value=dict(intent="one",completed=6,simulation=True)):
+    assert a.dispatch(dict(intent="one",checkpoint=1),lambda:False,None,{})=="Playbook failed"

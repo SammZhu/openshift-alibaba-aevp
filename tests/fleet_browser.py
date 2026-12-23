@@ -9,13 +9,18 @@ parser = argparse.ArgumentParser()
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--delivery", action="store_true")
 mode.add_argument("--recheck", action="store_true")
+mode.add_argument("--maintenance",choices=["on","off"])
+mode.add_argument("--recover", action="store_true")
+mode.add_argument("--resume", action="store_true")
+parser.add_argument("--pod-port", type=int, choices=[38765,48765,48766,48767], default=38765)
 parser.add_argument("--lab-port", type=int)
 parser.add_argument("--screenshots", type=Path)
 args = parser.parse_args()
-origin = f"http://127.0.0.1:{args.lab_port or 38765}"
+origin = f"http://127.0.0.1:{args.lab_port or args.pod_port}"
 if not __debug__:
     raise RuntimeError("Checks must be enabled")
-keys = json.load(sys.stdin)["north"]
+sessions = json.load(sys.stdin)
+keys = sessions["north"]
 recheck = args.recheck
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome")
@@ -93,6 +98,26 @@ with sync_playwright() as pw:
                 assert all(j["route"]["replicas"]==4 for j in jobs)
             nav("repository")
         print("PASS application rollout and rollback")
+    if args.maintenance:
+        assert args.pod_port in (48765,48766,48767) and not args.lab_port
+        for tenant in ("north","south"):
+            if tenant=="south":
+                keys=sessions[tenant]
+            login("engineer")
+            assert last["account"]==tenant
+            nav("backups")
+            if last["maintenance"]["enabled"]!=(args.maintenance=="on"):
+                send("maintenance-"+args.maintenance)
+            assert last["maintenance"]==dict(enabled=args.maintenance=="on",blockers=[])
+            if args.maintenance=="on":
+                nav("planning")
+                with page.expect_response(origin+"/api/v1/collect-inventory") as denial:
+                    click("[data-action=collect-inventory]")
+                assert denial.value.status==409
+                page.locator('#console[aria-busy="false"]').wait_for()
+        browser.close()
+        print("PASS tenant maintenance",args.maintenance)
+        sys.exit()
     if args.delivery:
         delivery()
         browser.close()
@@ -123,6 +148,35 @@ with sync_playwright() as pw:
         assert not errors, errors
         browser.close()
         print("PASS viewer and two completed targets")
+        sys.exit()
+    def resume():
+        import time
+        nav("runs")
+        for _ in range(45):
+            plan=send("workspace","[data-refresh]")
+            job=plan["deployments"][0]
+            if job["phase"]=="Failed":
+                break
+            time.sleep(1)
+        assert job["phase"]=="Failed" and not plan["reserved"]["active"]
+        assert any(0<t["completed"]<6 for t in job["targets"])
+        print("Durable checkpoints", [t["completed"] for t in job["targets"]])
+        assert not page.locator("[data-action=retry]").count()
+        send("confirm-deployment")
+        send("retry")
+        page.locator(".depRun .done").nth(11).wait_for(timeout=180000)
+        plan=send("workspace","[data-refresh]")
+        assert job["id"]==plan["deployments"][0]["id"]
+        for target in plan["deployments"][0]["targets"]:
+            for stage in range(1,7):
+                assert sum(line.endswith(f"{target['name']} · {stage}/6") for line in plan["deployments"][0]["logs"])==1
+        assert not plan["reserved"]["active"]
+        assert sorted(r["receipt"]["outcome"] for r in plan["receipts"])==["Failed","Succeeded"]
+        print("PASS recovery from partial progress")
+    if args.resume:
+        login("engineer")
+        resume()
+        browser.close()
         sys.exit()
     p=login("reviewer")
     assert not p["deployments"]
@@ -164,8 +218,10 @@ with sync_playwright() as pw:
     nav("deploy")
     send("confirm-deployment")
     send("run-deployment")
+    if args.recover:
+        resume()
     nav("runs")
-    page.locator(".depRun .done").nth(11).wait_for(timeout=100000)
+    page.locator(".depRun .done").nth(11).wait_for(timeout=180000)
     page.locator(".depRun [data-download=receipt]").first.wait_for()
     shot("runs")
     nav("reports")

@@ -96,6 +96,14 @@ def recovery_checks():
 def queue_checks():
     uid = "demo-hub-main-public-lab"
     group = dict(uid=uid, label="工程验证", revision=0)
+    for role in ("viewer", "reviewer"):
+        request("maintenance-on", role, {}, 403)
+    request("maintenance-on", "engineer", {})
+    assert request()["maintenance"]["enabled"]
+    assert not request(account="south")["maintenance"]["enabled"]
+    request("save-group", "engineer", group, 409)
+    request("maintenance-off", "engineer", {})
+    assert not request()["maintenance"]["enabled"]
     request("save-group", "viewer", group, 403)
     request("save-group", "reviewer", group, 403)
     request("save-group", "engineer", dict(group,uid="outside"), 400)

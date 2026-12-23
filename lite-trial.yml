@@ -7,7 +7,7 @@
     ui_trial: "{{ lite_ui | default(false) | bool }}"
     recovery: "{{ recovery_trial | default(false) | bool }}"
     ui_port: "{{ recovery_port | default(48765) if recovery else 38765 }}"
-    trial_tag: "{{ 'recovery' if recovery else 'ui9' if ui_trial else 'trial' }}"
+    trial_tag: "{{ 'rollback-' ~ trial_id if recovery and ui_port | int == 48767 else 'recovery' if recovery else 'ui9' if ui_trial else 'trial' }}"
     manifest: "{{ lookup('file', playbook_dir ~ '/lite/aevp-lite.yaml') }}"
     db: "{{ lookup('file', playbook_dir ~ '/standalone/postgresql.yml') | from_yaml }}"
     instance: "aevp-n-{{ trial_id }}"
@@ -17,6 +17,7 @@
     - ansible.builtin.assert:
         that:
           - not ansible_check_mode
+          - not recovery or ui_port | int != 48767 or trial_action != 'create' or restore_empty | default(false) | bool
           - not recovery or (ui_trial and ui_port | string in ['48765','48766','48767'])
           - not (restore_empty | default(false) | bool) or (recovery and trial_action == 'create' and ui_port | int != 48765)
           - trial_id is match('^[0-9a-f]{12}$')
@@ -70,6 +71,33 @@
             mode: '0700'
         - ansible.builtin.command:
             argv: [mkdir, -m, '0700', "{{ scratch_dir }}"]
+        - name: Assign new rollback tags only to the recorded previous images
+          when: recovery and ui_port | int == 48767
+          block:
+            - ansible.builtin.assert:
+                that:
+                  - source_trial is match('^[a-f0-9]{12}$')
+                  - source_trial != trial_id
+            - ansible.builtin.command: podman pod inspect aevp-n-{{ source_trial }}
+              register: old_pod
+              changed_when: false
+              failed_when: (old_pod.stdout | from_json)[0].Id != lookup('file',playbook_dir ~ '/.ansible/aevp-n-' ~ source_trial ~ '/id')
+            - ansible.builtin.command: podman image exists localhost/{{ item }}-{{ trial_tag }}
+              loop: ['aevp-lite:ubi10-dev','aevp-automation:dev','aevp-field-ee:dev']
+              register: tag_check
+              failed_when: tag_check.rc != 1
+              changed_when: false
+            - ansible.builtin.command:
+                argv: [podman, inspect, --format, !unsafe '{{.Image}}', "aevp-n-{{ source_trial }}-{{ item }}"]
+              loop: [portal, engine, ee]
+              register: previous
+              changed_when: false
+            - ansible.builtin.command:
+                argv: [podman, tag, "{{ previous.results[item.index].stdout }}", "localhost/{{ item.name }}-{{ trial_tag }}"]
+              loop:
+                - {index: 0, name: 'aevp-lite:ubi10-dev'}
+                - {index: 1, name: 'aevp-automation:dev'}
+                - {index: 2, name: 'aevp-field-ee:dev'}
         - ansible.builtin.copy:
             dest: "{{ scratch_dir }}/trial.yaml"
             mode: '0600'

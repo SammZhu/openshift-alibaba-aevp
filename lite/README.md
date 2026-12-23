@@ -1,5 +1,8 @@
 # AEVP Lite 快速启动
 
+> 新版 Lite 计划停机或重启前，工程师须在备份页为两个租户开启维护，待任务和预留清零。恢复后核验再退出维护。旧版仅执行原空闲检查。 参见[断点恢复与同机升级回退演练](../docs/LITE-RECOVERY.md)。
+
+
 在专用的 Linux 测试机使用普通用户和 rootless Podman 5+。推荐 AMD64（x86-64-v3），也支持 ARM64。使用与主机架构相同、来自可信准备机的交付目录。避免与旧双容器实例共用账号、端口和卷。运行机无需安装 Ansible、Python、Node.js 或 Git。
 
 多集群批次、后台审批和复用在源码工作区按 docs/MEDIA-BATCH.md 操作。源端载荷准备参见 docs/MEDIA-SYNC.md。Lite 包不分发 oc-mirror、发行载荷或工作 Job。未挂接签名索引时安装向导的镜像缺口待核实。

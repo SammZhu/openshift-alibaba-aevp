@@ -1,0 +1,143 @@
+---
+- name: Cold recovery of a dedicated, non-production Lite trial on the same rootless host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    source: "aevp-n-{{ source_trial }}"
+    target: "aevp-n-{{ target_trial | default('') }}"
+    root: "{{ playbook_dir }}/.ansible"
+    folder: "{{ root }}/{{ source }}-cold"
+    origin_id: "{{ lookup('file',root ~ '/' ~ source ~ '/id') }}"
+    volumes: [database, portal-data, tools, releases]
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - source_trial is match('^[a-f0-9]{12}$')
+          - operation in ['backup','restore']
+          - operation != 'restore' or (target_trial is match('^[a-f0-9]{12}$') and target_trial != source_trial)
+    - ansible.builtin.command: podman pod inspect {{ source }}
+      register: pod
+      changed_when: false
+      failed_when: (pod.stdout | from_json)[0].Id != origin_id
+    - ansible.builtin.command: podman inspect {{ source }}-portal
+      register: portal
+      changed_when: false
+      no_log: true
+    - ansible.builtin.assert:
+        that:
+          - info.Pod == origin_id
+          - info.Config.Image == 'localhost/aevp-lite:ubi10-dev-recovery'
+          - "'48765' in (info.Args | join(' '))"
+      vars:
+        info: "{{ (portal.stdout | from_json)[0] }}"
+    - when: operation == 'backup'
+      block:
+        - name: Require maintenance on both tenants before creating the snapshot
+          ansible.builtin.command: /usr/bin/python3 lite/manager.py idle {{ source }} {{ origin_id }}
+          changed_when: false
+        - ansible.builtin.command: mkdir -m 0700 {{ folder }}
+        - name: Stop in dependency order, export only clean cold volumes and preserve original image IDs
+          block:
+            - ansible.builtin.command: /usr/bin/python3 lite/manager.py stop {{ source }} {{ origin_id }}
+            - ansible.builtin.command:
+                argv: [podman, volume, export, --output, "{{ folder }}/{{ item }}.tar", "{{ source }}-{{ item }}"]
+              loop: "{{ volumes }}"
+            - ansible.builtin.command:
+                argv: [podman, inspect, --format, !unsafe '{{.Image}}', "{{ source }}-{{ item }}"]
+              loop: [portal, engine, ee, pg16]
+              register: images
+              changed_when: false
+            - ansible.builtin.copy:
+                dest: "{{ folder }}/images.json"
+                content: "{{ images.results | map(attribute='stdout') | list | to_json }}"
+                mode: '0600'
+            - ansible.builtin.command:
+                cmd: sha256sum database.tar portal-data.tar tools.tar releases.tar images.json
+                chdir: "{{ folder }}"
+              register: sums
+              changed_when: false
+            - ansible.builtin.copy:
+                dest: "{{ folder }}/SHA256SUMS"
+                content: "{{ sums.stdout }}\n"
+                mode: '0600'
+            - ansible.builtin.command: sha256sum {{ folder }}/SHA256SUMS
+              register: anchor
+              changed_when: false
+            - ansible.builtin.debug:
+                msg: "{{ anchor.stdout.split()[0] }}"
+          always:
+            - ansible.builtin.command: /usr/bin/python3 lite/manager.py start {{ source }} {{ origin_id }}
+    - when: operation == 'restore'
+      block:
+        - ansible.builtin.stat:
+            path: "{{ folder }}/SHA256SUMS"
+            checksum_algorithm: sha256
+          register: evidence
+        - ansible.builtin.assert:
+            that: evidence.stat.checksum == approved_digest
+        - ansible.builtin.command:
+            cmd: sha256sum --strict -c SHA256SUMS
+            chdir: "{{ folder }}"
+          changed_when: false
+        - ansible.builtin.command: podman pod inspect {{ target }}
+          register: dest
+          changed_when: false
+        - ansible.builtin.assert:
+            that:
+              - row.Id == lookup('file',root ~ '/' ~ target ~ '/id')
+              - row.State == 'Created'
+              - row.Containers | length == 6
+              - row.Containers | map(attribute='Name') | sort == ([target ~ '-portal', target ~ '-pg16', target ~ '-engine', target ~ '-ee', target ~ '-pg-socket', row.Id[:12] ~ '-infra'] | sort)
+          vars:
+            row: "{{ (dest.stdout|from_json)[0] }}"
+        - ansible.builtin.command: podman inspect {{ target }}-portal
+          register: dest_info
+          no_log: true
+          changed_when: false
+        - ansible.builtin.assert:
+            that:
+              - info.Pod == (dest.stdout|from_json)[0].Id
+              - "'48766' in (info.Args | join(' ')) or '48767' in (info.Args | join(' '))"
+              - info.Config.Image == ('localhost/aevp-lite:ubi10-dev-rollback-' ~ target_trial if '48767' in (info.Args | join(' ')) else 'localhost/aevp-lite:ubi10-dev-recovery')
+          vars:
+            info: "{{ (dest_info.stdout | from_json)[0] }}"
+        - ansible.builtin.command: podman inspect {{ target }}-pg16
+          register: pg
+          changed_when: false
+          no_log: true
+        - ansible.builtin.assert:
+            that: (pg.stdout|from_json)[0].Image == (lookup('file',folder ~ '/images.json')|from_json)[3]
+        - name: Require the original application images for rollback
+          when: "'48767' in ((dest_info.stdout | from_json)[0].Args | join(' '))"
+          ansible.builtin.command:
+            argv: [podman, inspect, --format, !unsafe '{{.Image}}', "{{ target }}-{{ item }}"]
+          loop: [portal, engine, ee]
+          loop_control:
+            index_var: image_index
+          register: restored
+          changed_when: false
+          failed_when: restored.stdout != (lookup('file',folder ~ '/images.json') | from_json)[image_index]
+        - name: Require unused volumes and reserve a single restore attempt
+          ansible.builtin.command:
+            argv: [podman, volume, inspect, "{{ target }}-{{ item }}"]
+          register: vol
+          loop: "{{ volumes }}"
+          changed_when: false
+          failed_when: (vol.stdout|from_json)[0].MountCount != 0
+        - name: Reject stopped volumes containing any data before importing the first archive
+          ansible.builtin.command:
+            argv: [podman, unshare, find, "{{ (item.stdout | from_json)[0].Mountpoint }}", -mindepth, "1", -maxdepth, "1", -print, -quit]
+          loop: "{{ vol.results }}"
+          register: contents
+          failed_when: contents.rc != 0 or contents.stdout != ''
+          changed_when: false
+          no_log: true
+        - ansible.builtin.command: mkdir -m 0700 {{ root }}/{{ target }}/restore-once
+        - ansible.builtin.command:
+            argv: [podman, volume, import, "{{ target }}-{{ item }}", "{{ folder }}/{{ item }}.tar"]
+          loop: "{{ volumes }}"
+        - name: Run the one-shot PostgreSQL socket initializer on first boot
+          ansible.builtin.command: podman pod start {{ (dest.stdout|from_json)[0].Id }}
+        - ansible.builtin.command: /usr/bin/python3 lite/manager.py start {{ target }} {{ (dest.stdout|from_json)[0].Id }}
