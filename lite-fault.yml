@@ -1,0 +1,47 @@
+---
+- name: Interrupt only an explicitly confirmed fresh recovery EE at an intermediate checkpoint
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    trial: "aevp-n-{{ trial_id }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - trial_id is match('^[a-f0-9]{12}$')
+          - confirm_fault == trial_id
+    - ansible.builtin.command: podman inspect {{ trial }}-ee
+      register: ee
+      changed_when: false
+      no_log: true
+    - ansible.builtin.set_fact:
+        cid: "{{ item.Id }}"
+      vars:
+        item: "{{ (ee.stdout | from_json)[0] }}"
+      failed_when: item.Pod != lookup('file',playbook_dir ~ '/.ansible/' ~ trial ~ '/id') or item.Config.Image != 'localhost/aevp-field-ee:dev-recovery'
+    - ansible.builtin.command: podman port {{ trial }}-portal 48765/tcp
+      changed_when: false
+      register: published
+      failed_when: published.stdout != '127.0.0.1:48765'
+    - name: Wait for durable partial progress in the first installation
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - "{{ trial }}-portal"
+          - psql
+          - -XAt
+          - -d
+          - aevp_a1
+          - -c
+          - SELECT count(*) FROM deployment_targets WHERE completed BETWEEN 1 AND 4 AND state='Running' AND (SELECT count(*) FROM installation_attempts)=1
+      register: progress
+      until: progress.stdout == '1'
+      retries: 150
+      delay: 1
+      changed_when: false
+    - block:
+        - ansible.builtin.command: podman kill --signal KILL {{ cid }}
+      always:
+        - ansible.builtin.command: podman start {{ cid }}

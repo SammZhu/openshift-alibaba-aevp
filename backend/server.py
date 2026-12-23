@@ -18,6 +18,7 @@ import repairs
 import media_store
 import media_pool
 import media_service
+import maintenance
 import media_dispatch
 import media_batch
 from repository import Conflict, Repository
@@ -38,7 +39,7 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["save-group", "register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["maintenance-on", "maintenance-off", "save-group", "register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
     "reviewer": ["redrive-alert"] + media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
@@ -107,6 +108,7 @@ class Workspace:
                 assessment["wizard"]["gate"]["rehearsal"] = False
             groups = {uid: dict(label=label, revision=rev) for uid,label,rev in
                       db.execute("SELECT uid,label,revision FROM fleet_groups")}
+            upkeep = maintenance.status(db, self)
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -129,7 +131,7 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(fleetGroups=groups, demoFleet=DEMO_FLEET, management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(maintenance=upkeep, fleetGroups=groups, demoFleet=DEMO_FLEET, management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
@@ -344,7 +346,11 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size), object_pairs_hook=planning.unique)
             check(isinstance(data, dict))
             with workspace.worker.lock:
-                if action == "backup":
+                if action.startswith("maintenance-"):
+                    check(not data)
+                    with connect(workspace.database) as db:
+                        maintenance.authorize(db, workspace, action)
+                elif action == "backup":
                     with connect(workspace.database) as db:
                         # Hold the maintenance lock across dump AND fingerprint capture.
                         if not db.execute("SELECT pg_try_advisory_xact_lock(%s)", (media_service.LOCK,)).fetchone()[0]:
@@ -352,13 +358,12 @@ class Handler(BaseHTTPRequestHandler):
                         # Dispatchers lock this row only for claims and acknowledgements.
                         # Keep the dump and row fingerprint on the same side of both.
                         db.execute("SELECT singleton FROM media_dispatch FOR UPDATE")
-                        if db.execute("""SELECT 1 FROM executions WHERE phase IN ('Queued','Running','Cancelling')
-                                UNION ALL SELECT 1 FROM media_checks WHERE state IN ('Queued','Verifying','Committing')
-                                UNION ALL SELECT 1 FROM media_batches WHERE phase IN ('Queued','Running','Cancelling')
-                                UNION ALL SELECT 1 FROM site_runs WHERE state IN ('Queued','Running')""").fetchone():
-                            raise Conflict()
+                        maintenance.authorize(db, workspace, action)
                         workspace.handle(action, data, server.validators, actor)
                 else:
+                    if (workspace.folder / ".maintenance").exists():
+                        with connect(workspace.database) as db:
+                            maintenance.authorize(db, workspace, action)
                     workspace.handle(action, data, server.validators, actor)
             workspace.worker.wake.set()
         elif self.path != "/api/v1/workspace":

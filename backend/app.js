@@ -171,7 +171,12 @@ function jobs(){
     '<small>作业 '+esc(j.job.slice(0,16))+'</small></span>'+badge(j.phase,j.phase==='Succeeded')+'</div>').join('')+'</div>'
 }
 function backups(){
-  return '<section class="panel"><div class="space"><h2>租户元数据备份</h2>'+button('backup','创建备份','',true)+
+  const m=model.maintenance
+  return '<section class="panel"><div class="space"><h2>维护模式 · '+esc(model.account)+'</h2>'+
+    button(m.enabled?'maintenance-off':'maintenance-on',m.enabled?'退出维护':'进入维护','',true)+'</div>'+
+    '<p>进入后拒绝新任务，已有任务继续排空。整机备份前须分别维护两个租户。</p>'+
+    badge(m.blockers.length?'等待释放 · '+m.blockers.join(' / '):'当前空闲',!m.blockers.length)+'</section>'+
+    '<section class="panel"><div class="space"><h2>租户元数据备份</h2>'+button('backup','创建备份','',true)+
     '</div><p>仅备份本租户 PostgreSQL。批准恢复后，将在新库校验数据指纹，原库保持运行。Git 仓库和业务卷单独管理。</p>'+
     (model.backups.map(b=>'<div class="entry"><div><b>'+esc(b.id)+'</b><small>'+new Date(b.created*1000).toLocaleString()+
     ' · '+b.bytes+' B · SHA-256 '+esc(b.sha256.slice(0,16))+'</small></div>'+badge(states[b.state],b.state==='Verified')+
@@ -277,7 +282,7 @@ function render(){
   $('console').innerHTML='<div class="shell"><aside>'+navigation()+
     '<div class="navend">OpenShift · 按集群选择<br>离线演练 · Hub 未连接</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud　/　工程验证门户</b>'+
     '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
-    '<article>'+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
+    '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
     '<button data-refresh>刷新数据</button></div>')+({fleet,groups,snapshot,runs,reports,overview,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
 async function request(action='workspace',data,nextTab,probe=false){
@@ -342,6 +347,7 @@ $('console').onclick=e=>{
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action==='maintenance-on'||action==='maintenance-off')return request(action,{})
   if(action==='save-group'){
     const input=b.closest('label').querySelector('input')
     return request(action,{uid:value,label:input.value.trim(),revision:model.fleetGroups[value]?.revision||0})

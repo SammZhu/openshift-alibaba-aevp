@@ -3,6 +3,9 @@
   hosts: localhost
   gather_facts: false
   connection: local
+  vars:
+    fleet_port: "{{ recovery_port | default(38765) | int }}"
+    tag: "{{ 'ui9' if fleet_port|int == 38765 else 'rollback-' ~ trial_id if fleet_port|int == 48767 else 'recovery' }}"
   tasks:
     - ansible.builtin.assert:
         that:
@@ -11,7 +14,11 @@
           - ui_node is match('^[A-Za-z0-9][A-Za-z0-9_-]+$')
           - ui_bastion is not defined or ui_bastion is match('^[A-Za-z0-9][A-Za-z0-9_-]+$')
           - ui_bastion is not defined or ui_fingerprint is match('^SHA256:[A-Za-z0-9+/]{43}$')
-          - ui_action in ['recheck','simulate','delivery']
+          - ui_action in ['recheck','simulate','delivery','recover','maintenance-on','maintenance-off']
+          - fleet_port|string in ['38765','48765','48766','48767']
+          - ui_action != 'recover' or fleet_port|int == 48765
+          - ui_action not in ['simulate','delivery'] or fleet_port|int in [38765,48765]
+          - not ui_action.startswith('maintenance') or fleet_port|int in [48765,48766]
           - ui_action == 'recheck' or confirm_trial | default('') == trial_id
     - name: Verify exact Pod and published port before passing tokens directly to Chrome test
       ansible.builtin.shell: |
@@ -30,15 +37,19 @@
         {% endif %}
           set -e
           pod=aevp-n-{{ trial_id }}
-          test "$(podman pod inspect --format "{% raw %}{{.Id}}{% endraw %}" "$pod")" = "$(cat "$HOME/aevp-p0-lab/ui9/.ansible/$pod/id")"
-          test "$(podman inspect --format "{% raw %}{{.Config.Image}}{% endraw %}" "$pod-portal")" = localhost/aevp-lite:ubi10-dev-ui9
-          podman port "$pod-portal" 38765/tcp | grep -qx "127[.]0[.]0[.]1:38765" >/dev/null
+          test "$(podman pod inspect --format "{% raw %}{{.Id}}{% endraw %}" "$pod")" = "$(cat "$HOME/aevp-p0-lab/{{ 'ui9' if fleet_port|int == 38765 else 'recovery' }}/.ansible/$pod/id")"
+          test "$(podman inspect --format "{% raw %}{{.Config.Image}}{% endraw %}" "$pod-portal")" = localhost/aevp-lite:ubi10-dev-{{ tag }}
+          podman port "$pod-portal" {{ fleet_port }}/tcp | grep -qx "127[.]0[.]0[.]1:{{ fleet_port }}" >/dev/null
           podman exec "$pod-portal" python -c 'import json,sys
         roles = ["viewer"] if sys.argv[1]=="recheck" else ["engineer","reviewer"]
-        keys=json.load(open("artifacts/web/sessions.json"))["north"]
+        sessions=json.load(open("artifacts/web/sessions.json"))
+        if sys.argv[1].startswith("maintenance"):
+            print(json.dumps({t:{"engineer":sessions[t]["engineer"]} for t in ("north","south")}))
+            sys.exit()
+        keys=sessions["north"]
         print(json.dumps({"north":{role:keys[role] for role in roles}}))' "{{ ui_action }}"
         CHECK
-          {{ ansible_playbook_python | quote }} tests/fleet_browser.py {{ '--recheck' if ui_action == 'recheck' else '--delivery' if ui_action == 'delivery' else '' }}
+          {{ ansible_playbook_python | quote }} tests/fleet_browser.py --pod-port {{ fleet_port }} {{ {'simulate':'','recover':'--recover','delivery':'--delivery','recheck':'--recheck','maintenance-on':'--maintenance on','maintenance-off':'--maintenance off'}[ui_action] }}
       args:
         executable: /bin/bash
         chdir: "{{ playbook_dir }}"

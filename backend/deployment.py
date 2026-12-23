@@ -91,6 +91,10 @@ def perform(worker, ident, frozen, doc):
                         (count,state,remote,ident,name,count,remote))
                 if changed.rowcount != 1:
                     raise Conflict()
+                if row["provider"] == "Local":
+                    db.execute("""UPDATE executions SET logs=array_append(logs,
+                        to_char(clock_timestamp() AT TIME ZONE 'UTC','HH24:MI:SS') || ' UTC ' || %s),
+                        updated_at=clock_timestamp() WHERE id=%s""", (f"{name} · {count}/6",ident))
 
         def recheck():
             with worker.lock, connect(space.database) as db:

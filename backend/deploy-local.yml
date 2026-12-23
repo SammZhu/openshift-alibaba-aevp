@@ -26,6 +26,6 @@
           - checkpoint is integer and 0 <= checkpoint < 6
     - name: Process approved stages in order
       ansible.builtin.include_tasks: deploy-stage.yml
-      loop: "{{ range(checkpoint, 6) | list }}"
+      loop: "{{ range(checkpoint, checkpoint + 1 if lite_step | default(false) else 6) | list }}"
       loop_control:
         loop_var: stage

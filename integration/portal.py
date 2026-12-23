@@ -96,6 +96,14 @@ def recovery_checks():
 def queue_checks():
     uid = "demo-hub-main-public-lab"
     group = dict(uid=uid, label="工程验证", revision=0)
+    for role in ("viewer", "reviewer"):
+        request("maintenance-on", role, {}, 403)
+    request("maintenance-on", "engineer", {})
+    assert request()["maintenance"]["enabled"]
+    assert not request(account="south")["maintenance"]["enabled"]
+    request("save-group", "engineer", group, 409)
+    request("maintenance-off", "engineer", {})
+    assert not request()["maintenance"]["enabled"]
     request("save-group", "viewer", group, 403)
     request("save-group", "reviewer", group, 403)
     request("save-group", "engineer", dict(group,uid="outside"), 400)
@@ -373,63 +381,97 @@ def batch_checks(browser):
         path.write_text(json.dumps(cfg))
         os.environ["AEVP_MEDIA_POOL"]=str(path)
         signed_media(Path(tmp).resolve(),lambda *data:fixture(*data,exercise))
-        # A disposable south workspace has no deployments. Age one published test object.
-        import media_worker
-        from ledger import connect
-        from hashlib import sha256
-        item=Path(tmp).resolve()/"object"
-        item.write_bytes(b"test cleanup")
-        key=sha256(item.read_bytes()).hexdigest()
-        with patch.dict(os.environ,AEVP_MEDIA_POOL=""):
-            media_worker.execute("south",lab/"media",dict(store="PVC",digest=key,source=str(item)),"test")
-        with connect(media_worker.DATABASES["south"]) as db:
-            db.execute("UPDATE media_usage SET touched=now()-interval '40 days' WHERE digest=%s",(key,))
-        cfg["cleanup"]=True
-        path.write_text(json.dumps(cfg))
-        os.environ["AEVP_MEDIA_POOL"]=str(path)
-        page=browser.new_page()
-        for role,action,phase in [("engineer","request","Requested"),("reviewer","approve","Approved"),
-                                  ("engineer","cancel","Cancelled")]:
+        # Keep the mutable test object outside the checkout. A second link
+        # in a shared worktree correctly disqualifies even a disposable object.
+        root=Path(tmp).resolve()/"cleanup-lab"
+        root.mkdir(mode=0o700)
+        with patch.object(server.spaces["south"], "lab", root):
+            cleanup_checks(browser,root,path,cfg)
+
+
+def cleanup_checks(browser,root,path,cfg):
+    from unittest.mock import patch
+    # A disposable south workspace has no deployments. Age one published test object.
+    import media_worker
+    from ledger import connect
+    from hashlib import sha256
+    item=root/"object"
+    item.write_bytes(b"test cleanup")
+    key=sha256(item.read_bytes()).hexdigest()
+    with patch.dict(os.environ,AEVP_MEDIA_POOL=""):
+        media_worker.execute("south",root/"media",dict(store="PVC",digest=key,source=str(item)),"test")
+    with connect(media_worker.DATABASES["south"]) as db:
+        db.execute("UPDATE media_usage SET touched=now()-interval '40 days' WHERE digest=%s",(key,))
+    cfg["cleanup"]=True
+    path.write_text(json.dumps(cfg))
+    os.environ["AEVP_MEDIA_POOL"]=str(path)
+    # A link appearing after submission must invalidate approval. Removing
+    # it changes ctime: cancel the old request and obtain a fresh preview.
+    def pool():
+        return request(account="south")["planning"]["mediaStorage"]["pool"]
+    original=root/"media"/"south"/"sha256"/key
+    alias=root/"held"
+    revision=pool()["preview"]["item"]["revision"]
+    request("request-storage","engineer",dict(revision=revision),200,"south")
+    task=dict(id=pool()["tasks"][0]["id"])
+    os.link(original,alias)
+    try:
+        assert not pool()["preview"]["item"]
+        request("approve-storage","reviewer",task,409,"south")
+        assert original.samefile(alias) and pool()["tasks"][0]["phase"]=="Requested"
+    finally:
+        alias.unlink()
+    request("cancel-storage","engineer",task,200,"south")
+    assert original.stat().st_nlink==1
+    def transition(action,phase):
+        with page.expect_response(lambda r: r.url.endswith("/"+action+"-storage")) as reply:
+            page.locator("[data-action="+action+"-storage]").click()
+        assert reply.value.status == 200, (action, reply.value.status)
+        from playwright.sync_api import expect
+        assert reply.value.json()["planning"]["mediaStorage"]["pool"]["tasks"][0]["phase"] == phase
+        expect(page.locator("[data-cleanup]").first).to_have_attribute("data-cleanup",phase)
+
+    page=browser.new_page()
+    for role,action,phase in [("engineer","request","Requested"),("reviewer","approve","Approved"),
+                              ("engineer","cancel","Cancelled")]:
+        page.goto(server.origin)
+        page.locator("#key").fill(keys["south"][role])
+        page.locator("#login").click()
+        page.locator("nav [data-tab=media]").click()
+        assert key in page.locator("#media-pool").inner_text()
+        button=page.locator("[data-action="+action+"-storage]")
+        if not button.count():
+            details=request(role=role,account="south")["planning"]["mediaStorage"]["pool"]
+            raise AssertionError((role,action,details["status"],details.get("preview"),details["tasks"]))
+        transition(action,phase)
+        assert not page.locator("[data-action=release-storage]").count()
+    from media_service import Replica
+    group = [Replica(server.spaces["south"]) for _ in range(2)]
+    for replica in group:
+        replica.start()
+    try:
+        for role,action,phase in [("engineer","request","Requested"),("reviewer","approve","Approved")]:
             page.goto(server.origin)
             page.locator("#key").fill(keys["south"][role])
             page.locator("#login").click()
             page.locator("nav [data-tab=media]").click()
-            assert key in page.locator("#media-pool").inner_text()
-            button=page.locator("[data-action="+action+"-storage]")
-            if not button.count():
-                pool=request(role=role,account="south")["planning"]["mediaStorage"]["pool"]
-                raise AssertionError((role,action,pool["status"],pool.get("preview"),pool["tasks"]))
-            button.click()
-            page.locator("[data-cleanup="+phase+"]").wait_for()
-            assert not page.locator("[data-action=release-storage]").count()
-        from media_service import Replica
-        group = [Replica(server.spaces["south"]) for _ in range(2)]
+            transition(action,phase)
+        with connect(media_worker.DATABASES["south"]) as db:
+            db.execute("UPDATE media_cleanup SET eligible=now()-interval '1 second' WHERE phase='Approved'")
+        page.goto(server.origin)
+        page.locator("#key").fill(keys["south"]["engineer"])
+        page.locator("#login").click()
+        page.locator("nav [data-tab=media]").click()
+        page.once("dialog",lambda dialog: dialog.accept())
+        page.locator("[data-action=release-storage]").click()
+        page.locator("[data-verification=Completed]").wait_for(timeout=30000)
+        assert "已回收" in page.locator("#media-activity").inner_text()
+        assert not (root/"media"/"south"/"sha256"/key).exists()
+    finally:
         for replica in group:
-            replica.start()
-        try:
-            for role,action,phase in [("engineer","request","Requested"),("reviewer","approve","Approved")]:
-                page.goto(server.origin)
-                page.locator("#key").fill(keys["south"][role])
-                page.locator("#login").click()
-                page.locator("nav [data-tab=media]").click()
-                page.locator("[data-action="+action+"-storage]").click()
-                page.locator("[data-cleanup="+phase+"]").wait_for()
-            with connect(media_worker.DATABASES["south"]) as db:
-                db.execute("UPDATE media_cleanup SET eligible=now()-interval '1 second' WHERE phase='Approved'")
-            page.goto(server.origin)
-            page.locator("#key").fill(keys["south"]["engineer"])
-            page.locator("#login").click()
-            page.locator("nav [data-tab=media]").click()
-            page.once("dialog",lambda dialog: dialog.accept())
-            page.locator("[data-action=release-storage]").click()
-            page.locator("[data-verification=Completed]").wait_for(timeout=30000)
-            assert "已回收" in page.locator("#media-activity").inner_text()
-            assert not (lab/"media"/"south"/"sha256"/key).exists()
-        finally:
-            for replica in group:
-                replica.shutdown.set()
-                replica.join()
-        page.close()
+            replica.shutdown.set()
+            replica.join()
+    page.close()
 
 
 def tests():
