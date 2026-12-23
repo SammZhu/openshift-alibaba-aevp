@@ -1,0 +1,156 @@
+---
+- name: Create an isolated release rehearsal without replacing a deployed Lite
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ui_trial: "{{ lite_ui | default(false) | bool }}"
+    trial_tag: "{{ 'ui9' if ui_trial else 'trial' }}"
+    manifest: "{{ lookup('file', playbook_dir ~ '/lite/aevp-lite.yaml') }}"
+    db: "{{ lookup('file', playbook_dir ~ '/standalone/postgresql.yml') | from_yaml }}"
+    instance: "aevp-n-{{ trial_id }}"
+    db_image: "{{ db.repository }}@{{ db.index }}"
+    scratch_dir: "{{ playbook_dir }}/.ansible/{{ instance }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - trial_id is match('^[0-9a-f]{12}$')
+          - trial_action in ['create', 'probe', 'cache', 'run', 'down', 'restart', 'interrupt', 'check']
+          - not ui_trial or trial_action in ['create','probe','cache','check']
+          - ui_trial or trial_action != 'check'
+          - expected_arch in ['amd64','arm64']
+    - ansible.builtin.assert:
+        that:
+          - ocp is defined and ocp in (lookup('file', 'backend/ocp-tools.json') | from_json)
+      when: trial_action in ['cache','run','interrupt','restart']
+    - ansible.builtin.command: podman info --format json
+      register: host_info
+      changed_when: false
+    - ansible.builtin.assert:
+        that:
+          - (host_info.stdout | from_json).host.security.rootless
+          - (host_info.stdout | from_json).host.arch == expected_arch
+    - name: Check exact official database reference and platform before creation
+      ansible.builtin.command:
+        argv: [podman, image, inspect, "{{ db_image }}"]
+      register: image
+      changed_when: false
+    - ansible.builtin.assert:
+        that:
+          - db_image in details.RepoDigests
+          - (db.repository ~ '@' ~ db.platforms[expected_arch]) in details.RepoDigests
+          - details.Architecture == expected_arch
+      vars:
+        details: "{{ (image.stdout | from_json)[0] }}"
+    - when: trial_action == 'create'
+      block:
+        - name: Refuse collisions with existing storage or Pod names
+          ansible.builtin.command:
+            argv: [podman, "{{ item.kind }}", exists, "{{ item.name }}"]
+          loop:
+            - {kind: pod, name: "{{ instance }}"}
+            - {kind: volume, name: "{{ instance }}-database"}
+            - {kind: volume, name: "{{ instance }}-portal-data"}
+            - {kind: volume, name: "{{ instance }}-tools"}
+            - {kind: volume, name: "{{ instance }}-releases"}
+            - {kind: volume, name: "{{ instance }}-pg-socket"}
+            - {kind: volume, name: "{{ instance }}-engine-socket"}
+            - {kind: volume, name: "{{ instance }}-ee-socket"}
+          register: exists
+          changed_when: false
+          failed_when: exists.rc != 1
+        - ansible.builtin.file:
+            path: "{{ playbook_dir }}/.ansible"
+            state: directory
+            mode: '0700'
+        - ansible.builtin.command:
+            argv: [mkdir, -m, '0700', "{{ scratch_dir }}"]
+        - ansible.builtin.copy:
+            dest: "{{ scratch_dir }}/trial.yaml"
+            mode: '0600'
+            content: >-
+              {{ manifest | replace('name: aevp-lite', 'name: ' ~ instance)
+                 | replace('claimName: aevp-lite-', 'claimName: ' ~ instance ~ '-')
+                 | replace('hostPort: 8765', 'hostPort: 18765')
+                 | replace('localhost/aevp-field-ee:dev', 'localhost/aevp-field-ee:dev-trial')
+                 | replace('localhost/aevp-automation:dev', 'localhost/aevp-automation:dev-trial')
+                 | replace('localhost/aevp-lite:ubi10-dev', 'localhost/aevp-lite:ubi10-dev-trial')
+                 | replace('dev-trial', 'dev-' ~ trial_tag)
+                 | replace('18765', '38765' if ui_trial else '18765')
+                 | replace('8765 Standalone', '38765 Standalone' if ui_trial else '8765 Standalone')
+                 | replace('containerPort: 8765', 'containerPort: 38765' if ui_trial else 'containerPort: 8765') }}
+        - name: Refuse a trial using any ordinary development image or an unscoped volume
+          ansible.builtin.assert:
+            that:
+              - rendered.metadata.name == instance
+              - rendered.spec.containers | map(attribute='image') | list == ['localhost/aevp-field-ee:dev-' ~ trial_tag,'localhost/aevp-automation:dev-' ~ trial_tag,'localhost/aevp-lite:ubi10-dev-' ~ trial_tag,db_image]
+              - rendered.spec.volumes | map(attribute='name') | select('match', '^' ~ instance ~ '-') | list | length == 7
+              - rendered.spec.volumes[-1].persistentVolumeClaim.claimName == instance ~ '-tools'
+              - rendered.spec.volumes[-2].persistentVolumeClaim.claimName == instance ~ '-releases'
+              - rendered.spec.containers[2].ports == [{'hostIP':'127.0.0.1','hostPort':(38765 if ui_trial else 18765),'containerPort':(38765 if ui_trial else 8765)}]
+          vars:
+            rendered: "{{ lookup('file',scratch_dir ~ '/trial.yaml') | from_yaml }}"
+        - ansible.builtin.command:
+            argv: [podman, kube, play, "{{ scratch_dir }}/trial.yaml"]
+        - ansible.builtin.command:
+            argv: [podman, pod, inspect, --format, !unsafe '{{.Id}}', "{{ instance }}"]
+          register: deployed
+          changed_when: false
+        - ansible.builtin.copy:
+            dest: "{{ scratch_dir }}/id"
+            content: "{{ deployed.stdout }}"
+            mode: '0600'
+    - ansible.builtin.command:
+        argv: [podman, pod, inspect, --format, !unsafe '{{.Id}}', "{{ instance }}"]
+      changed_when: false
+      register: actual
+      failed_when: actual.stdout != lookup('file',scratch_dir ~ '/id')
+    - name: Record real rootless host summary for the isolated trial
+      when: trial_action in ['probe','restart']
+      ansible.builtin.command:
+        argv: [podman, exec, -i, "{{ instance }}-portal", python, backend/appliance.py]
+        stdin: "linux {{ h.arch }} {{ h.cpus }} {{ h.memTotal }} true {{ (host_info.stdout | from_json).version.Version }}"
+      vars:
+        h: "{{ (host_info.stdout | from_json).host }}"
+    - name: Import the one selected version twice with a verified cache hit
+      when: trial_action == 'cache'
+      block:
+        - ansible.builtin.command:
+            argv: [podman, run, --rm, --pull=never, --read-only, --network=none, --cap-drop=all,
+                   --security-opt=no-new-privileges, "--tmpfs=/tmp:rw,nosuid,nodev,mode=1777",
+                   -e, HOME=/tmp, -e, "AEVP_OCP={{ ocp }}",
+                   -v, "{{ instance }}-tools:/opt/ocp:U",
+                   -v, "{{ instance }}-releases:/opt/releases:ro", -e, AEVP_RELEASE_HOME=/opt/releases,
+                   -v, "{{ playbook_dir }}/artifacts/ocp/{{ ocp }}/{{ expected_arch }}:/media:ro,Z",
+                   --entrypoint=/opt/ee/bin/ansible-playbook, "localhost/aevp-field-ee:dev-{{ trial_tag }}", -i, "localhost,", /opt/check/cache.yml]
+          loop: [first, repeat]
+          register: imported
+          changed_when: "'changed=0' not in imported.stdout"
+          failed_when: imported.rc != 0 or (item == 'repeat' and 'changed=0' not in imported.stdout)
+    - name: Verify the published API and allow only a synthetic Local deployment
+      when: trial_action != 'cache' and not ui_trial
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/lite.py, "{{ instance }}", "{{ mode }}", "{{ scratch_dir }}"]
+        chdir: "{{ playbook_dir }}"
+      environment:
+        AEVP_TRIAL_VERSION: "{{ ocp | default('4.20.50') }}"
+      vars:
+        mode: "{{ 'empty' if trial_action in ['create','probe'] else trial_action }}"
+      register: check_api
+      changed_when: trial_action in ['run','interrupt']
+      failed_when: check_api.rc != 0
+    - ansible.builtin.debug:
+        var: check_api.stdout
+      when: trial_action != 'cache' and not ui_trial
+
+    - name: Check anonymous boundary on the isolated UI
+      ansible.builtin.uri:
+        url: http://127.0.0.1:38765/api/v1/workspace
+        use_proxy: false
+        status_code: 401
+      register: ui_ready
+      until: ui_ready.status == 401
+      retries: 45
+      delay: 2
+      when: ui_trial

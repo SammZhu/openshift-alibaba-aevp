@@ -4,6 +4,7 @@ import os
 from platform import machine
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -27,6 +28,7 @@ import native
 from controlplane import runtime
 
 ROOT = Path(__file__).resolve().parents[1]
+DEMO_FLEET = json.loads((ROOT / "fixtures/acm.json").read_text())
 BASELINE = json.loads((ROOT / "src/architecture.json").read_text())
 sys.path.insert(0, str(ROOT / "persistence"))
 import execution
@@ -36,7 +38,7 @@ from ledger import connect, contracts, projection  # noqa: E402
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
-    "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
+    "engineer": media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["save-group", "register", "review-cluster", "cancel", "retry", "discover", "initialize", "propose", "rollback", "run", "backup", "request-restore"],
     "reviewer": ["redrive-alert"] + media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "verify-restore", "reject-restore"],
 }
 
@@ -103,6 +105,8 @@ class Workspace:
             management["workspace"] = repairs.snapshot(db, self)
             if management["workspace"] and management["workspace"]["state"] != "Ready":
                 assessment["wizard"]["gate"]["rehearsal"] = False
+            groups = {uid: dict(label=label, revision=rev) for uid,label,rev in
+                      db.execute("SELECT uid,label,revision FROM fleet_groups")}
             registry = registration.inventory(db, self.account)
             queue = execution.list_tasks(db)
             jobs = projection(db)["jobs"]
@@ -125,7 +129,7 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
-        return dict(management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
+        return dict(fleetGroups=groups, demoFleet=DEMO_FLEET, management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
                     verdict="NOT_TESTED", liveEvidence=False)
@@ -151,6 +155,24 @@ class Workspace:
         if (action in ("run-deployment", "retry", "confirm-deployment") and os.environ.get("AEVP_APPLIANCE") == "1"
                 and repairs.guard.report(self.account)["state"] != "Ready"):
             raise Conflict()
+        if action == "save-group":
+            check(set(data) == {"uid","label","revision"})
+            uid, label, rev = data["uid"], data["label"], data["revision"]
+            check(isinstance(uid,str) and uid in {
+                row["metadata"]["uid"] for mode in ("shared","isolated")
+                for hub in DEMO_FLEET[mode] for row in hub["items"] if row["kind"]=="ManagedCluster"})
+            check(isinstance(label,str) and label == label.strip() and label.isprintable() and len(label)<=24)
+            check(type(rev) is int and 0 <= rev < 2**63-1)
+            with connect(self.database) as db:
+                if rev == 0:
+                    result = db.execute("""INSERT INTO fleet_groups(uid,label,revision,actor)
+                        VALUES (%s,%s,1,%s) ON CONFLICT DO NOTHING""",(uid,label,actor))
+                else:
+                    result = db.execute("""UPDATE fleet_groups SET label=%s,revision=revision+1,
+                        actor=%s,updated=now() WHERE uid=%s AND revision=%s""",(label,actor,uid,rev))
+                if result.rowcount != 1:
+                    raise Conflict()
+            return
         if action == "redrive-alert":
             with connect(self.database) as db:
                 return media_dispatch.redrive(db,self.account,data,actor)
@@ -284,6 +306,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != server.host or self.headers.get("Origin", server.origin) != server.origin:
             return self.reply(403, {"error": "origin"})
         assets = {"/": ("backend/portal.html", "text/html; charset=utf-8"),
+                  "/acm.js": ("src/acm.js", "text/javascript; charset=utf-8"),
+                  "/fleet.js": ("backend/fleet.js", "text/javascript; charset=utf-8"),
                   "/deploy.js": ("backend/deploy.js", "text/javascript; charset=utf-8"),
                   "/wizard.js": ("backend/wizard.js", "text/javascript; charset=utf-8"),
                   "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
@@ -364,12 +388,23 @@ class Portal(HTTPServer):
     def server_close(self):
         if getattr(self,'sso',None):
             self.sso.provider.close()
-        for space in getattr(self, "spaces", {}).values():
+        spaces = list(getattr(self, "spaces", {}).values())
+        for space in spaces:
+            if os.environ.get("AEVP_APPLIANCE") == "1":
+                space.worker.draining.set()
+            else:
+                space.worker.shutdown.set()
+            space.worker.wake.set()
+        for space in spaces:
             for replica in getattr(space,"replicas",[]):
                 replica.shutdown.set()
-            space.worker.shutdown.set()
-            space.worker.wake.set()
-            space.worker.join()
+            # Finish a claimed task before disconnecting the engine/database.
+            # Leave queued work untouched for the next process.
+            space.worker.join(timeout=80)
+            if space.worker.is_alive():
+                space.worker.shutdown.set()
+                space.worker.wake.set()
+                space.worker.join()
             for replica in getattr(space,"replicas",[]):
                 replica.join()
         super().server_close()
@@ -430,6 +465,15 @@ def rotate(server, lab):
 if __name__ == "__main__":
     os.umask(0o077)
     lab = Path(sys.argv[1])
+    stopping = False
+
+    def stop(signum, frame):
+        global stopping
+        stopping = True
+
+    if os.getenv("AEVP_APPLIANCE") == "1":
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
     sentinel = lab / "stop"
     sentinel.unlink(missing_ok=True)
     mode = sys.argv[4] if len(sys.argv) > 4 else None
@@ -437,7 +481,7 @@ if __name__ == "__main__":
             None if mode == "--sso" else mode, sso=mode == "--sso",
             tls=Path(sys.argv[5]) if len(sys.argv) == 6 else None) as server:
         try:
-            while not sentinel.exists():
+            while not stopping and not sentinel.exists():
                 if time.monotonic() >= server.expires:
                     if os.environ.get("AEVP_APPLIANCE") != "1" or server.oidc or server.sso:
                         break

@@ -1,0 +1,105 @@
+---
+- name: Manage an existing rootless Lite pod without replacing containers or volumes
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    user_home: "{{ lookup('env','HOME') }}"
+    service: "{{ lite_name }}.service"
+    unit: "{{ user_home }}/.config/systemd/user/{{ service }}"
+    owner_dir: "{{ user_home }}/.local/share/aevp-services/{{ lite_name }}"
+    adapter: "{{ owner_dir }}/manager.py"
+    identity: "# AEVP pod {{ lite_id }}"
+    current: "{{ lookup('file',playbook_dir ~ '/lite/manager.py') }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - lite_name is match('^aevp-(lite|n-[0-9a-f]{12})$')
+          - lite_id is match('^[0-9a-f]{64}$')
+          - lite_action in ['install','check','start','restart','stop','disable']
+          - user_home is match('^/[a-zA-Z0-9_./-]+$')
+    - ansible.builtin.command: id -un
+      register: owner
+      changed_when: false
+    - name: Validate non-root owner and exact pod membership
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, "{{ playbook_dir }}/lite/manager.py", check, "{{ lite_name }}", "{{ lite_id }}"]
+      changed_when: false
+    - name: Reject links and detect pre-existing files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop: ["{{ unit }}", "{{ owner_dir }}", "{{ adapter }}"]
+      register: files
+      failed_when: files.stat.islnk | default(false) or (files.stat.exists and files.stat.pw_name != owner.stdout)
+    - name: Refuse shadow units and systemd overrides
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, "{{ service }}", -p, FragmentPath, -p, DropInPaths]
+      register: origin
+      changed_when: false
+      failed_when: >-
+        origin.rc != 0 or 'DropInPaths=' not in origin.stdout_lines
+        or ('FragmentPath=' ~ (unit if files.results[0].stat.exists else '')) not in origin.stdout_lines
+    - name: Refuse to adopt any foreign or partial service
+      ansible.builtin.assert:
+        that:
+          - >-
+            (lite_action == 'install' and not files.results[0].stat.exists and not files.results[1].stat.exists)
+            or (files.results[0].stat.isreg | default(false) and files.results[2].stat.isreg | default(false)
+                and lookup('file',unit) == lookup('template','lite/service.j2') | trim
+                and lookup('file',adapter) == current)
+    - name: Require empty tenant queues for operator-initiated stops
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, "{{ adapter }}", idle, "{{ lite_name }}", "{{ lite_id }}"]
+      when: lite_action in ['restart','stop']
+      changed_when: false
+    - when: lite_action == 'install'
+      block:
+        - name: Require explicit consent for user-level boot persistence
+          ansible.builtin.assert:
+            that: enable_linger | default(false) | bool
+        - ansible.builtin.command:
+            argv: [loginctl, show-user, "{{ owner.stdout }}", -p, Linger, --value]
+          changed_when: false
+          register: linger
+        - ansible.builtin.command:
+            argv: [sudo, -n, loginctl, enable-linger, "{{ owner.stdout }}"]
+          when: linger.stdout != 'yes'
+        - ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+          loop: ["{{ owner_dir }}","{{ unit | dirname }}"]
+        - ansible.builtin.copy:
+            src: lite/manager.py
+            dest: "{{ adapter }}"
+            mode: '0600'
+        - ansible.builtin.template:
+            src: lite/service.j2
+            dest: "{{ unit }}"
+            mode: '0600'
+        - ansible.builtin.command:
+            argv: [systemd-analyze, --user, verify, "{{ unit }}"]
+          changed_when: false
+        - ansible.builtin.systemd_service:
+            scope: user
+            name: "{{ service }}"
+            daemon_reload: true
+            enabled: true
+            state: started
+    - name: Disable future automatic start without removing data or changing account linger
+      ansible.builtin.systemd_service:
+        scope: user
+        name: "{{ service }}"
+        enabled: false
+      when: lite_action == 'disable'
+    - ansible.builtin.systemd_service:
+        scope: user
+        name: "{{ service }}"
+        state: "{{ {'start':'started','restart':'restarted','stop':'stopped'}[lite_action] }}"
+      when: lite_action in ['start','restart','stop']
+    - name: Verify the running application independently of systemd status
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, "{{ adapter }}", ready, "{{ lite_name }}", "{{ lite_id }}"]
+      changed_when: false
+      when: lite_action in ['install','start','check','restart']

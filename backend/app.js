@@ -1,8 +1,8 @@
 'use strict'
-let key='', model=null, tab='overview', busy=false, timer
+let key='', model=null, tab='fleet', busy=false, timer
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const tabs={overview:'项目概览',quick:'快速开始',management:'环境就绪中心',media:'版本与介质',deploy:'集群部署',planning:'安装评估',platform:'集成中心',clusters:'集群注册',queue:'执行队列',repository:'配置仓库',jobs:'作业与发布',backups:'备份管理'}
+const tabs=labels
 const roles={viewer:'观察员',engineer:'工程师',reviewer:'复核员'}
 const states={Ready:'可申请',Requested:'待复核',Rejected:'已驳回',Verifying:'验证中',Verified:'已验证',Failed:'恢复失败'}
 function notify(message){
@@ -29,10 +29,11 @@ async function logout(){
   clearLogin()
 }
 function clearLogin(){
+  resetFleet()
   clearDeployment()
   model=null
   key=''
-  tab='overview'
+  tab='fleet'
   $('console').replaceChildren()
   $('console').hidden=true
   $('key').value=''
@@ -273,12 +274,11 @@ async function uploadPlan(action){
 function render(){
   $('signin').hidden=true
   $('console').hidden=false
-  $('console').innerHTML='<div class="shell"><aside><div class="brandmark">AEVP　/　PORTAL</div><nav>'+
-    Object.entries(tabs).map(([k,t])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+t+'</button>').join('')+
-    '</nav><div class="navend">PostgreSQL · Git<br>本机演练服务</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud</b>'+
-    '<div class="row">'+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
-    '<article><div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>'+({overview,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
+  $('console').innerHTML='<div class="shell"><aside>'+navigation()+
+    '<div class="navend">OpenShift · 按集群选择<br>离线演练 · Hub 未连接</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud　/　工程验证门户</b>'+
+    '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
+    '<article>'+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
+    '<button data-refresh>刷新数据</button></div>')+({fleet,groups,snapshot,runs,reports,overview,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
 }
 async function request(action='workspace',data,nextTab,probe=false){
   if(busy)return
@@ -336,11 +336,16 @@ $('console').onclick=e=>{
     setTimeout(()=>URL.revokeObjectURL(a.href),1000)
     return
   }
+  if(fleetClick(b))return
   if(b.dataset.deploy)return deploymentAction(b)
   if(b.id==='logout')return logout()
   if(b.hasAttribute('data-refresh'))return request()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   const {action,value}=b.dataset, {head,proposal}=model.repository
+  if(action==='save-group'){
+    const input=b.closest('label').querySelector('input')
+    return request(action,{uid:value,label:input.value.trim(),revision:model.fleetGroups[value]?.revision||0})
+  }
   if(action==='redrive-alert'){
     if(!confirm('已核对网关与订阅目标，允许该队首按原幂等键开启下一轮有限重试？'))return
     return request(action,{id:value})

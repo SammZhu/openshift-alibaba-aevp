@@ -220,16 +220,17 @@ class Worker(threading.Thread):
         super().__init__(daemon=True)
         self.space, self.validators = space, validators
         self.shutdown = threading.Event()
+        self.draining = threading.Event()
         self.wake = threading.Event()
         self.lock = threading.Lock()
         self.node = secrets.token_hex(8)
         self.claim = None
 
     def run(self):
-        while not self.shutdown.is_set():
+        while not self.shutdown.is_set() and not self.draining.is_set():
             self.wake.wait(timeout=2)
             self.wake.clear()
-            while not self.shutdown.is_set():
+            while not self.shutdown.is_set() and not self.draining.is_set():
                 try:
                     if not self.take_one():
                         break
@@ -242,7 +243,7 @@ class Worker(threading.Thread):
         with connect(self.space.database) as owner:
             owner.autocommit = True
             with self.lock, owner.transaction():
-                if not owner.execute("SELECT pg_try_advisory_lock(871401)").fetchone()[0]:
+                if self.draining.is_set() or not owner.execute("SELECT pg_try_advisory_lock(871401)").fetchone()[0]:
                     return False
                 recover(owner)
                 row = owner.execute("""SELECT id,kind,target,request_key,payload FROM executions

@@ -9,7 +9,7 @@ function versionInfo(x){
   const t=x.toolchain
   return t?'OpenShift '+esc(x.version)+' · 目标 '+esc(x.targetArch)+' · 工具 '+esc(t.arch)+' / kubectl '+esc(t.versions.kubectl)+' · '+(t.mode==='Cache'?'缓存已校验':'仅目录模拟')+' · '+esc(t.digest.slice(0,12)):'旧计划 · 请重新复算'
 }
-const deployNames=['选择环境','配置集群','核对与送审','执行与验收']
+const deployNames=['选择环境','选择版本','集群资源','网络与存储','环境评估','安装介质','冻结与审批','执行安装','验收报告']
 const deployStatus={Queued:'等待执行',Running:'执行中',Succeeded:'模拟通过',Failed:'失败',Cancelled:'已取消',Cancelling:'取消中',Reconciling:'待对账'}
 const depButton=(cmd,label,value='',primary=false,disabled=false)=>
   '<button data-deploy="'+cmd+'" data-id="'+esc(value)+'" class="'+(primary?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>'
@@ -75,7 +75,7 @@ function deploy(){
     if(busy||document.querySelector('article details[open]'))return setTimeout(poll,2000)
     request()
   },2000)
-  const status=editing?step:active?3:pending.some(r=>r.current&&r.state!=='Rejected')?2:p.deployments.length?3:0
+  const status=editing?step:active?7:pending.some(r=>r.current&&r.state!=='Rejected')?6:p.deployments.length?8:0
   const header='<section class="panel deployHero"><div class="space"><div><small>OPENSHIFT　/　离线演练</small>'+
     '<h2>从环境规划到集群交付</h2><p>不会连接真实云或 AAP。新集群无需预先纳管。</p></div>'+
     (engineer&&!editing&&gate.rehearsal?depButton('new','＋ 新建部署','',true):'')+'</div>'+
@@ -84,15 +84,17 @@ function deploy(){
     '<p>alibaba-openshift '+esc(pins.source.slice(0,10))+'　·　CAPI '+esc(pins.core)+' / CAPA '+esc(pins.capa.tag)+'　·　CSI Operator '+esc(pins.csi.tag)+'　·　CCM '+esc(pins.ccm)+'</p>'+
     '<details><summary>核对来源与公有云镜像摘要</summary><pre>'+esc(JSON.stringify(pins,null,2))+'</pre></details></section>'
   if(editing&&engineer){
-    const content=step===0?selectEnvironments(p):step===1?configureTarget(p):
+    const content=step===0?selectEnvironments(p):step<=3?configureTarget(p):
+      step===4?'<h2>检查授权与剩余容量</h2>'+consumption()+draft.clusters.map(x=>'<p>'+esc(x.name)+' · '+(p.references.some(r=>r.slot===x.slot+'/lab'&&r.state==='Active')?'已授权':'待签发授权')+'</p>').join('')+'<p>下一步核对工具后，由服务端复算峰值与预算。</p>':
+      step===5?'<h2>核对安装介质</h2>'+draft.clusters.map(x=>'<div class="entry"><b>'+esc(x.name)+'</b>'+esc(x.version)+' · '+esc(x.targetArch)+' · '+esc(cacheLabel[p.wizard.releases[x.version]]||'未选择')+'</div>').join(''):
       selected?reviewDraft(selected,p):'<p>历史已更新，请返回复算。</p>'
-    return header+'<section class="panel deployForm">'+content+'<div class="space deployFoot">'+
+    return header+'<div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
       depButton('exit','返回部署中心')+'<div class="row">'+(step>0?depButton('back','上一步'):'')+
       (step===0?depButton('next','配置集群 →','',true,!draft.clusters.length):
-       step===1?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track
+       step<5?depButton('next','下一步 · '+deployNames[step+1]+' →','',true):step===5?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track
   }
   const ready=p.inventory?.fresh&&p.inventory.collected
-  return mode+header+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
+  return mode+header+(p.deployments.length?'<div class="note space">查看部署结果<button data-tab="runs">执行中心 →</button><button data-tab="reports">验收报告 →</button></div>':'')+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
     '<button data-tab="planning">授权与预算设置 →</button></div><div class="numbers">'+
     [['受控库存',ready?'有效':'待采集'],['项目可用预算',cost(p.budget.monthlyFen-p.reserved.monthlyFen)],['待审批',pending.filter(r=>!r.state||r.state==='Pending').length]].map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'+
     '<p>复核员在「安装评估」签发各目标的 lab 授权并设置预算，工程师采集库存后即可配置。</p>'+
@@ -126,11 +128,12 @@ function mediaNeed(p,x,domain){
 function configureTarget(p){
   const x=draft.clusters[activeDraft], priv=privateSlot(x)
   const available=Object.keys(p.wizard.releases).filter(v=>!mediaReason(p.wizard,v,x.targetArch,priv?'apsara':'public'))
-  const field=(k,label,choices,names={})=>'<label>'+label+selectBox('dep-'+k,choices,x[k],names)+'</label>'
+  const fields=[[],['version','targetArch','executor'],['region','method','zone','rep','model','size'],['network','domain','net','disk','nas','ccm','verify']]
+  const field=(k,label,choices,names={})=>!fields[step].includes(k)?'':'<label>'+label+selectBox('dep-'+k,choices,x[k],names)+'</label>'
   const toggle=(k,label)=>field(k,label,[true,false],{true:'启用',false:'停用'})
   return '<div class="row">'+draft.clusters.map((y,i)=>depButton('target',y.slot,i,i===activeDraft)).join('')+'</div>'+
     '<h2>'+cloudLabel(x)+' · '+(x.version?'OpenShift '+esc(x.version):'选择 OpenShift 版本')+'</h2><p>授权引用 '+esc(x.slot)+'/lab　·　3 个控制节点　·　内网镜像</p>'+
-    '<div class="depGrid"><label>集群名称<input id="dep-name" maxlength="24" value="'+esc(x.name)+'"></label>'+
+    '<div class="depGrid">'+(step===2?'<label>集群名称<input id="dep-name" maxlength="24" value="'+esc(x.name)+'"></label>':'')+
     field('targetArch','目标集群架构',p.wizard.architectures)+
     field('version','OpenShift 版本',['',...available],{'':'请选择版本',...Object.fromEntries(Object.entries(p.wizard.releases).map(([v,s])=>[v,v+' · '+lifecycle[p.wizard.media.matrix[v]?.state]+' · '+cacheLabel[s]]))})+
     field('executor','执行方式',['Local','AAP'],{Local:'Local · 独立 Ansible',AAP:'AAP · 工作流模拟'})+
@@ -275,7 +278,10 @@ async function deploymentAction(b){
   }
   if(cmd==='target')activeDraft=Number(id)
   if(cmd==='back')step--
-  if(cmd==='next')step++
+  if(cmd==='next'){
+    if(step===1&&draft.clusters.some(x=>!x.version))return notify('请为每个集群选择 OpenShift 版本。')
+    step++
+  }
   if(cmd==='assess'){
     if(draft.clusters.some(x=>!x.version))return notify('请为每个集群选择 OpenShift 版本。')
     if(draft.clusters.some(x=>mediaReason(p.wizard,x.version,x.targetArch,privateSlot(x)?'apsara':'public')))return notify('版本不可用，请在版本与介质中心检查兼容性。')
@@ -289,7 +295,7 @@ async function deploymentAction(b){
     const match=model.planning.history.find(h=>h.wizard&&h.wizard.hubMode===draft.hubMode&&
       h.wizard.clusters.length===draft.clusters.length&&h.wizard.clusters.every((c,i)=>equal(c,draft.clusters[i]))&&h.current)
     if(!match)return notify('未找到最新复算结果，请刷新后重试。')
-    submitted=match.digest;step=2
+    submitted=match.digest;step=6
   }
   if(cmd==='freeze'){
     const prev=model

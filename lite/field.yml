@@ -49,12 +49,12 @@
         mode: '0644'
     - name: Add the verified native tools to the standalone EE
       ansible.builtin.command:
-        argv: [podman, build, --pull=never, --layers, --label, "io.aevp.revision={{ revision.stdout }}", -t, localhost/aevp-field-ee:dev, "{{ field_build.path }}"]
+        argv: [podman, build, --pull=never, --layers, --build-arg, "INSTALL_IMAGE=localhost/aevp-install-ee:dev{{ suffix }}", --label, "io.aevp.revision={{ revision.stdout }}", -t, "localhost/aevp-field-ee:dev{{ suffix }}", "{{ field_build.path }}"]
     - name: Check all version commands without network, elevated privileges or host mounts
       ansible.builtin.command:
         argv: [podman, run, --rm, --network=none, --pull=never, --read-only, --cap-drop=all,
                --security-opt=no-new-privileges, "--tmpfs=/tmp:rw,nosuid,nodev,mode=1777",
-               --entrypoint=/opt/ee/bin/python, localhost/aevp-field-ee:dev, -I, -B, /opt/check/field_tools.py, verify]
+               --entrypoint=/opt/ee/bin/python, "localhost/aevp-field-ee:dev{{ suffix }}", -I, -B, /opt/check/field_tools.py, verify]
       changed_when: false
   always:
     - ansible.builtin.file:

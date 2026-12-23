@@ -71,3 +71,17 @@ small{color:var(--muted)}
 .dispatch{padding:14px;border:1px solid #d8e4ef;border-radius:8px;background:#f6f9fc;margin:12px 0}
 .dispatch progress{display:block;width:100%;accent-color:#1166ba;height:9px}
 .dispatch small{display:block;margin-top:8px}
+#console .brand svg{color:#ff785b}
+#console aside{position:sticky;top:0;height:100vh;overflow:auto;gap:4px}
+#console aside button{margin:1px 0;padding:10px 12px}
+#console .filters{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:12px 0}
+.filters select{display:block;width:100%;margin-top:6px}
+#console .flush{padding:0}
+#console .cluster label{cursor:pointer}
+#console .board .cluster{padding:13px}
+#console .bucket{gap:12px}
+#console .cluster .hint{margin-top:12px}
+#console .cluster .meta{margin-top:10px}
+#console .board{padding:20px 12px}
+@media(max-width:850px){#console aside{position:static;height:auto}#console .branches,#console .filters{grid-template-columns:1fr}#console .shell{grid-template-columns:1fr}#console nav{grid-template-columns:repeat(2,1fr)}#console .cap{grid-column:1/-1}}
+.deployPath{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}.deployPath span{display:grid;gap:4px}.deployPath b{color:#86caff}.deployPath .here b{color:#144c87}

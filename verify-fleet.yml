@@ -1,0 +1,46 @@
+---
+- name: Validate Lite fleet in Chrome through a dedicated localhost tunnel
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - trial_id is match('^[a-f0-9]{12}$')
+          - ui_node is match('^[A-Za-z0-9][A-Za-z0-9_-]+$')
+          - ui_bastion is not defined or ui_bastion is match('^[A-Za-z0-9][A-Za-z0-9_-]+$')
+          - ui_bastion is not defined or ui_fingerprint is match('^SHA256:[A-Za-z0-9+/]{43}$')
+          - ui_action in ['recheck','simulate','delivery']
+          - ui_action == 'recheck' or confirm_trial | default('') == trial_id
+    - name: Verify exact Pod and published port before passing tokens directly to Chrome test
+      ansible.builtin.shell: |
+        set -eo pipefail
+        {% if ui_bastion is defined %}
+        ssh -T {{ ("-F " ~ (ui_ssh_config | quote)) if ui_ssh_config is defined else "" }} -o ForwardAgent=no -o BatchMode=yes -o StrictHostKeyChecking=yes "{{ ui_bastion }}" '
+          set -e
+          key=$(ssh-keyscan -T 6 -t ed25519 "{{ ui_node }}" 2>/dev/null)
+          test "$(echo "$key" | ssh-keygen -lf - | cut -d " " -f 2)" = "{{ ui_fingerprint }}"
+          exec ssh -T -o ForwardAgent=no -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 -o "KnownHostsCommand=/usr/bin/echo $key" \
+            -o UpdateHostKeys=no "{{ ui_node }}" bash -s
+        ' <<'CHECK' |
+        {% else %}
+        ssh -T {{ ("-F " ~ (ui_ssh_config | quote)) if ui_ssh_config is defined else "" }} -o ForwardAgent=no -o BatchMode=yes -o StrictHostKeyChecking=yes "{{ ui_node }}" bash -s <<'CHECK' |
+        {% endif %}
+          set -e
+          pod=aevp-n-{{ trial_id }}
+          test "$(podman pod inspect --format "{% raw %}{{.Id}}{% endraw %}" "$pod")" = "$(cat "$HOME/aevp-p0-lab/ui9/.ansible/$pod/id")"
+          test "$(podman inspect --format "{% raw %}{{.Config.Image}}{% endraw %}" "$pod-portal")" = localhost/aevp-lite:ubi10-dev-ui9
+          podman port "$pod-portal" 38765/tcp | grep -qx "127[.]0[.]0[.]1:38765" >/dev/null
+          podman exec "$pod-portal" python -c 'import json,sys
+        roles = ["viewer"] if sys.argv[1]=="recheck" else ["engineer","reviewer"]
+        keys=json.load(open("artifacts/web/sessions.json"))["north"]
+        print(json.dumps({"north":{role:keys[role] for role in roles}}))' "{{ ui_action }}"
+        CHECK
+          {{ ansible_playbook_python | quote }} tests/fleet_browser.py {{ '--recheck' if ui_action == 'recheck' else '--delivery' if ui_action == 'delivery' else '' }}
+      args:
+        executable: /bin/bash
+        chdir: "{{ playbook_dir }}"
+      changed_when: ui_action != 'recheck'
+      no_log: true

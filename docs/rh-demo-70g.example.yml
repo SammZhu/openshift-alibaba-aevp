@@ -1,0 +1,14 @@
+---
+# Synthetic example only. Replace every reading before using source: observed.
+lite_sizing:
+  source: example
+  scope: startup
+  cpus: 8
+  memory_total_kib: 15728640
+  memory_available_kib: 12582912
+  kit_bytes: 1073741824
+  # Group roles by decimal stat -c %d. Use available bytes, not the 70 GiB disk size.
+  filesystems:
+    - device: "101"
+      roles: [system, kit, graph, volumes, temp]
+      available_bytes: 47244640256

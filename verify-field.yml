@@ -4,6 +4,11 @@
   gather_facts: false
   connection: local
   tasks:
+    - name: Validate rootless service membership and clean shutdown without Podman
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/lite_lifecycle.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
     - name: Reject malformed media, stale confirmations, replacement and link traversal
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", tests/field_contract.py]

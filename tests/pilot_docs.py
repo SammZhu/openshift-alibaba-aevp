@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import shlex
+import subprocess
 import yaml
 
 root=Path(__file__).resolve().parents[1]
@@ -12,7 +13,7 @@ actions=set(yaml.safe_load(line.partition(" in ")[2]))
 seen=set()
 order=[]
 for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" for name in
-        ("OPERATIONS","REBUILD-EVIDENCE","DEMO-REBUILD","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
+        ("OPERATIONS","RH-DEMO-70G","REBUILD-EVIDENCE","DEMO-REBUILD","PILOT-READINESS","MEDIA-TAKEOVER","MEDIA-OPERATIONS","MEDIA-RESILIENCE","MEDIA-ASSURANCE","MEDIA-CONTINUITY","MEDIA-RECOVERY","MEDIA-POOL","MEDIA-BATCH","MEDIA-SYNC","OPERATOR-MEDIA","MEDIA-CACHE","RELEASES","ACCESS","CLOSURE","SITE","DISPATCH","CONTINUITY","READINESS","PILOT","FIELD")]:
     doc=(root/path).read_text()
     for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```",doc,re.M|re.S):
         for raw in block.replace("\\\n"," ").splitlines():
@@ -175,4 +176,62 @@ assert set(options)=={"media_tenant","public_replica","apsara_replica","public_d
                      "handoff_trust","remedy_trust","remedy_request","remedy_approval","remedy_destination"}
 assert any({"media_rounds=2","media_cut=true","media_mib=16","verify-operator-media.yml"}<=args for args in commands)
 assert sample["backlog"]["attempts"]==10 and "Checkpoint" in sample["subscriptions"]["oncall"]
+compact=(root/"docs/RH-DEMO-70G.md").read_text()
+for entry in ("README.md","docs/OPERATIONS.md","docs/LITE.md","lite/README.md","docs/PILOT-READINESS.md","docs/DEMO-REBUILD.md","docs/REBUILD-EVIDENCE.md"):
+    assert "RH-DEMO-70G.md" in (root/entry).read_text(),entry
+compact_calls=[shlex.split(line) for line in compact.splitlines() if line.startswith("ansible-playbook ")]
+assert compact_calls==[["ansible-playbook","-i","localhost,","demo-lite-sizing.yml","-e",spec]
+                       for spec in ("@docs/rh-demo-70g.example.yml","@$SIZING")]
+manifest=yaml.safe_load((root/"lite/aevp-lite.yaml").read_text())["spec"]
+for block in re.findall(r"\x60{3}sh\n(.*?)\x60{3}",compact,re.S):
+    subprocess.run(["bash","-n"],input=block,text=True,check=True)
+lock=yaml.safe_load((root/"standalone/postgresql.yml").read_text())
+pg_ref=lock["repository"]+"@"+lock["index"]
+pg_images=[c["image"] for c in manifest["initContainers"]+manifest["containers"] if c["name"] in ("pg-socket","pg16")]
+assert pg_images==[pg_ref,pg_ref]
+extract,=[line for line in compact.splitlines() if line.startswith('PG_IMAGE="$(')]
+assert shlex.split(extract[len('PG_IMAGE="$('):-2])==[
+    "awk",r'$1=="image:" && $2 ~ /^registry[.]redhat[.]io\/rhel9\/postgresql-16@sha256:/ {print $2}',
+    "aevp-lite.yaml","|","sort","-u"]
+portal=next(c for c in manifest["containers"] if c["name"]=="portal")
+assert portal["ports"]==[dict(hostIP="127.0.0.1",hostPort=8765,containerPort=8765)]
+assert 'ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 "$DEMO"' in compact
+ssh_calls=[shlex.split(line) for line in compact.replace(chr(92)+chr(10)," ").splitlines() if line.startswith("ssh ")]
+first_contact,=[cmd for cmd in ssh_calls if "StrictHostKeyChecking=ask" in cmd]
+assert first_contact[-1]=="node" and {"HostKeyAlgorithms=ssh-ed25519","ForwardAgent=no",
+    "PreferredAuthentications=publickey","UpdateHostKeys=no"}<=set(first_contact)
+assert "rpm -q podman" in compact
+assert ["ssh","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ForwardAgent=no","node"] in ssh_calls
+jump,=[cmd for cmd in ssh_calls if "-J" in cmd]
+assert jump==["ssh","-J","rh-demo-bastion","-N","-o","ForwardAgent=no","-o","ExitOnForwardFailure=yes",
+              "-L","127.0.0.1:8765:127.0.0.1:8765","rh-demo-node"]
+assert "{{json .RepoDigests}}" in compact and 'podman run --rm --network=none --pull=never --entrypoint=/usr/bin/postgres "$PG_IMAGE" --version' in compact
+assert 'mktemp -d /tmp/aevp-portal.XXXXXXXX' in compact
+assert '-L "$SOCK_DIR/port:127.0.0.1:8765" node' in compact
+assert '-L "127.0.0.1:8765:$SOCKET_PATH" rh-demo-bastion' in compact
+assert "/api/v1/workspace" in compact and "401" in compact
+kit_readme=(root/"lite/README.md").read_text()
+assert kit_readme.index("podman pod stop -t 30 aevp-lite") < kit_readme.index("podman ps -a --pod --filter pod=aevp-lite") < kit_readme.index("podman pod start aevp-lite")
+for block in re.findall(r"\x60{3}sh\n(.*?)\x60{3}",kit_readme,re.S):
+    subprocess.run(["bash","-n"],input=block,text=True,check=True)
+assert "podman kube down" not in compact and "podman system prune" not in compact
+lifecycle=(root/"docs/LITE-LIFECYCLE.md").read_text()
+for entry in ("README.md","docs/OPERATIONS.md","docs/LITE.md","docs/RH-DEMO-70G.md","lite/README.md"):
+    assert "LITE-LIFECYCLE.md" in (root/entry).read_text()
+for block in re.findall(r"`{3}sh\n(.*?)`{3}",lifecycle,re.S):
+    subprocess.run(["bash","-n"],input=block,text=True,check=True)
+commands=[shlex.split(line) for line in lifecycle.splitlines() if line.startswith("ansible-playbook ")]
+assert all(cmd[:3]==["ansible-playbook","-i","localhost,"] for cmd in commands)
+assert [cmd[3] for cmd in commands]==["lite-build.yml"]+["lite-trial.yml"]*2+["lite-service.yml"]*2+[
+    "ocp-media.yml"]*2+["lite-trial.yml"]*3+["lite-service.yml","lite-trial.yml"]
+assert {"lite_trial=true","projects_root=$PROJECTS_ROOT"}<=set(commands[0])
+for i,action in zip((1,2,7,8,9,11),("create","probe","cache","run","interrupt","restart")):
+    assert {"trial_id=$TRIAL_ID","expected_arch=amd64","trial_action="+action}<=set(commands[i])
+    assert i<7 or "ocp=4.20.50" in commands[i]
+for i,action in zip((3,4,10),("install","check","restart")):
+    assert {"lite_name=$INSTANCE","lite_id=$POD_ID","lite_action="+action}<=set(commands[i])
+assert "enable_linger=true" in commands[3]
+for i in (5,6):
+    assert {"tool_arch=amd64","ocp=4.20.50","fetch_tools=false"}<=set(commands[i])
+    assert ("media_seed=$SEED" in commands[i])==(i==5)
 print("PASS: documented playbooks and",len(actions),"field actions")

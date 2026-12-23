@@ -4,19 +4,17 @@
 
 多集群批次、后台审批和复用在源码工作区按 docs/MEDIA-BATCH.md 操作。源端载荷准备参见 docs/MEDIA-SYNC.md。Lite 包不分发 oc-mirror、发行载荷或工作 Job。未挂接签名索引时安装向导的镜像缺口待核实。
 
-首次 RH Demo 试点的离线复算和独立监控由准备机按源码仓库 docs/PILOT-READINESS.md 执行。准备机按 docs/DEMO-REBUILD.md 复核同版交付包，导入前按 docs/REBUILD-EVIDENCE.md 验证独立来源签章。重建前重新验证数据库镜像可用并保存应保留的证据，新 Pod 不会恢复原数据库或密钥。交付目录不包含这些源码操作入口。运行机仍按下文启动。
+首次 RH Demo 联调若为 RHEL 9、8 vCPU、16 GB RAM、70 GiB 总盘，先由工作站按源码仓库 docs/RH-DEMO-70G.md 复算实际可用容量。空缓存首启先验四服务、登录、主机摘要和同 Pod 重启。需演练部署时再导入一套工具。远程访问用 SSH 转发工作站 127.0.0.1:8765 到运行机 127.0.0.1:8765，不开放公网端口。完整介质与云端规划、独立监控按 docs/PILOT-READINESS.md 执行。准备机按 docs/DEMO-REBUILD.md 复核同版交付包，导入前按 docs/REBUILD-EVIDENCE.md 验证独立来源签章。重建前重新验证数据库镜像可用并保存应保留的证据，新 Pod 不会恢复原数据库或密钥。交付目录不包含这些源码操作入口。运行机仍按下文启动。
 
 ## 加载
 
 确认 8765 未占用，当前用户没有同名 Pod、卷、容器和需要保留的同名开发标签。先从独立可信渠道确认 SHA256SUMS，再在交付目录逐条执行。任一步骤失败即停止。数据库不随包分发，需经授权访问 registry.redhat.io 或事先在同一个 Podman 存储中缓存清单指定的数据库摘要。没有公开镜像回退。
 
 ```sh
-sha256sum -c SHA256SUMS
-podman load -i lite.tar
-podman login registry.redhat.io
+sha256sum -c SHA256SUMS && podman load -i lite.tar
 ```
 
-已有授权缓存可跳过登录。准备机已完成本地构建时无需导入，在仓库 lite 目录进行下一步。
+已有授权缓存时核实锁定摘要可用。需要联网且已获授权时在私有终端运行 `podman login registry.redhat.io`，按源码仓库 docs/RH-DEMO-70G.md 第三节核对平台和摘要。准备机已完成本地构建时无需导入，在仓库 lite 目录进行下一步。
 
 ## 启动
 
@@ -26,7 +24,7 @@ podman ps -a --pod
 podman logs --tail 15 aevp-lite-portal
 ```
 
-等待 Portal 完成租户迁移，日志进入 Serve 阶段后打开 http://127.0.0.1:8765/ 。仅限本机可信单用户，未启用 TLS 和外部路由。首次启动可能需要等待数据库。四个容器都应保持运行。仅在私有终端查看 north 工程师的一小时演练令牌，服务持续运行，到期或重启请重新读取。需要复核时将 engineer 换为 reviewer。不要将令牌写入日志或聊天。
+等待 Portal 完成租户迁移。使用 `curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/api/v1/workspace` 确认匿名工作区请求返回 401 后打开 http://127.0.0.1:8765/ 。仅限本机可信单用户，未启用 TLS 和外部路由。首次启动可能需要等待数据库。四个容器都应保持运行。仅在私有终端查看 north 工程师的一小时演练令牌，服务持续运行，到期或重启请重新读取。需要复核时将 engineer 换为 reviewer。不要将令牌写入日志或聊天。
 
 ```sh
 podman exec aevp-lite-portal python -c 'import json; print(json.load(open("artifacts/web/sessions.json"))["north"]["engineer"])'
@@ -40,7 +38,7 @@ podman exec aevp-lite-portal python -c 'import json; print(json.load(open("artif
 podman info --format '{{.Host.OS}} {{.Host.Arch}} {{.Host.CPUs}} {{.Host.MemTotal}} {{.Host.Security.Rootless}} {{.Version.Version}}' | podman exec -i aevp-lite-portal python backend/appliance.py
 ```
 
-核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「集群部署」选择版本并按下节准备工具后演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
+核对数据库、工作目录、引擎、执行环境和三仓索引，导出就绪报告。在「快速开始」初始化 Lite。「安装评估」使用模拟授权和库存，在「安装向导」选择版本并按下节准备工具后演练 Local。无需 ACM、GitOps 或 AAP。仅执行离线检查，结果为 NOT_TESTED。禁止输入客户凭据或挂载云端工作目录。
 
 ## 导入已批准的目录
 
@@ -59,7 +57,7 @@ podman run --rm --pull=never --read-only --network=none --cap-drop=all \
 
 ## 按版本导入工具
 
-基础镜像内置 aliyun 3.3.15，空缓存可启动。首次启动 Podman 会使用独立命名卷 aevp-lite-tools。常驻 EE 只读挂载。不要与其他项目共用该卷。在「集群部署 → 新建部署 → 配置集群」为每个目标选择架构和 OpenShift 补丁版本。4.20.49 和 4.20.50 为本批演练目录。根据界面显示的**执行架构**准备工具。目标集群架构另用于核对目标介质，实机交接仅限 AMD64。
+基础镜像内置 aliyun 3.3.15，空缓存可启动。首次启动 Podman 会使用独立命名卷 aevp-lite-tools。常驻 EE 只读挂载。不要与其他项目共用该卷。在「安装向导 → 新建部署 → 配置集群」为每个目标选择架构和 OpenShift 补丁版本。4.20.49 和 4.20.50 为本批演练目录。根据界面显示的**执行架构**准备工具。目标集群架构另用于核对目标介质，实机交接仅限 AMD64。
 
 准备机管理员可在本地缓存中复用已核验的归档。向运行机移交独立副本，不要直接对准备机缓存或原有硬链接执行 SELinux 重标记。准备机管理员按所选版本提供 ocp/版本/执行架构 目录，内含同版 openshift-client-linux-版本.tar.gz 和 openshift-install-linux-版本.tar.gz。该目录与 lite.tar 同级，单独传输，不在基础包校验清单中。容器内按可信目录校验。确保目录可遍历、归档可读且无其他数据。使用专用副本，挂载选项 Z 会重新标记其 SELinux 标签。
 
@@ -123,15 +121,24 @@ aevp_manage_space plan
 
 ## 停止、恢复及移除
 
+已配置用户服务时，按源码仓库 docs/LITE-LIFECYCLE.md 使用 lite-service.yml 管理启停，不执行下方命令。以下仅供没有用户服务的独立交付包手动操作。
+
 停止后可恢复同一 Pod，重新获取令牌并查看历史。先等待队列结束。数据库或引擎故障时查看对应组件日志，核对状态和摘要，禁止通过替换数据库或绕过审批恢复。
 
 ```sh
 podman logs --tail 15 aevp-lite-pg16
 podman logs --tail 15 aevp-lite-engine
 podman logs --tail 15 aevp-lite-ee
-podman pod stop aevp-lite
+podman stop -t 110 aevp-lite-portal
+podman stop -t 110 aevp-lite-engine
+podman stop -t 110 aevp-lite-ee
+podman stop -t 110 aevp-lite-pg16
+podman pod stop -t 30 aevp-lite
+podman ps -a --pod --filter pod=aevp-lite
 podman pod start aevp-lite
 ```
+
+逐条执行并记录停止后的退出码。出现 SIGKILL 或 137 时记录异常停机，复核数据库退出、剩余任务和证据后再恢复。重新登录并核对历史。服务恢复与优雅退出分别判定。
 
 仅在确认演练结果已导出且可丢弃所有项目、数据库和密钥后，在原目录移除整个临时实例。此操作无法恢复，也不会清理任何外部云资源。
 
