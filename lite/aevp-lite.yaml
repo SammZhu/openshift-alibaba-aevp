@@ -63,7 +63,11 @@ spec:
         runAsGroup: 1001
         allowPrivilegeEscalation: false
         capabilities: {drop: [ALL]}
-      command: [ansible-playbook, -i, "localhost,", backend/lite-init.yml]
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          ansible-playbook -i localhost, backend/lite-init.yml -e lite_init_only=true
+          exec /opt/venv/bin/python -E -B backend/server.py /opt/aevp/artifacts/web 8765 Standalone
       env:
         - {name: AEVP_RELEASE_HOME, value: /opt/releases}
         - {name: AEVP_APPLIANCE, value: "1"}

@@ -4,6 +4,7 @@ import os
 from platform import machine
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -364,12 +365,23 @@ class Portal(HTTPServer):
     def server_close(self):
         if getattr(self,'sso',None):
             self.sso.provider.close()
-        for space in getattr(self, "spaces", {}).values():
+        spaces = list(getattr(self, "spaces", {}).values())
+        for space in spaces:
+            if os.environ.get("AEVP_APPLIANCE") == "1":
+                space.worker.draining.set()
+            else:
+                space.worker.shutdown.set()
+            space.worker.wake.set()
+        for space in spaces:
             for replica in getattr(space,"replicas",[]):
                 replica.shutdown.set()
-            space.worker.shutdown.set()
-            space.worker.wake.set()
-            space.worker.join()
+            # Finish a claimed task before disconnecting the engine/database.
+            # Leave queued work untouched for the next process.
+            space.worker.join(timeout=80)
+            if space.worker.is_alive():
+                space.worker.shutdown.set()
+                space.worker.wake.set()
+                space.worker.join()
             for replica in getattr(space,"replicas",[]):
                 replica.join()
         super().server_close()
@@ -430,6 +442,15 @@ def rotate(server, lab):
 if __name__ == "__main__":
     os.umask(0o077)
     lab = Path(sys.argv[1])
+    stopping = False
+
+    def stop(signum, frame):
+        global stopping
+        stopping = True
+
+    if os.getenv("AEVP_APPLIANCE") == "1":
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
     sentinel = lab / "stop"
     sentinel.unlink(missing_ok=True)
     mode = sys.argv[4] if len(sys.argv) > 4 else None
@@ -437,7 +458,7 @@ if __name__ == "__main__":
             None if mode == "--sso" else mode, sso=mode == "--sso",
             tls=Path(sys.argv[5]) if len(sys.argv) == 6 else None) as server:
         try:
-            while not sentinel.exists():
+            while not stopping and not sentinel.exists():
                 if time.monotonic() >= server.expires:
                     if os.environ.get("AEVP_APPLIANCE") != "1" or server.oidc or server.sso:
                         break

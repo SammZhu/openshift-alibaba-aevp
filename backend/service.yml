@@ -56,6 +56,9 @@
       - "{{ 'SSO lab only. Use browser login.' if sso_lab | default(false) | bool else 'OIDC lab only. No local sessions.' if oidc_config is defined else 'Use the one-hour sessions in ' ~ lab ~ '/sessions.json.' }}"
       - "{{ 'Use podman pod stop aevp-lite on the management host' if lookup('env','AEVP_APPLIANCE') == '1' else 'From another terminal run ansible-playbook -i localhost, portal.yml -e portal_action=stop' }}"
   when: metadata_action == 'portal'
+- name: Hand the initialized appliance back to its PID 1 launcher
+  ansible.builtin.meta: end_play
+  when: lite_init_only | default(false) | bool and lookup('env','AEVP_APPLIANCE') == '1'
 - name: Serve on loopback or exercise the HTTP and browser contracts
   ansible.builtin.command:
     argv: >-

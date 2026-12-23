@@ -1,4 +1,5 @@
-FROM localhost/aevp-install-ee:dev
+ARG INSTALL_IMAGE=localhost/aevp-install-ee:dev
+FROM ${INSTALL_IMAGE}
 USER 0
 RUN dnf -y --disablerepo='*' --enablerepo='ubi-10-*-baseos-rpms' --enablerepo='ubi-10-*-appstream-rpms' --setopt=install_weak_deps=False install git-core jq openssh-clients rsync skopeo gzip tar curl && dnf clean all
 USER 1001:1001

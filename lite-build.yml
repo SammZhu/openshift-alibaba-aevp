@@ -4,11 +4,14 @@
   connection: local
   gather_facts: false
   vars:
+    trial: "{{ lite_trial | default(false) | bool }}"
+    suffix: "{{ '-trial' if trial else '' }}"
     output: "{{ playbook_dir }}/artifacts/lite"
   tasks:
     - ansible.builtin.assert:
         that:
           - projects_root is match('^/')
+          - not trial or not (export_lite | default(false) | bool)
           - not ansible_check_mode
           - output == playbook_dir ~ '/artifacts/lite'
     - name: Identify the AEVP source revision of this export
@@ -29,11 +32,11 @@
       failed_when: modifications.rc != 0 or modifications.stdout != ''
     - name: Build the Portal on the preparation machine
       ansible.builtin.command:
-        argv: [podman, build, --layers, --build-arg, "AEVP_REVISION={{ revision.stdout }}", --label, "io.aevp.revision={{ revision.stdout }}", -t, localhost/aevp-lite:ubi10-dev, .]
+        argv: [podman, build, --layers, --build-arg, "AEVP_REVISION={{ revision.stdout }}", --label, "io.aevp.revision={{ revision.stdout }}", -t, "localhost/aevp-lite:ubi10-dev{{ suffix }}", .]
         chdir: "{{ playbook_dir }}"
     - name: Build the dedicated offline execution image
       ansible.builtin.command:
-        argv: [podman, build, --layers, -t, localhost/aevp-install-ee:dev, -f, backend/Containerfile.ee, .]
+        argv: [podman, build, --layers, -t, "localhost/aevp-install-ee:dev{{ suffix }}", -f, backend/Containerfile.ee, .]
         chdir: "{{ playbook_dir }}"
     - ansible.builtin.file:
         path: "{{ playbook_dir }}/.ansible"
@@ -59,7 +62,7 @@
             mode: '0644'
         - name: Embed the exact pack without credentials or working trees
           ansible.builtin.command:
-            argv: [podman, build, --pull=never, --label, "io.aevp.revision={{ revision.stdout }}", -t, localhost/aevp-automation:dev, "{{ build.path }}"]
+            argv: [podman, build, --pull=never, --build-arg, "PORTAL_IMAGE=localhost/aevp-lite:ubi10-dev{{ suffix }}", --label, "io.aevp.revision={{ revision.stdout }}", -t, "localhost/aevp-automation:dev{{ suffix }}", "{{ build.path }}"]
       always:
         - ansible.builtin.file:
             state: absent

@@ -169,4 +169,16 @@ if __name__ == "__main__":
     os.umask(0o077)
     path.unlink(missing_ok=True)
     with socketserver.ThreadingUnixStreamServer(str(path), Handler) as server:
-        server.serve_forever()
+        # PID 1 must explicitly handle TERM. Closing the threaded server waits
+        # for accepted handlers, including a bounded in-flight EE invocation.
+        stopping = False
+
+        def stop(signum, frame):
+            global stopping
+            stopping = True
+
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        server.timeout = 0.25
+        while not stopping:
+            server.handle_request()

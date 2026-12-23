@@ -9,7 +9,3 @@
         argv: ["/opt/venv/bin/python", "-E", "-B", "-c", "from engine import content; content()"]
         chdir: /opt/aevp/backend
       changed_when: false
-    - name: Start the bounded Local dispatcher
-      ansible.builtin.command:
-        argv: ["/opt/venv/bin/python", "-E", "-B", "backend/engine.py", "engine"]
-        chdir: /opt/aevp
