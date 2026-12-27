@@ -33,9 +33,9 @@ def log(db, ident, phase, message, signer=None):
 
 
 def list_tasks(db):
-    return [dict(id=i, kind=k, target=t, phase=p, logs=lines, created=created.isoformat())
-            for i,k,t,p,lines,created in db.execute("""
-                SELECT id,kind,target,phase,logs,created_at FROM executions
+    return [dict(id=i, kind=k, target=t, phase=p, logs=lines, created=created.isoformat(), updated=updated.isoformat())
+            for i,k,t,p,lines,created,updated in db.execute("""
+                SELECT id,kind,target,phase,logs,created_at,updated_at FROM executions
                 ORDER BY (phase IN ('Queued','Running','Cancelling')) DESC,created_at DESC LIMIT 60""")]
 
 
@@ -44,7 +44,8 @@ def enqueue(db, kind, target, key, payload):
     if old:
         if (kind, target, payload) != old[1:]:
             raise Conflict()
-        return
+        # Only review callers need the existing ID. Replays must not reserve capacity again.
+        return old[0] if kind == "Review" else None
     if db.execute("SELECT count(*) FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone()[0] >= 20:
         raise Conflict()
     ident = secrets.token_hex(12)
@@ -60,7 +61,7 @@ def review(db, target, key):
     row = db.execute("SELECT uid,source FROM registrations WHERE name=%s", (target,)).fetchone()
     if not row:
         raise Conflict()
-    enqueue(db, "Review", target, "check-"+key, dict(uid=row[0], source=row[1]))
+    return enqueue(db, "Review", target, "check-"+key, dict(uid=row[0], source=row[1]))
 
 
 def retry(db, ident):
@@ -232,7 +233,9 @@ class Worker(threading.Thread):
             self.wake.clear()
             while not self.shutdown.is_set() and not self.draining.is_set():
                 try:
-                    if not self.take_one():
+                    taken = self.take_one()
+                    self.last_poll = time.time()
+                    if not taken:
                         break
                 except Exception as error:
                     print("Queue unavailable:", type(error).__name__, flush=True)

@@ -22,7 +22,7 @@ function welcome(){
   const p=model.platform
   return '<div class="panel space start"><div><small>'+p.runtime+' · 离线演练</small><h2>'+p.profile+
     (p.plan?' · '+phaseNames[p.plan.phase]:' · 默认配置')+'</h2>'+architectureNote(p)+'</div><div class="row">'+
-    '<button data-tab="quick" class="primary">快速开始</button><button data-tab="platform">集成中心</button></div></div>'
+    '<button data-tab="quick" class="primary">快速开始</button><button data-tab="platform">平台集成</button></div></div>'
 }
 function quick(){
   const p=model.platform
@@ -109,4 +109,30 @@ function platform(){
     (plan.blockers.includes('no-components')?'<p>至少选择一项原生能力或集成。</p>':'')+
     '<div class="row">'+actions+'</div><details><summary>平台资源及状态 · '+resources.length+' 个对象</summary>'+
     '<pre>'+esc(JSON.stringify(resources,null,2))+'</pre></details></section>'
+}
+
+// On slow forwarded connections load dependencies in order and retry only failed assets.
+if(document.currentScript?.hasAttribute('data-portal-boot')){
+  (async()=>{
+    const enter=document.getElementById('login')
+    for(const file of ['deploy','media-center','acm','fleet','scans','performance','alerts','app','multi']){
+      let loaded=false
+      for(let attempt=0;attempt<3&&!loaded;attempt++){
+        enter.textContent=attempt?'连接中断，正在重试…':'正在加载工作区…'
+        loaded=await new Promise(resolve=>{
+          const script=document.createElement('script')
+          script.src='/'+file+'.js'
+          script.onload=()=>resolve(true)
+          script.onerror=()=>resolve(false)
+          document.head.append(script)
+        })
+      }
+      if(!loaded){
+        enter.textContent='加载失败，请刷新页面'
+        return
+      }
+    }
+    enter.textContent='进入工作区 →'
+    enter.disabled=false
+  })()
 }

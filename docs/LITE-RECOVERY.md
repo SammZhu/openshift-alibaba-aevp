@@ -21,7 +21,7 @@ ansible-playbook -i localhost, lite-fault.yml -e trial_id="$SOURCE" -e confirm_f
 ansible-playbook -i localhost, verify-fleet.yml -e ui_bastion="$UI_BASTION" -e ui_node="$UI_NODE" -e ui_fingerprint="$UI_FINGERPRINT" -e recovery_port="$PORT" -e trial_id="$TRIAL_ID" -e ui_action="$ACTION" -e confirm_trial="$TRIAL_ID"
 ```
 
-在执行中心核对两目标各六阶段。中断后先核对计划、授权和预留，再显式重试。仅跳过已提交的阶段，未确认的外部副作用须人工对账。应用模拟扩容后回退到两个副本。结果保持 NOT_TESTED。
+在部署执行核对两目标各六阶段。中断后先核对计划、授权和预留，再显式重试。仅跳过已提交的阶段，未确认的外部副作用须人工对账。应用模拟扩容后回退到两个副本。结果保持 NOT_TESTED。
 
 ## 冷备与升级验证
 

@@ -33,8 +33,8 @@ ansible-playbook -i localhost, demo-rebuild.yml -e media_tenant=north -e demo_ac
 ansible-playbook -i localhost, demo-rebuild.yml -e media_tenant=north -e demo_action=verify -e "demo_arch=$DEMO_ARCH" -e "kit_directory=$RESTORED" -e "kit_sha256=$KIT_SHA" -e "demo_report=$REPORTS/verified.json"
 ```
 
-在[源码 Portal 配置](PILOT-READINESS.md#离线准备)的 media_continuity.north 中加入 demo 指向本次报告绝对路径。环境就绪中心展示 24 小时内的本地准备记录。该记录未签名，不能用于授权。每次启动前独立复核传输后的文件。
+在[源码 Portal 配置](PILOT-READINESS.md#离线准备)的 media_continuity.north 中加入 demo 指向本次报告绝对路径。环境就绪展示 24 小时内的本地准备记录。该记录未签名，不能用于授权。每次启动前独立复核传输后的文件。
 
-实机试点分两次验收。两次均按[验收记录对比](REBUILD-EVIDENCE.md#首次与重建验收)留存 v2 记录，登记基线和重建后摘要。先在全新 RH Demo 按[随包加载与启动](../lite/README.md#加载)操作，确认数据库索引可解析、四个服务容器运行、就绪中心引擎和 EE 握手、租户隔离和离线任务可用，记录启动耗时和报告摘要。第二次停派并核对未决作业，保留外部证据，隔离原实例，在空白主机用复核后的同一批次材料重做首启，记录重建耗时并与窗口对照。任一失败保留原机与材料，禁止双写或继续接云。不要把临时管理平台销毁当成云资源退出。
+实机试点分两次验收。两次均按[验收记录对比](REBUILD-EVIDENCE.md#首次与重建验收)留存 v2 记录，登记基线和重建后摘要。先在全新 RH Demo 按[随包加载与启动](../lite/README.md#加载)操作，确认数据库索引可解析、四个服务容器运行、环境就绪引擎和 EE 握手、租户隔离和离线任务可用，记录启动耗时和报告摘要。第二次停派并核对未决作业，保留外部证据，隔离原实例，在空白主机用复核后的同一批次材料重做首启，记录重建耗时并与窗口对照。任一失败保留原机与材料，禁止双写或继续接云。不要把临时管理平台销毁当成云资源退出。
 
 如需保留业务状态，另按[源码管理库核验](MEDIA-RECOVERY.md#在新实例核对管理库)验证备份。该流程只恢复到临时实例。未完成真实数据库接管、密钥和存储恢复、独立审计复核前禁止恢复派发。首次云端只读接入和后续变更按[现场分段验收](PILOT-READINESS.md#现场分段验收)分别授权。

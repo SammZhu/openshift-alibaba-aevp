@@ -1,0 +1,51 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pod: "{{ lookup('file', playbook_dir + '/source') }}"
+    store: "{{ playbook_dir }}/../{{ batch }}/{{ pod }}"
+    catalog: "{{ lookup('file', playbook_dir + '/catalog.json') | from_json }}"
+    row: "{{ catalog.rows | selectattr('batch','equalto',batch) | first }}"
+    clone: "{{ row.clone }}"
+  tasks:
+    - assert:
+        that:
+          - batch is match('^dr-[a-f0-9]{24}$')
+          - op == 'backup'
+          - not row.locked
+          - not row.pinned
+          - clone == 'verify-' + batch
+    - command: "podman pod exists {{ clone }}"
+      register: exists
+      changed_when: false
+      failed_when: exists.rc != 1
+    - copy:
+        src: "{{ playbook_dir }}/../unit"
+        dest: "{{ playbook_dir }}/{{ batch }}.unit"
+        mode: '0700'
+    - lineinfile:
+        path: "{{ playbook_dir }}/{{ batch }}.unit"
+        regexp: '^clone='
+        line: "clone={{ clone }}"
+    - lineinfile:
+        path: "{{ playbook_dir }}/{{ batch }}.unit"
+        regexp: '^portno='
+        line: "portno={{ row.port }}"
+    - command: "bash -n {{ batch }}.unit"
+    - include_tasks: step.yml
+      loop: [check, stage]
+    - block:
+        - include_tasks: step.yml
+          loop: [stop, save]
+      always:
+        - include_tasks: step.yml
+          vars:
+            item: start
+    - uri:
+        url: http://127.0.0.1:58769/auth-mode
+      register: health
+      retries: 25
+      delay: 2
+      until: health.status == 200
+    - include_tasks: step.yml
+      loop: [recover, test]

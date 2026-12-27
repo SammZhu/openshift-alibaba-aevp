@@ -22,7 +22,11 @@ for path in ["README.md","lite/README.md","docs/LITE.md"]+["docs/"+name+".md" fo
             command=shlex.split(raw)
             for token in command:
                 if token.endswith(".yml") and "=" not in token and "$" not in token:
-                    assert (root/token.removeprefix("@")).is_file(),(path,token)
+                    base = root
+                    if path == "docs/OPERATIONS.md" and token in {"observe.yml", "observe-install.yml", "vault-install.yml"}:
+                        assert block.startswith("cd ~/aevp-archive/dr-center || exit 1\n")
+                        base = root / "ansible/dr"
+                    assert (base/token.removeprefix("@")).is_file(),(path,token)
             if "site-field.yml" in command:
                 action,=[x.split("=",1)[1] for x in command if x.startswith("field_action=")]
                 assert action in actions and "@$FIELD_VARS" in command,(path,action)

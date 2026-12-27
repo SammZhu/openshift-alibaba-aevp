@@ -720,7 +720,7 @@ const app=document.getElementById('app'),dlg=document.getElementById('dialog')
 const clouds=['阿里云公有云','Apsara 专有云','AWS'],envs=['生产','预发布','开发'],teams=['零售','支付','平台'],states=['可用','离线','数据过期']
 const views=[readTopology(acmFixture,false),readTopology(acmFixture,true)]
 const groups=[...new Set(views.flat(2).flatMap(h=>h.sets))],axes=['cloud','set','env','team'],axesLabels=['云平台','ACM 集群集','环境','业务线'],tones=['#2262b6','#097c72','#8156ab','#ac571d']
-const menus=[['fleet','多云拓扑','hub'],['groups','分组管理','box'],['snapshot','ACM 快照','guard'],['install','安装向导','server'],['runs','执行中心','clock'],['reports','验收报告','guard'],['delivery','应用交付','box'],['ledger','作业与恢复','server'],['library','任务与参数','code']]
+const menus=[['fleet','多云拓扑','hub'],['groups','分组管理','box'],['snapshot','ACM 快照','guard'],['install','安装向导','server'],['runs','部署执行','clock'],['reports','工程验收','guard'],['delivery','应用交付','box'],['ledger','作业与恢复','server'],['library','任务与参数','code']]
 const action=(a,t,cls='',disabled=false)=>button(a,t,false,disabled,'class="'+cls+'"')
 const chip=(t,k='')=>'<span class="chip '+k+'">'+t+'</span>'
 const seg=(key,choices,current)=>'<div class="seg">'+choices.map((n,i)=>button(key+':'+i,n,false,false,'aria-pressed="'+(i===current)+'"')).join('')+'</div>'
@@ -767,7 +767,7 @@ function evidenceFor(c){
 }
 function snapshotView(){
  const rows=views[mode].flatMap(h=>h.rows)
- return title('ACM 数据快照','retail / retail-demo · 固定回放时刻 '+demoScope.asOf,
+ return title('ACM 快照','retail / retail-demo · 固定回放时刻 '+demoScope.asOf,
    action('nav:fleet','返回拓扑')+action('nav:groups','管理草稿','primary'))+
  '<div class="panel"><div class="numbers">'+[
  ['管理域',views[mode].length],['纳管集群',rows.length],['策略合规',rows.filter(r=>r.compliance==='Compliant').length],
@@ -832,9 +832,9 @@ function filters(){
  return '<div class="fields">'+field('筛选已绑定集群集','scope',[[-1,'所有已绑定集合'],...groups.map((g,n)=>[n,g]).filter(([n])=>bindingsForMode()['hub-main'].has(n)||(mode&&bindingsForMode()['hub-private'].has(n)))],scope)+select('env','环境标签',[...envs,'全部环境'],env)+select('team','业务标签',[...teams,'全部业务线'],team)+'</div>'
 }
 function fleetView(){
- return title('多云集群拓扑','ACM 资源样例 · 管理关系视图 · '+fleet.length+' 个集群，'+fleet.filter(c=>!c.state).length+' 个可用',action('new','＋ 添加模拟集群')+action('nav:install','配置安装计划 ('+selected.length+') →','primary',!targets().length))+
+ return title('多云拓扑','ACM 资源样例 · 管理关系视图 · '+fleet.length+' 个集群，'+fleet.filter(c=>!c.state).length+' 个可用',action('new','＋ 添加模拟集群')+action('nav:install','配置安装计划 ('+selected.length+') →','primary',!targets().length))+
  '<div class="panel flush"><div class="space linebar">'+seg('axis',axesLabels,axis)+'<span class="small">按分组查看 · 点击集群名编辑</span></div><div class="board">'+domain('hub-main')+domain('hub-private')+'</div><div class="linebar"><div class="space"><h3>目标选择 · retail-demo</h3>'+action('match','选中全部候选','link')+'</div>'+filters()+
- '<div class="space"><span class="small">'+selected.length+' 个已选 / '+candidates().length+' 个候选 · 交付前复核模拟决策</span>'+action('nav:snapshot','查看 ACM 快照 →','link')+action('nav:groups','管理分组 →','link')+'</div></div></div><div class="topgap">'+note(mode?'两侧按独立边界预览，计划按 Hub 分开审批和运行。快照无实时同步。':'AWS 仅作纳管样例。连接线表示管理关系。集群分组和标签不授予云资源操作权限。')+'</div>'
+ '<div class="space"><span class="small">'+selected.length+' 个已选 / '+candidates().length+' 个候选 · 交付前复核模拟决策</span>'+action('nav:snapshot','查看快照与诊断 →','link')+action('nav:groups','管理分组 →','link')+'</div></div></div><div class="topgap">'+note(mode?'两侧按独立边界预览，计划按 Hub 分开审批和运行。快照无实时同步。':'AWS 仅作纳管样例。连接线表示管理关系。集群分组和标签不授予云资源操作权限。')+'</div>'
 }
 function editCluster(id){
  const c=fleet[id]||{name:'ocp-'+(fleet.length+1),cloud:0,set:2,env:2,team:2,state:2,count:2}
@@ -1017,7 +1017,7 @@ function control(r){
 function execution(){
  if(!current)return empty('暂时没有演练','从多云拓扑选择集群，再进入向导核对执行参数。','install','配置安装计划')
  const r=current,t=r.tasks[openRun]||r.tasks[0],activeTask=r.tasks[r.cursor],pct=Math.floor(r.cursor/r.tasks.length*100)
- return title('执行中心','按集群保留独立配置和步骤日志 · 无远程操作',chooseRun())+
+ return title('部署执行','按集群保留独立配置和步骤日志 · 无远程操作',chooseRun())+
  '<div class="panel"><div class="space"><div class="row">'+badge(r.state)+'<b>'+(r.state==='cancelled'?'已终止，保留先前记录':activeTask?activeTask.target+' / '+activeTask.title:'已完成全部演练')+'</b></div><b>'+pct+'%</b></div><div class="meter"><div style="width:'+pct+'%"></div></div>'+
  '<div class="space"><span class="small">'+r.cursor+' / '+r.tasks.length+' 项已模拟完成</span><div class="actions">'+(!r.finished?action('stop','终止演练'):'')+control(r)+'</div></div>'+
  (activeTask&&['failed','blocked','approval'].includes(r.state)?'<div class="topgap">'+note(activeTask.events.at(-1).text,true)+'</div>':'')+'</div>'+
@@ -1055,9 +1055,9 @@ function acceptance(r,c){
 }
 const gradeOf=state=>['skipped','pending'].includes(state)?'E0':state==='passed'?'E2':'E1'
 function reports(){
- if(!current)return empty('暂无验收记录','完成演练或查看执行中的阶段结果。','runs','进入执行中心')
+ if(!current)return empty('暂无验收记录','完成演练或查看执行中的阶段结果。','runs','进入部署执行')
  const r=current
- return title('工程验收报告','仅限演练 · 当前版本未连接真实环境',chooseRun()+action('export','导出脱敏 JSON')+action('print','打印 / PDF'))+
+ return title('工程验收','仅限演练 · 当前版本未连接真实环境',chooseRun()+action('export','导出脱敏 JSON')+action('print','打印 / PDF'))+
  '<div class="panel"><div class="space"><h2>'+r.id+' / '+(r.mode?'独立双 Hub':'共享 Hub')+'</h2>'+badge(r.state)+'</div><div class="small">'+r.date+' · 来源 '+catalog.version.slice(0,8)+'</div><div class="numbers topgap">'+[['目标集群',r.batch.length],['模拟完成',r.cursor+' / '+r.tasks.length],['重试次数',r.tasks.reduce((n,t)=>n+Math.max(0,t.attempts-1),0)],['实机结论','未实测']].map(([label,n])=>'<div class="metric"><small>'+label+'</small><b>'+n+'</b></div>').join('')+'</div><div class="topgap">'+note('模拟完成仅表示流程走通。未连接云端、ACM 或执行器，不能登记实机通过。',true)+'</div></div>'+
  '<div class="panel topgap" data-evidence><div class="space"><h2>证据分级</h2>'+chip(r.link?'未签名 · 已关联预检 '+r.link.execution:'未签名 · 本地导出','hold')+'</div><p>E0 无结果　 E1 过程记录　 E2 模拟完成</p><div class="small">脱敏 JSON 使用目标序号，移除凭据引用、地址、参数、事件和集群名称。普通报告用 evidence.yml 归档。已关联的 v3 报告须交给项目控制台复核并签名。打印保留页面细节，仅供内部查看。</div></div>'+
  r.batch.map((c,n)=>'<div class="panel topgap"><div class="space"><h2>目标 '+(n+1)+' · '+c.name+' · '+clouds[c.cloud]+'</h2>'+chip(c.hub+' / '+c.set)+'</div><details><summary>资源预评估 · '+quotaLabels[r.quota]+'</summary>'+assessmentPanel(r.assessment[n],r.quota)+'</details><details><summary>ACM 计划快照</summary>'+codeBlock(c.acm)+'</details><details><summary>六阶段执行状态</summary>'+phaseTable(r,c,false)+'</details><div class="listrow"><b>验收项</b><b>需补充的现场证据</b><b>模拟状态</b></div>'+acceptance(r,c).map(x=>'<div class="listrow"><span>'+x.name+'</span><span class="small">'+x.need+'</span>'+'<span>'+x.grade+' · '+badge(x.state)+'</span></div>').join('')+'</div>').join('')
@@ -1114,7 +1114,7 @@ function library(){
 }
 function render(){
  const page={fleet:fleetView,groups:groupView,snapshot:snapshotView,install,runs:execution,reports,delivery:gitopsView,ledger:ledgerView,library}[screen]
- app.innerHTML='<div class="shell"><aside><div class="brand"><svg width="32" height="36" viewBox="0 0 34 36" aria-hidden="true"><path d="M3 12 17 4l14 8v14l-14 8-14-8zM3 12l14 8 14-8M17 20v14" fill="none" stroke="currentColor" stroke-width="2.7"/><path fill="#ff7059" d="M17 0 34 9l-6 4-11-6-11 6-6-4z"/></svg><div><b>AEVP</b><small>ENGINEERING</small></div></div><nav>'+menus.map(([id,label,k],n)=>(n===0||n===3||n===8?'<div class="cap">'+({0:'ACM 管理域',3:'工程交付',8:'工程参考'})[n]+'</div>':'')+action('nav:'+id,icon(k)+label+(n===4&&runs.length?'<span class="count">'+runs.length+'</span>':''),screen===id?'on':'')).join('')+'</nav><div class="navend"><b>OpenShift · 按集群选择</b><br>CAPA 0.1.26 · CSI 0.1.16<br>源码 '+catalog.version.slice(0,8)+'</div></aside><main><header class="space"><div class="row"><b>OpenShift on Alibaba Cloud</b><span class="small">/　工程验证门户</span></div><div class="row">'+chip('离线演练 · Hub 未连接','hold')+'<select aria-label="管理域模式" data-field="mode"><option value="0">共享 Hub</option><option value="1" '+(mode?'selected':'')+'>双 Hub 隔离快照</option></select></div></header><article>'+page()+'</article></main></div>'
+ app.innerHTML='<div class="shell"><aside><div class="brand"><svg width="32" height="36" viewBox="0 0 34 36" aria-hidden="true"><path d="M3 12 17 4l14 8v14l-14 8-14-8zM3 12l14 8 14-8M17 20v14" fill="none" stroke="currentColor" stroke-width="2.7"/><path fill="#ff7059" d="M17 0 34 9l-6 4-11-6-11 6-6-4z"/></svg><div><b>AEVP</b><small>ENGINEERING</small></div></div><nav>'+menus.map(([id,label,k],n)=>(n===0||n===3||n===8?'<div class="cap">'+({0:'ACM 管理中心',3:'工程交付中心',8:'工程参考中心'})[n]+'</div>':'')+action('nav:'+id,icon(k)+label+(n===4&&runs.length?'<span class="count">'+runs.length+'</span>':''),screen===id?'on':'')).join('')+'</nav><div class="navend"><b>OpenShift · 按集群选择</b><br>CAPA 0.1.26 · CSI 0.1.16<br>源码 '+catalog.version.slice(0,8)+'</div></aside><main><header class="space"><div class="row"><b>OpenShift on Alibaba Cloud</b><span class="small">/　工程验证门户</span></div><div class="row">'+chip('离线演练 · Hub 未连接','hold')+'<select aria-label="管理域模式" data-field="mode"><option value="0">共享 Hub</option><option value="1" '+(mode?'selected':'')+'>双 Hub 隔离快照</option></select></div></header><article>'+page()+'</article></main></div>'
  drive()
 }
 function nav(id){

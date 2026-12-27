@@ -1,0 +1,20 @@
+- name: Reconcile one package
+  block:
+    - ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+          - -i
+          - localhost,
+          - "{{ playbook_dir }}/run.yml"
+          - -e
+          - "batch={{ batch }}"
+      register: receipt
+      changed_when: "'transferred 0 bytes' not in receipt.stdout"
+    - ansible.builtin.debug:
+        msg: "{{ receipt.stdout_lines | select('search','Verified dr-') | list }}"
+  rescue:
+    - ansible.builtin.set_fact:
+        failed_batches: "{{ failed_batches | default([]) + [batch] }}"
+    - ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}","{{ playbook_dir }}/status.py","failure","{{ batch }}"]
+      failed_when: false

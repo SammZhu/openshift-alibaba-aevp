@@ -1,5 +1,9 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+平台管理中心 → 介质与双域镜像。选择「正式库存与矩阵」查看原版本与介质页面。教学副本与正式库存分开，安装向导第 06 阶段同时显示两种结果。
+
+「日常运维中心」的入口为「运维总览」「平台健康」「集群健康」「性能分析」「监控告警」与「任务与执行」。[教学节点巡检范围与操作](docs/OPERATIONS.md#教学节点日常运维)。
+
 > 新版 Lite 计划停机或重启前，工程师须在备份页为两个租户开启维护，待任务和预留清零。恢复后核验再退出维护。旧版仅执行原空闲检查。 参见[断点恢复与同机升级回退演练](docs/LITE-RECOVERY.md)。
 
 
@@ -11,7 +15,13 @@
 
 [Chrome 验收入口](docs/FLEET-UI.md#chrome-验收)提供临时数据库全流程回归及已部署实例的双跳只读复核。已有验收数据的实例使用 recheck。
 
-[多云门户与独立浏览器验收](docs/FLEET-UI.md) · 登录后从「多云拓扑」选择模拟环境，通过「安装向导」送审，在「执行中心」跟踪进度，在「验收报告」下载回执。标准版使用 8765，九步向导独立版使用 38765。分组按租户保存，应用交付支持双域提案、复核、发布和回退演练。
+[多云门户与独立浏览器验收](docs/FLEET-UI.md) · 登录后从「多云拓扑」选择模拟环境，通过「安装向导」送审，在「部署执行」跟踪进度，在「工程验收」下载回执。标准版使用 8765，九步向导独立版使用 38765。分组按租户保存，「应用交付 → storefront · 副本管理」支持单目标或双目标独立提案、复核、离线自动同步和故障恢复演练。
+
+独立 Portal 的「ACM 管理中心 → 分组与交付范围」按租户读取共享 Hub 样例对应的 PostgreSQL 分组。工程师可批量移动、预览差异并从版本历史恢复。自定义分组仅缩小可见候选范围。离线演练区分自动验收和人工实操，按登录身份统计，使用同一工程师令牌会共享进度。验收报告可下载项目签名 ZIP，在验签工具核对项目指纹和六份摘要。现场状态保持 NOT_TESTED。
+
+[应用交付](docs/FLEET-UI.md#应用交付standalone-离线) 提供独立本地 Git、分级审批、批量离线演练、按批次回放、版本比对与离线签名交付归档。
+
+工程验收和应用交付的「交付验收」均可打开或下载项目版。工程、应用和恢复新包统一签署六份文件的清单，历史工程包仅验证回执签名。源码提供[独立离线验签工具](backend/verify.html) · [公钥管理及验签指南](tools/VERIFY.md)
 
 **[RH Demo 首次联调 · RHEL 9 / 8 vCPU / 16 GB / 70 GiB](docs/RH-DEMO-70G.md)**　先在工作站用 `demo-lite-sizing.yml` 复算运行机各分区余量，再做空缓存首启、基线签发和同 Pod 重启。跳板访问与停机异常处理见[现场验收单](docs/RH-DEMO-70G.md#4-现场验收单)。按需增加一套工具。完整云端规划、换机恢复与实机安装另验。
 
@@ -23,7 +33,7 @@
 podman kube play aevp-lite.yaml
 ```
 
-使用[临时令牌](lite/README.md#启动)登录本机项目控制台，先打开「环境就绪中心」，查看应用初始化、主机概要、现场工具版本、工作目录状态和三仓内容，再进入「快速开始」。仅限临时演练，删除 Pod 视为丢弃全部数据。
+使用[临时令牌](lite/README.md#启动)登录本机项目控制台，先打开「环境就绪」，查看应用初始化、主机概要、现场工具版本、工作目录状态和三仓内容，再进入「快速开始」。仅限临时演练，删除 Pod 视为丢弃全部数据。
 
 **[从界面部署 OpenShift 集群](docs/OPERATIONS.md#从界面部署-openshift-集群)**　启动 Lite 项目控制台，进入「安装向导」。选择公有云、Apsara 或混合批次，按目标配置网络、Worker 和存储，复算、独立审批、确认本次变更后跟踪六阶段进度。默认 Local 使用独立 Ansible，AAP 选项使用本机工作流模拟器。可下载签名回执并独立验签。当前只演练部署，结果为 NOT_TESTED，不创建云资源。
 
@@ -31,7 +41,7 @@ podman kube play aevp-lite.yaml
 
 [候选核验](docs/CONTINUITY.md#三仓候选)独立比较三个固定提交、Git 树和 CRD，检查 ACM Worker 状态隔离与峰值预留。正式镜像维持 CAPI v0.1.26 与 CSI v0.1.16。Local 仅执行受控离线检查，验收状态保持 NOT_TESTED。
 
-**[完整介质与乌兰察布试点准备](docs/PILOT-READINESS.md)**　准备机按指南创建私有 REPORTS 目录，运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。源码 Portal 在环境就绪中心复算合成报告。独立观察机支持定时检查和确认后保留策略，换机续传先探测共享卷，大包重建可单独续签并核对切换记录。首次现场只读发现和变更分别授权。
+**[完整介质与乌兰察布试点准备](docs/PILOT-READINESS.md)**　准备机按指南创建私有 REPORTS 目录，运行 `ansible-playbook -i localhost, pilot-readiness.yml -e @config/pilot.example.yml -e "pilot_output=$REPORTS/pilot.json"`。源码 Portal 在环境就绪复算合成报告。独立观察机支持定时检查和确认后保留策略，换机续传先探测共享卷，大包重建可单独续签并核对切换记录。首次现场只读发现和变更分别授权。
 
 **[交付来源与重建验收](docs/REBUILD-EVIDENCE.md)**　准备机用 `demo-evidence.yml` 签发和验证真实 Lite 包，复核员对比两次独立实例的 v2 就绪报告。按[保管轮换与台账恢复](docs/PILOT-READINESS.md#密钥轮换与台账断写)执行双签轮换和中断恢复。源码 Portal 显示来源、验收差异及台账状态。第一阶段可准备独立 RH Demo 实例进行不接云联调。
 
@@ -49,17 +59,17 @@ podman kube play aevp-lite.yaml
 
 **[双域交接与管理平台重建演练](docs/MEDIA-RECOVERY.md)**　准备机用 `media-handoff.yml` 分别签发公有云和 Apsara 副本，接收端离线验签并重建介质目录。用 `management-rebuild.yml` 在新临时数据库验证管理备份。Portal 展示交接回执、维护和回滚依赖、小时增量及告警。启用共享池后，本机校验副本竞争领取回收任务，提交中断只对账。跨节点调度和生产切换待现场验证。
 
-**[共享容量与清理](docs/MEDIA-POOL.md)**　源码 Portal 在「版本与介质」查看租户配额、池水位、峰值预留和复用率。先按[控制台指南](docs/OPERATIONS.md#项目控制台)准备 PostgreSQL，再运行 `ansible-playbook -i localhost, verify-operator-media.yml`。通过 `media_pool` 启用两租户共享配额，示例只读。回收须独立审批、等待宽限期并由原申请人复核执行。故障演练覆盖库存重建和缺失链接恢复。
+**[共享容量与清理](docs/MEDIA-POOL.md)**　源码 Portal 在「介质与双域镜像 → 正式库存与矩阵」查看租户配额、池水位、峰值预留和复用率。先按[控制台指南](docs/OPERATIONS.md#项目控制台)准备 PostgreSQL，再运行 `ansible-playbook -i localhost, verify-operator-media.yml`。通过 `media_pool` 启用两租户共享配额，示例只读。回收须独立审批、等待宽限期并由原申请人复核执行。故障演练覆盖库存重建和缺失链接恢复。
 
-**[多集群离线同步与审批](docs/MEDIA-BATCH.md)**　管理员用 `media-batch.yml` 核对基础包、增量分卷、配套证明和工具，启动源码 Portal 后进入「版本与介质 → 离线同步任务」。工程师申请，复核员审批。后台按摘要去重、预留峰值、复核增量并重建目录，支持取消和失败后补齐。Operator 演练只创建挂起的 Job，由本地 Worker 执行。真实 oc-mirror 分卷和跨节点调度待验证。
+**[多集群离线同步与审批](docs/MEDIA-BATCH.md)**　管理员用 `media-batch.yml` 核对基础包、增量分卷、配套证明和工具，启动源码 Portal 后进入「介质与双域镜像 → 正式库存与矩阵 → 离线同步任务」。工程师申请，复核员审批。后台按摘要去重、预留峰值、复核增量并重建目录，支持取消和失败后补齐。Operator 演练只创建挂起的 Job，由本地 Worker 执行。真实 oc-mirror 分卷和跨节点调度待验证。
 
 **[载荷同步与缺口预估](docs/MEDIA-SYNC.md)**　准备机通过 Ansible 生成 oc-mirror v2 计划，经授权后按租户、域和架构复用缓存。完整发行载荷和 13 项配套镜像验签后，安装向导按目标预估缺失文件与空间。先执行 `ansible-playbook -i localhost, verify-operator-media.yml`。独立 Job 只渲染和验证准入，真实镜像导出及挂载尚待现场验证。
 
-**[Operator 共享介质演练](docs/OPERATOR-MEDIA.md)**　打开「版本与介质 → 介质库存与引用」查看按租户汇总的文件、OCI 清单、OSS/S3 对象和冻结计划保护情况。运行 `ansible-playbook -i localhost, verify-operator-media.yml` 可在 PostgreSQL 实验环境验证并发领取、接管和旧任务拒写。临时 API 验证 RWX 声明和 Pod 准入，未调度真实 Pod。
+**[Operator 共享介质演练](docs/OPERATOR-MEDIA.md)**　打开「介质与双域镜像 → 正式库存与矩阵 → 介质库存与引用」查看按租户汇总的文件、OCI 清单、OSS/S3 对象和冻结计划保护情况。运行 `ansible-playbook -i localhost, verify-operator-media.yml` 可在 PostgreSQL 实验环境验证并发领取、接管和旧任务拒写。临时 API 验证 RWX 声明和 Pod 准入，未调度真实 Pod。
 
 **[准备机介质缓存](docs/MEDIA-CACHE.md)**　通过 ocp-media.yml 先核对现有归档，只下载缺失内容。以 SHA-256 复用客户端和安装器，支持并发去重、引用保护与容量检查。运行 `ansible-playbook -i localhost, ocp-media.yml -e media_action=inventory` 可核对已初始化的默认库。当前范围为单机准备阶段。
 
-**[OpenShift 版本与介质中心](docs/RELEASES.md)**　在 Portal 按云环境和目标架构查阅本地兼容矩阵、生命周期、候选版本及工具状态。准备机通过 releases.yml 按需查询发行图、核对企业仓库清单并签发目录。Lite 运行机按[随包指南](lite/README.md#导入已批准的目录)断网导入，宿主机无需 Ansible。运行 `ansible-playbook -i localhost, verify-releases.yml` 可用本地 HTTPS 模拟服务验证全流程。候选版本不会自动放行，组合锁和正式镜像保持不变。
+**[OpenShift 介质与双域镜像](docs/RELEASES.md)**　在 Portal 按云环境和目标架构查阅本地兼容矩阵、生命周期、候选版本及工具状态。准备机通过 releases.yml 按需查询发行图、核对企业仓库清单并签发目录。Lite 运行机按[随包指南](lite/README.md#导入已批准的目录)断网导入，宿主机无需 Ansible。运行 `ansible-playbook -i localhost, verify-releases.yml` 可用本地 HTTPS 模拟服务验证全流程。候选版本不会自动放行，组合锁和正式镜像保持不变。
 
 **P0-O · [现场工具与受控修复](docs/LITE.md#工具链与修复)**　Lite 基础执行镜像预置阿里云 CLI 3.3.15，空工具缓存即可启动。向导按集群选择 OpenShift 版本和目标架构，按[随包指南](lite/README.md#按版本导入工具)导入对应的 oc、kubectl 和 openshift-install。Local 与 AAP 模拟调度使用相同的版本锁。首次启动自动准备租户部署目录。目录异常时暂停部署，由工程师申请、复核员批准后原申请人执行。可选的[管理机暂存区](lite/README.md#管理机暂存区)通过单独的容器化 Ansible 管理。现场凭据、安装介质和实机权限仍需单独准备。
 
@@ -103,7 +113,7 @@ ansible-playbook -i localhost, standalone.yml -e standalone_action=verify
 ansible-playbook -i localhost, standalone.yml
 ```
 
-打开 `http://127.0.0.1:8765/`。容器方式临时登录令牌位于 `~/.local/share/aevp-lite/web/sessions.json`。使用 engineer 登录「集群注册」，选择样例并点击「注册或复查 → 加入检查队列」。从「执行队列」查看日志、取消和重试。可选的 Kubernetes 只读连接由管理员预置。详见[操作与权限](docs/OPERATIONS.md#集群注册和执行队列)。
+打开 `http://127.0.0.1:8765/`。容器方式临时登录令牌位于 `~/.local/share/aevp-lite/web/sessions.json`。使用 engineer 登录「集群注册与身份」，选择样例并点击「注册或复查」，再选中对应记录并点击「加入检查队列 →」。从「任务与执行 → 执行任务」查看日志、取消和重试。可选的 Kubernetes 只读连接由管理员预置。详见[操作与权限](docs/OPERATIONS.md#集群注册和执行队列)。
 
 **PostgreSQL 16 双架构验证**　有 Ansible 即可离线核对官方目录快照，并用合成数据检查损坏的镜像层、跨批次报告和异常停机。加 `-e refresh_catalog=true` 可联网复核红帽的 [AMD64](https://catalog.redhat.com/api/containers/v1/images/id/6b24485ac708d9fb949dc6b5) 和 [ARM64](https://catalog.redhat.com/api/containers/v1/images/id/6b244864ca013ceb99a37717) 记录。
 
@@ -115,7 +125,7 @@ ansible-playbook -i localhost, verify-postgresql.yml
 
 ## 源码入口 · Lite 项目控制台
 
-需要平台初始化、服务端状态、Git 变更复核和备份管理时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行，可通过[安装评估](docs/OPERATIONS.md#安装评估与凭据授权)导入计划。只供可信的单机开发环境使用。
+需要平台初始化、服务端状态、Git 变更复核和备份与恢复时，使用 [Portal API](docs/BACKEND.md)。本地服务提供 north、south 两个演练租户，每个租户有独立 PostgreSQL 数据库、Git 仓库和备份目录。它与单文件安装向导分开运行，可通过[安装评估](docs/OPERATIONS.md#安装评估与凭据授权)导入计划。只供可信的单机开发环境使用。
 
 使用普通用户和 Python 3.11–3.13、Node.js 22 或 24、Git 及完整的 PostgreSQL 16 工具。首次准备依赖需要包源，pg_config 应来自含 initdb 的安装。
 
@@ -150,11 +160,13 @@ ansible-playbook -i localhost, portal-oidc.yml
 
 首次以 engineer 登录，点击「快速开始 → 启用 Lite」，再到「作业与发布」选择公有云或专有云。Lite 使用固定的直接集群清单、手动交付和本地 Ansible 校验。Git 提案仍需复核。默认样例不连接云或集群，Local 发布通过队列异步执行，验收结论始终为 NOT_TESTED。
 
-「集成中心」可按需选择 ACM / OCM、OpenShift GitOps / Argo CD、AAP / AWX，或逐项保留原生能力。已有计划变更必须重新审批。探测失败将暂停发布，不能自动切回 Lite。详见[接入、能力与限制](docs/PLATFORM.md)。
+「平台集成」可按需选择 ACM / OCM、OpenShift GitOps / Argo CD、AAP / AWX，或逐项保留原生能力。已有计划变更必须重新审批。探测失败将暂停发布，不能自动切回 Lite。详见[接入、能力与限制](docs/PLATFORM.md)。
 
 默认运行形态为 Standalone，无需 Kubernetes。也可在停止前一实例后，按[运行形态切换](docs/OPERATIONS.md#运行形态切换)使用 Operator 离线模式。两者共用项目数据，Operator 额外启动临时 API Server 并协调平台 CR。Standalone 提供独立开发镜像构建，未发布生产镜像。
 
 [角色分工、应用提案与恢复操作](docs/OPERATIONS.md#项目控制台) · [API Server 集成测试](docs/OPERATIONS.md#临时-kubernetes-api-server)
+
+在项目控制台进入「ACM 管理中心 → 快照与诊断」可复核离线决策、推进七类模拟故障并下载签名 ZIP。详见[演练和验签](docs/OPERATIONS.md#ACM-离线评审)。
 
 ## 单文件安装原型
 
@@ -299,3 +311,49 @@ ansible-playbook -i localhost, portal.yml -e portal_runtime=Operator -e portal_a
 ```
 
 CI 分别验证临时 Kubernetes API Server，以及租户服务、数据库重启、备份恢复、Operator、单文件页面和 Chrome。所有云端验收仍为 NOT_TESTED。
+
+## 平台灾备演练
+
+教学节点的「备份与恢复」提供租户级与平台级视图。平台操作范围见 [操作指南](docs/OPERATIONS.md)。
+
+### 教学节点异机灾备
+在备份与恢复选择平台级备份，执行实时检查和归档镜像并签名。参阅 [独立预检](docs/OPERATIONS.md#独立预检)。仅覆盖已部署专用节点，不代表通用安装包已配置此服务。
+
+### 恢复密钥与离线验证
+平台级备份 → 恢复密钥管理 → 下载独立灾备验签与解密工具。使用方法见 [离线图形预检](tools/VERIFY.md#离线图形预检)。已签名批次由教学节点 north 工程师访问。
+
+### 灾备材料保管与复核
+教学节点 north 的工程师和复核员可从「备份与恢复 → 保管与复核」进入。参阅 [操作指南](docs/OPERATIONS.md#灾备保管复核) 与 [独立验签](tools/VERIFY.md#保管报告)。
+
+已批准记录在「保管总览」可直接下载签名报告 JSON。页面底部下载统一离线工具，支持五类报告。退回后须提交新凭据和说明。
+
+教学节点 north 工程师在「备份与恢复 → 平台级备份 → 灾备准备度」查看最近批次的版本、数据和恢复目标。见[评估口径与操作](docs/OPERATIONS.md#灾备准备度评估)。
+
+RHEL 9 教学节点已支持[多批次整机保护](docs/OPERATIONS.md#多批次整机保护)，入口为「备份与恢复 → 平台级备份」。以批次号区分下载件。原批次固定保护，保留策略不自动清理。
+
+### 平台级备份与传输
+教学 Node 的 north 工程师进入「备份与恢复 → 平台级备份 → 异地备份仓库」。[操作与限制](docs/OPERATIONS.md#异地备份仓库)。同机验证目录不计入异地保护。
+
+Mac 主动拉取已接入 58769 教学环境。参见[安装与运行条件](docs/OPERATIONS.md#mac-主动拉取仓库)。
+
+[全局下载任务](docs/OPERATIONS.md#全局下载任务) 支持在 58769 教学 Portal 跨菜单管理浏览器下载和 Mac 拉取。
+
+### 教学节点性能分析
+
+现有 58769 教学环境的 north 工程师可从「日常运维中心 → 性能分析」查看主机与容器同步采样。见[操作说明](docs/OPERATIONS.md#性能分析)。仅适用于已配置的本地教学实例。
+
+### 监控告警
+
+现有 RHEL 9 教学节点的 north 工程师从「日常运维中心 → 监控告警」进入。实时规则与离线演练独立保存。参阅[告警操作与范围](docs/OPERATIONS.md#监控告警)。
+
+### Offline Portal source checks
+
+With Node.js 22, Python 3.12 and Git available, run from a clean checkout in an activated virtual environment.
+
+```sh
+python -m pip install -r requirements-ci.txt
+ansible-playbook -i localhost, verify-offline-portal.yml
+ansible-playbook -i localhost, verify.yml
+```
+
+The first playbook rebuilds the standalone page, checks the embedded offline recovery tool against its source, and runs isolated regression tests. The second includes both simulated Operator lifecycles. For the UBI runtime use the standalone build instructions above. Existing teaching-node monitoring and recovery services require separate local configuration described in [Operations](docs/OPERATIONS.md#性能分析). Never copy live credentials or backup archives into the build context.

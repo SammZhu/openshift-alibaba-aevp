@@ -1,0 +1,40 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    center: "{{ lookup('env','HOME') }}/aevp-archive/dr-center"
+    portal: "{{ lookup('file', center + '/source') | trim }}"
+    second: "{{ (lookup('file', center + '/catalog.json') | from_json).rows[1].batch }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - portal is match('^aevp-n-[a-f0-9]{12}$')
+          - second is match('^dr-[a-f0-9]{24}$')
+    - name: Read bounded schedule from the primary Portal
+      command: >-
+        podman exec {{ portal }}-portal /opt/venv/bin/python -B -c
+        "import json,time,pathlib; read=lambda p: json.loads(p.read_text()) if p.exists() else {};
+        cfg=read(pathlib.Path('/tmp/ops09-policy.json')); prev=read(pathlib.Path('/tmp/ops09.json'));
+        period=cfg.get('minutes',15); assert type(period)==int and period in (5,15,60);
+        print(int(time.time()-prev.get('at',0)>=period*60 or cfg.get('requested',0)>prev.get('at',0)))"
+      register: due
+      changed_when: false
+    - meta: end_play
+      when: due.stdout != '1' and not (force_sample | default(false) | bool)
+    - name: Sample host and services
+      command: python3 {{ playbook_dir }}/sample.py host
+      register: hostinfo
+      changed_when: false
+    - name: Probe primary and isolated instances independently
+      command: python3 {{ playbook_dir }}/sample.py {{ item.name }} {{ item.port }}
+      loop:
+        - {name: "{{ portal }}", port: 58769}
+        - {name: "verify-{{ portal[5:] }}", port: 61269}
+        - {name: "verify-{{ second }}", port: 61270}
+      register: probes
+      changed_when: false
+    - name: Publish complete sample atomically without exposing a Podman socket
+      shell: |
+        podman exec -i {{ portal }}-portal sh -ec 'umask 077; cat > /tmp/ops09.next && mv /tmp/ops09.next /tmp/ops09.json'
+      args:
+        stdin: "{{ dict(at=lookup('pipe','date +%s')|int,host=hostinfo.stdout|from_json,nodes=probes.results|map(attribute='stdout')|map('from_json')|list) | to_json }}"

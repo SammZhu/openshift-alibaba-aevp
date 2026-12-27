@@ -316,6 +316,7 @@ def batch_checks(browser):
             page.locator("#key").fill(keys["north"][role])
             page.locator("#login").click()
             page.locator("nav [data-tab=media]").click()
+            page.locator("#mediaV2 [data-c=p6]").first.click()
         login("engineer")
         request("request-storage","viewer",{},403)
         request("approve-storage","engineer",{},403)
@@ -438,6 +439,7 @@ def cleanup_checks(browser,root,path,cfg):
         page.locator("#key").fill(keys["south"][role])
         page.locator("#login").click()
         page.locator("nav [data-tab=media]").click()
+        page.locator("#mediaV2 [data-c=p6]").first.click()
         assert key in page.locator("#media-pool").inner_text()
         button=page.locator("[data-action="+action+"-storage]")
         if not button.count():
@@ -455,6 +457,7 @@ def cleanup_checks(browser,root,path,cfg):
             page.locator("#key").fill(keys["south"][role])
             page.locator("#login").click()
             page.locator("nav [data-tab=media]").click()
+            page.locator("#mediaV2 [data-c=p6]").first.click()
             transition(action,phase)
         with connect(media_worker.DATABASES["south"]) as db:
             db.execute("UPDATE media_cleanup SET eligible=now()-interval '1 second' WHERE phase='Approved'")
@@ -462,6 +465,7 @@ def cleanup_checks(browser,root,path,cfg):
         page.locator("#key").fill(keys["south"]["engineer"])
         page.locator("#login").click()
         page.locator("nav [data-tab=media]").click()
+        page.locator("#mediaV2 [data-c=p6]").first.click()
         page.once("dialog",lambda dialog: dialog.accept())
         page.locator("[data-action=release-storage]").click()
         page.locator("[data-verification=Completed]").wait_for(timeout=30000)
@@ -497,6 +501,7 @@ def tests():
         page.locator("#key").fill(keys["south"]["reviewer"])
         page.locator("#login").click()
         page.locator("nav [data-tab=media]").click()
+        page.locator("#mediaV2 [data-c=p6]").first.click()
         assert "兼容性矩阵" in page.locator("article").inner_text()
         assert page.locator("[data-release-row]").count() == 2
         storage = page.locator("#media-storage").inner_text()
@@ -612,7 +617,15 @@ def tests():
         assert job["route"]["automation"] == "Local" and job["route"]["delivery"] == "Manual"
         assert job["route"]["replicas"] == 2 and job["revision"] == revision
     print("PASS: Lite, direct inventory, manual delivery, local Ansible and idempotency", sys.argv[3])
-    south = request(account="south")
+    def south_snapshot():
+        value = request(account="south")
+        # Heartbeat timestamps advance independently of tenant mutations.
+        clock = value["opsClock"]
+        observed, poll = clock.pop("now"), clock.pop("poll")
+        assert clock["alive"] and 0 < poll <= observed
+        return value
+
+    south = south_snapshot()
     # Independently combine native inventory with GitOps and a remote fleet with manual delivery.
     for component, provider in (("delivery", "ArgoCD"), ("fleet", "OCM")):
         mixed = dict(setup["native"])
@@ -655,7 +668,7 @@ def tests():
     assert not partial["deliveryEnabled"] and complete["deliveryEnabled"]
     assert complete["creates"] == 3 and complete["plan"]["phase"] == "Complete"
     assert request("initialize", "engineer", review)["platform"] == complete
-    assert request(account="south") == south
+    assert south_snapshot() == south
     print("PASS: scoped plan approvals, durable checkpoint, recovery and no duplicate creates")
     start = request()["repository"]
     head = start["head"]
@@ -685,7 +698,7 @@ def tests():
     request("run", "engineer", args)
     jobs = request("run", "engineer", args)["jobs"]
     assert len([j for j in jobs if j["revision"] == new and j["phase"] == "Succeeded"]) == 1
-    assert request(account="south") == south
+    assert south_snapshot() == south
     proposal = request("rollback", "engineer", {"head":new})["repository"]["proposal"]
     request("approve", "reviewer", {"head":new, "proposal":proposal})
     ident = request("backup", "engineer", {})["backups"]
@@ -697,7 +710,7 @@ def tests():
     request("verify-restore", "engineer", backup, 403)
     restored = request("verify-restore", "reviewer", backup)
     assert any(b["id"] == backup["id"] and b["state"] == "Verified" for b in restored["backups"])
-    assert restored["jobs"] == jobs and request(account="south") == south
+    assert restored["jobs"] == jobs and south_snapshot() == south
     request("verify-restore", "reviewer", backup, 409)
     wrong = request("backup", "engineer", {})["backups"]
     tamper = next(row["id"] for row in wrong if row["state"] == "Ready")
@@ -719,7 +732,8 @@ def tests():
             assert page.locator("[data-action=register]").count() == int(role=="engineer")
             page.get_by_text("离线样例", exact=True).first.wait_for()
             page.locator("nav [data-tab=queue]").click()
-            page.locator("details summary").first.click()
+            page.locator('[data-tv=page][data-i="3"]').click()
+            page.get_by_text("执行日志 · 原文", exact=True).first.click()
             page.get_by_text("UTC", exact=False).first.wait_for()
             assert bool(page.locator("[data-action=retry]").count()) == (role == "engineer")
             page.locator("nav [data-tab=platform]").click()
@@ -733,7 +747,15 @@ def tests():
                 page.locator("[data-tab=jobs]").click()
                 page.get_by_text("请完成平台初始化", exact=False).wait_for()
                 assert not page.locator("[data-action=run]").count()
-            page.locator("[data-tab=repository]").click()
+            page.locator("nav [data-tab=multi]").click()
+            page.locator("[data-replica=open]").click()
+            preview = page.locator("[data-dc=preview]")
+            assert preview.count() == int(role == "engineer")
+            if role == "engineer":
+                count = request()["repository"]["targets"]["public-lab"]
+                page.get_by_label("public-lab 拟议副本").select_option("2" if count == 3 else "3")
+                preview.click()
+                assert "overlays/public-lab/" in page.locator("#dcDiff").inner_text()
             assert page.locator("[data-action=propose]").count() == int(role=="engineer")
             page.locator("[data-tab=backups]").click()
             page.get_by_text("已验证", exact=True).first.wait_for()

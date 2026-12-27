@@ -8,6 +8,9 @@ class Conflict(Exception):
     pass
 
 
+TARGETS = ("public-lab", "apsara-lab")
+
+
 class Repository:
     def __init__(self, directory):
         self.directory = directory
@@ -24,7 +27,14 @@ class Repository:
                               capture_output=True, check=True, timeout=10).stdout.strip()
 
     def commit(self, replicas, title):
-        for sample in ("public-lab", "apsara-lab"):
+        for sample in TARGETS:
+            if isinstance(replicas, dict):
+                if sample in replicas:
+                    path = self.directory / "overlays" / sample / "kustomization.yaml"
+                    config = json.loads(path.read_text())
+                    config["replicas"][0]["count"] = replicas[sample]
+                    path.write_text(json.dumps(config, indent=2) + "\n")
+                continue
             folder = self.directory / "overlays" / sample
             folder.mkdir(parents=True, exist_ok=True)
             doc = {"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization",
@@ -46,10 +56,20 @@ class Repository:
     def pending(self):
         return self.git("branch", "--list", "proposal") != ""
 
+    def counts(self, ref="main"):
+        return {t: json.loads(self.git("show", f"{ref}:overlays/{t}/kustomization.yaml"))
+                ["replicas"][0]["count"] for t in TARGETS}
+
     def view(self):
         head = self.head()
         history = self.git("log", "-10", "--format=%H %s", "main").splitlines()
         result = {"head": head, "history": history, "proposal": None, "diff": ""}
+        result["targets"] = self.counts()
+        result["previous"] = {}
+        for t in TARGETS:
+            versions = self.git("log", "-2", "--format=%H", "main", "--", f"overlays/{t}/kustomization.yaml").splitlines()
+            if len(versions) == 2:
+                result["previous"][t] = self.counts(versions[1])[t]
         if self.pending():
             result.update(proposal=self.git("rev-parse", "proposal"),
                           diff=self.git("diff", "main..proposal", "--", "overlays"))
@@ -62,8 +82,11 @@ class Repository:
         if replicas is None and len(previous) < 2:
             raise Conflict()
         if replicas is not None:
-            current = json.loads(self.git("show", "main:overlays/public-lab/kustomization.yaml"))
-            if replicas == current["replicas"][0]["count"]:
+            changes = replicas if isinstance(replicas, dict) else dict.fromkeys(TARGETS, replicas)
+            current = self.counts()
+            if (not changes or not set(changes) <= set(TARGETS)
+                    or any(type(n) is not int or not 1 <= n <= 10 for n in changes.values())
+                    or all(current[t] == n for t, n in changes.items())):
                 raise Conflict()
         self.git("checkout", "-b", "proposal")
         try:
@@ -71,7 +94,9 @@ class Repository:
                 self.git("restore", "--source="+previous[1], "--staged", "--worktree", "overlays")
                 self.git("commit", "-m", "Restore " + previous[1][:12])
             else:
-                self.commit(replicas, f"Set storefront replicas to {replicas}")
+                title = (", ".join(f"{t}={n}" for t,n in changes.items())
+                         if isinstance(replicas, dict) else str(replicas))
+                self.commit(changes, f"Set storefront replicas to {title}")
         finally:
             self.git("checkout", "main")
 

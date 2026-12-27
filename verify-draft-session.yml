@@ -1,0 +1,12 @@
+---
+- name: Check offline wizard recovery on a dedicated loopback browser
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Verify 401, role isolation, reload and logout without submitting plans
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", tests/draft_session.py]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+      no_log: true

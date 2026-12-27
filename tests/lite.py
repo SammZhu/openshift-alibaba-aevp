@@ -109,10 +109,13 @@ def asset(path):
 
 
 shell = asset("")
-for script in ("acm.js", "fleet.js", "deploy.js", "app.js"):
-    assert f'src="/{script}"' in shell
+assert 'src="/wizard.js" data-portal-boot' in shell
+boot = asset("wizard.js")
+assert boot.encode() == Path("backend/wizard.js").read_bytes()
+for script in ("acm.js", "fleet.js", "deploy.js", "app.js", "media-center.js", "multi.js", "alerts.js", "scans.js", "performance.js"):
+    assert f"'{script[:-3]}'" in boot
     assert asset(script).encode() == Path("src" if script=="acm.js" else "backend",script).read_bytes()
-assert "环境就绪中心" in asset("fleet.js")
+assert "环境就绪" in asset("fleet.js")
 
 def denied(name, role, body, code=409):
     try:

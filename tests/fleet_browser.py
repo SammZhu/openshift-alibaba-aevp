@@ -33,6 +33,9 @@ with sync_playwright() as pw:
     def click(selector):
         page.locator(selector).first.click()
     def nav(name):
+        if name=="repository":
+            click("nav [data-tab=multi]")
+            return click('[data-replica=open]')
         click("nav [data-tab="+name+"]")
     def send(action, selector=None):
         with page.expect_response(origin+"/api/v1/"+action) as result:
@@ -52,6 +55,7 @@ with sync_playwright() as pw:
         p=send("workspace","#login")
         assert not p["external"] and p["wizard"]["releases"]["4.20.50"]==("CatalogOnly" if args.lab_port else "Ready")
         assert not errors, errors
+        nav("fleet")
         assert page.locator(".cluster").count()==6
         return p
     def shot(name):
@@ -73,9 +77,11 @@ with sync_playwright() as pw:
         nav("repository")
         start=last["repository"]["head"]
         for action in ("propose","rollback"):
-            if action=="propose":
-                page.select_option("#replicas","4")
-            send(action)
+            page.check('tr[data-target="apsara-lab"] .dcPick')
+            for sample in ("public-lab","apsara-lab"):
+                page.select_option(f'tr[data-target="{sample}"] select',"4" if action=="propose" else "2")
+            click('[data-dc="preview"]')
+            send("propose")
             assert last["repository"]["head"]==start and last["repository"]["proposal"]
             login("reviewer")
             nav("repository")
@@ -134,8 +140,9 @@ with sync_playwright() as pw:
             print("Restored replica counts", [j["route"]["replicas"] for j in current])
             assert all(j["route"]["replicas"]==2 for j in current)
         nav("groups")
-        assert page.locator("[data-group]").first.input_value()=="demo"
-        assert not page.locator("[data-action=save-group]").count()
+        page.locator("#groupCenter").get_by_text("demo", exact=True).first.wait_for()
+        click("[data-act=page][data-i='1']")
+        assert page.locator("[data-act=preview]").first.is_disabled()
         nav("runs")
         assert page.locator(".depRun .done").count()==12
         nav("reports")
@@ -191,11 +198,42 @@ with sync_playwright() as pw:
     shot("fleet")
     click("[data-axis='2']")
     nav("groups")
-    page.locator("[data-group]").first.fill("demo")
-    send("save-group")
+    click("[data-act=page][data-i='1']")
+    page.locator("[data-member]").first.check()
+    page.locator("#groupCenter #new").fill("demo")
+    click("[data-act=preview]")
+    click("[data-act=commit]")
+    page.locator("#groupCenter").get_by_text("当前版本",exact=True).wait_for()
     click("[data-axis='4']")
     assert "demo" in page.inner_text(".board")
     nav("snapshot")
+    click("#acmCenter + details > summary")
+    def capture_review(name):
+        if args.screenshots:
+            page.locator("article").screenshot(path=str(args.screenshots/(name+".png")))
+    capture_review("comparison")
+    assert page.locator(".polar svg text").count()==6
+    assert page.locator(".dimensionList span",has_text="未评估").count()==4
+    click('[data-dimension="4"]')
+    assert "CPU" in page.inner_text(".assessment")
+    page.locator(".acmReview").get_by_role("button",name="apsara-dev",exact=True).click()
+    assert "apsara-dev" in page.inner_text(".assessment")
+    assert "未评估" in page.locator("[data-dimension='0']").inner_text()
+    page.select_option('[data-compare="1"]',label="public-lab")
+    assert "public-lab" in page.inner_text(".compareRow")
+    click('[data-dimension="3"]')
+    capture_review("stale")
+    page.select_option('[data-compare="1"]',value="-1")
+    assert page.locator(".compareRow").count()==0
+    assert page.locator(".metrics strong").all_text_contents()==["2","6","5","5","4"]
+    assert page.locator("[data-review]").all_text_contents()==["候选 ⌄"]*2+["排除 ⌄"]*3+["仅展示 ⌄"]
+    click('[data-review-filter="1"]')
+    assert page.locator(".acmReview tbody:visible").count()==3
+    dev=page.locator(".acmReview tbody").filter(has_text="apsara-dev")
+    assert "未确认" in dev.inner_text() and "已过期" in dev.inner_text()
+    dev.locator("[data-review]").click()
+    assert "缺少有效绑定" in dev.inner_text()
+    click('[data-review-filter="-1"]')
     nav("fleet")
     click("[data-config]")
     send("collect-inventory")

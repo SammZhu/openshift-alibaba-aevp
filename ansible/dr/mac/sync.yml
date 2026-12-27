@@ -1,0 +1,15 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Discover signed packages through local SSH forwarding
+      ansible.builtin.command: "{{ ansible_playbook_python }} {{ playbook_dir }}/status.py list"
+      register: catalog
+      changed_when: false
+    - name: Reconcile each batch independently
+      ansible.builtin.include_tasks: tasks.yml
+      loop: "{{ catalog.stdout | from_json }}"
+      loop_control:
+        loop_var: batch
+    - ansible.builtin.assert:
+        that: not failed_batches | default([])
