@@ -11,16 +11,29 @@ class Alerts(unittest.TestCase):
             s=m.fresh()
             for mode in [0,1,2,4,3]:
                 m.action(s,dict(op='step',i=i,mode=mode),True)
-            self.assertEqual(len(s['notices']),2)
+            self.assertEqual(len(s['notices']),1)
             self.assertFalse(s['active'])
             self.assertEqual(s['serial'],1)
             self.assertEqual(len({n['id'] for n in s['notices']}),1)
+
+    def test_read_and_remove(self):
+        s=m.fresh()
+        for t in [100,115,130]:
+            m.feed(s,3,2,t)
+        ref=dict(id=1,t=130)
+        with self.assertRaises(ValueError):
+            m.action(s,dict(op='dismiss',**ref),False)
+        m.action(s,dict(op='read-one',**ref),False)
+        m.action(s,dict(op='dismiss',**ref),False)
+        self.assertFalse(s['notices'])
+        self.assertFalse(s['active']['3'].get('ack'))
+        self.assertTrue(s['logs'])
 
     def test_durations(self):
         s=m.fresh()
         for t,v in [(100,2),(115,2),(130,2),(145,0),(160,1),(175,0),(190,0),(205,0)]:
             m.feed(s,3,v,t)
-        self.assertEqual([n['t'] for n in s['notices']],[205,130])
+        self.assertEqual([n['t'] for n in s['notices']],[205])
         self.assertFalse(s['active'])
         m.feed(s,3,1,300)
         m.feed(s,3,2,400)
@@ -30,7 +43,7 @@ class Alerts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.object(m,'PATH',Path(temp)/'test.json'):
             for i,mode in enumerate([0,1,2,3]):
                 m.process(dict(scope='drill',op='step',mode=mode,revision=i))
-            self.assertEqual(len(m.process()['drill']['notices']),2)
+            self.assertEqual(len(m.process()['drill']['notices']),1)
             self.assertFalse(m.process()['live']['notices'])
             with self.assertRaises(ValueError):
                 m.process(dict(scope='live',op='step',mode=0,revision=0))

@@ -947,6 +947,31 @@ function transferNotice(text){
  let toast=$('globalToast')
  if(toast){toast.hidden=false;toast.textContent=text;setTimeout(()=>{toast.hidden=true},6000)}
 }
+// Only remove terminal entries from this browser. Never change Mac controls or evidence.
+function downloadView(){
+ const key='download-view:'+JSON.stringify([model.account,model.role,model.identity?.subjectHash||'local'])
+ let removed={}
+ try{removed=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
+ function stamp(k){
+  const v=transferState,m=v?.records[k]
+  if(!m)return
+  const {pending,verified}=transferEvidence(v,k)
+  if(pending||!(verified||['failed','cancelled'].includes(m.phase)))return
+  return JSON.stringify([m.rev,m.phase,m.digest,m.done,v.sizes[k],v.rules[k]?.rev])
+ }
+ return {
+  stamp,
+  hidden:k=>!!stamp(k)&&removed[k]===stamp(k),
+  save(k){
+   if(k&&(!stamp(k)||transferError))return
+   try{
+    if(k)localStorage.setItem(key,JSON.stringify({...removed,[k]:stamp(k)}))
+    else localStorage.removeItem(key)
+   }catch{notify('浏览器无法保存任务列表偏好')}
+   transferPaint()
+  }
+ }
+}
 function transferMount(){
  if(model.account!=='north'||model.role!=='engineer')return
 
@@ -961,6 +986,10 @@ function transferMount(){
  if(cmd==='close'){transferOpen=false;transferPaint()}
  if(cmd==='report')drDownload({batch:'签名灾备报告',report:true,portable:{size:0}})
  if(cmd==='refresh')transferPoll()
+ if(cmd==='remove')downloadView().save(batch)
+ if(cmd==='restore')downloadView().save()
+ if(cmd==='clear-browser'&&!drTransfer){dlMessage='';dlDraw();transferPaint()}
+ if(cmd==='clear-notices'){transferNotices=[];transferPaint()}
  if(cmd==='get')drDownload({batch,portable:{size:transferState.sizes[batch]}})
  if(cmd==='browser')dlControl(b.dataset.op)
  if(cmd==='mac'&&(b.dataset.mode!=='cancel'||confirm('取消此批次 Mac 拉取？保留现有断点，显式恢复前不再自动传输。')))transferPoll({batch,mode:b.dataset.mode})
@@ -1007,7 +1036,8 @@ function transferPaint(){
  const rates=(rate,k='')=>'<label>限速 <select style="width:auto;padding:5px" data-batch="'+esc(k)+'">'+[128,512,1024,2048].map(x=>'<option value="'+x+'" '+(x===rate?'selected':'')+'>'+(x<1024?x+' KiB/s':x/1024+' MiB/s')+'</option>').join('')+'</select></label>'
  const progress=(n,t)=>t?'<progress style="width:100%" value="'+n+'" max="'+t+'"></progress><div>'+rcSize(n)+' / '+rcSize(t)+' · '+(100*n/t).toFixed(2)+'%'+(t>n?' · 剩余 '+rcSize(t-n):'')+'</div>':'<p>等待文件大小</p>'
  const btn=(cmd,t,k='',extra='')=>'<button data-cmd="'+cmd+'" data-batch="'+esc(k)+'" '+extra+'>'+t+'</button>'
- const ids=Object.keys(v?.sizes||{}).reverse()
+ const all=Object.keys(v?.sizes||{}).reverse(),view=downloadView()
+ const ids=all.filter(k=>!view.hidden(k))
  const states=ids.map(k=>transferEvidence(v,k))
  const live=ids.filter((k,i)=>states[i].active)
  const passed=states.filter(x=>x.verified).length
@@ -1019,17 +1049,18 @@ function transferPaint(){
  const scroll=el.scrollTop
  const expanded=new Set(Array.from(el.querySelectorAll('details[open][data-digest]'),x=>x.dataset.digest))
  el.innerHTML='<div class=space><b>全局下载任务</b>'+btn('refresh','刷新任务')+btn('close','收起')+'</div>'+esc(transferError)+overview+
+ '<div class=space><small>仅删除本浏览器的已结束任务，保留备份、断点和验签记录。</small>'+(all.length>ids.length?btn('restore','恢复已删除 ('+(all.length-ids.length)+')'):'')+'</div>'+
  '<section class=panel><div class=space><h3>浏览器下载</h3>'+badge(!d?'空闲':d.finish?'正在保存':d.paused?'已暂停':'下载中',!!d&&!d.paused)+'</div><small>切换菜单继续，刷新、退出或关页会丢失本页断点。</small><p role=status style="color:#974400">'+esc(d?.error||'')+'</p>'+
- (d?esc(d.batch)+progress(d.pos,d.size)+'<div class=row>'+rates(browserRate)+(d.finish?'正在保存':btn('browser',d.paused?'继续':'暂停','','data-op="'+(d.paused?'resume':'pause')+'" '+(d.paused&&d.running?'disabled':''))+btn('browser','取消下载','','data-op="cancel"'))+'</div>':'<p>'+esc(dlMessage)+'</p><div class=row>'+rates(browserRate)+btn('report','下载签名灾备报告')+'</div>')+'</section>'+
+ (d?esc(d.batch)+progress(d.pos,d.size)+'<div class=row>'+rates(browserRate)+(d.finish?'正在保存':btn('browser',d.paused?'继续':'暂停','','data-op="'+(d.paused?'resume':'pause')+'" '+(d.paused&&d.running?'disabled':''))+btn('browser','取消下载','','data-op="cancel"'))+'</div>':'<p>'+esc(dlMessage)+'</p>'+(dlMessage?btn('clear-browser','删除任务'):'')+'<div class=row>'+rates(browserRate)+btn('report','下载签名灾备报告')+'</div>')+'</section>'+
  ids.map(k=>{
  const m=v.records[k],rule=v.rules[k]||{},{status,verified,pending}=transferEvidence(v,k)
  const mb=(mode,t)=>btn('mac',t,k,'data-mode="'+mode+'"')
- return '<section class=panel><div class=space><b>Mac · 批次 '+String.fromCharCode(64+ids.length-ids.indexOf(k))+'</b>'+badge(status,verified)+'</div><small>'+esc(k)+'</small>'+progress(m?.done||0,v.sizes[k])+
+ return '<section class=panel><div class=space><b>Mac · 批次 '+String.fromCharCode(64+all.length-all.indexOf(k))+'</b>'+badge(status,verified)+'</div><small>'+esc(k)+'</small>'+progress(m?.done||0,v.sizes[k])+
  (m?'<small>回报 '+new Date(m.at*1000).toLocaleString()+'</small>':'')+
  (verified?'<details data-digest="'+esc(k)+'" '+(expanded.has(k)?'open':'')+' style="overflow-wrap:anywhere"><summary>核对整包 SHA-256</summary><code>'+esc(m.digest)+'</code><br><small>来自 Mac 上次验签回报。可在仓库总览核对两端摘要。</small></details>':'')+
  (m?.phase==='verified'||pending||transferError?'':'<div class=row>'+rates(rule.rate||512,k)+(rule.mode==='pause'||rule.mode==='cancel'?mb('run','继续拉取'):mb('pause','暂停拉取'))+(rule.mode==='cancel'?'':mb('cancel','取消拉取'))+'</div>')+
- (d?'':btn('get','浏览器下载此包',k))+'</section>'}).join('')+
- '<small>Mac 指令在客户端轮询时生效。取消保留断点，继续后最迟在下轮调度接收。</small><h3>本次会话通知</h3>'+transferNotices.map(x=>'<p>'+esc(x)+'</p>').join('')
+ '<div class=row>'+(d?'':btn('get','浏览器下载此包',k))+(view.stamp(k)&&!transferError?btn('remove','删除任务',k):'')+'</div>'+'</section>'}).join('')+
+ '<small>Mac 指令在客户端轮询时生效。取消保留断点，继续后最迟在下轮调度接收。</small><h3>本次会话通知</h3>'+(transferNotices.length?btn('clear-notices','清空通知'):'')+transferNotices.map(x=>'<p>'+esc(x)+'</p>').join('')
  el.scrollTop=scroll
 }
 setInterval(()=>{if(!document.hidden&&$('globalDownloads'))transferPoll()},10000)

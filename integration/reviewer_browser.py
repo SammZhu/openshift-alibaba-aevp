@@ -116,4 +116,58 @@ def exercise(server, keys, request, out):
         page.set_viewport_size({"width":390,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert not errors,errors
+        engineer.route("**/api/v1/performance/3600",lambda r:r.fulfill(json=dict(samples=[dict(t=now,db=[0,0])],events=[])))
+        fixtures=dict(now=now,sizes=dict(A=100,B=100),rules={},records=dict(
+            A=dict(phase='verified',done=100,at=now,digest='a'*64,rev='1'),
+            B=dict(phase='pull',done=40,at=now,rev='2')))
+        engineer.route("**/api/v1/transfer",lambda r:r.fulfill(json=fixtures))
+        live=ops_alerts.fresh()
+        for offset in (30,15,0):
+            ops_alerts.feed(live,3,2,now-offset)
+        live.update(heartbeat=now)
+        ops_alerts.PATH.write_text(json.dumps(dict(live=live,drill=ops_alerts.fresh())))
+        engineer.evaluate("render()")
+        engineer.locator("nav .alertCount").wait_for()
+        engineer.click("#globalDownloads")
+        remove=engineer.locator("#transferPanel [data-cmd=remove]")
+        remove.wait_for()
+        assert remove.count()==1 and remove.get_attribute("data-batch")=="A"
+        engineer.screenshot(path=str(out/"downloads.png"))
+        remove.click()
+        with engineer.expect_response("**/api/v1/transfer"):
+            engineer.click("#transferPanel [data-cmd=refresh]")
+        assert not remove.count()
+        engineer.screenshot(path=str(out/"removed.png"))
+        engineer.click("#transferPanel [data-cmd=restore]")
+        remove.wait_for()
+        engineer.click("#globalDownloads")
+        engineer.click("#alertsBell")
+        engineer.screenshot(path=str(out/"notice.png"))
+        engineer.get_by_text("标为已读",exact=True).click()
+        engineer.locator("dialog:modal").get_by_text("删除",exact=True).wait_for()
+        engineer.screenshot(path=str(out/"read.png"))
+        engineer.get_by_text("去确认",exact=False).first.click()
+        ack=engineer.locator('#monitorRoot [data-cmd="ack(3)"]')
+        ack.wait_for()
+        assert ops_alerts.process()['live']['notices'][0]['read']
+        engineer.screenshot(path=str(out/"action.png"))
+        ack.click()
+        engineer.locator("nav .alertCount").wait_for(state="detached")
+        assert not ops_alerts.process()['live']['notices']
+        assert ops_alerts.process()['live']['active']['3']['ack']
+        assert not errors,errors
+        engineer.click("#alertsBell")
+        engineer.screenshot(path=str(out/"cleared.png"))
+        engineer.locator("dialog:modal").get_by_text("关闭",exact=True).click()
+        live=ops_alerts.process()['live']
+        for offset in (15,30,45):
+            ops_alerts.feed(live,3,0,now+offset)
+        ops_alerts.PATH.write_text(json.dumps(dict(live=live,drill=ops_alerts.fresh())))
+        engineer.evaluate("render()")
+        engineer.locator("#alertsBell").filter(has_text="实时 1").click()
+        engineer.get_by_text("标为已读",exact=True).click()
+        engineer.locator("dialog:modal").get_by_text("删除",exact=True).click()
+        engineer.locator("dialog:modal section").first.get_by_text("暂无通知",exact=False).wait_for()
+        assert not ops_alerts.process()['live']['notices']
+        assert not errors,errors
         browser.close()
