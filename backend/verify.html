@@ -1,0 +1,343 @@
+<!doctype html><html data-project-key="" lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AEVP · 离线交付验签</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#162e48;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}header{background:#112943;color:white}header>div,main{max-width:1320px;margin:auto;padding:0 4%}.row,header>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header>div{height:62px}header b{letter-spacing:2px;font-size:21px}header span{color:#bed2e6}.push{margin-left:auto}header small{color:#94e6d5}h1,h2,h3,p{margin:0}h1{font-size:28px}h2{font-size:18px}h3{font-size:15px}.heading{margin:24px 0 20px}.muted,small{color:#61768d;font-size:13px}button,select,input{font:inherit;color:inherit;padding:8px 15px;border:1px solid #ccd8e6;border-radius:8px;background:white}button{cursor:pointer;font-weight:550}button:hover{background:#edf4ff}button:disabled{opacity:.48;cursor:default}.blue,.blue:hover{background:#175cca;color:white;border-color:#175cca}.layout{display:grid;grid-template-columns:minmax(0,1fr) 326px;gap:18px}section,aside,dialog{min-width:0;background:white;border:1px solid #dae4ef;border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:0 2px 6px #193a6504}aside{align-self:start}.drop{background:#f4f8ff;border:1.5px dashed #89afe0;border-radius:12px;padding:20px;margin-bottom:18px}.drop.over{background:#dcecff}.symbol{display:grid;place-items:center;background:#e0edff;color:#165ec4;border-radius:12px;width:52px;height:52px}.symbol svg{width:30px}.banner{background:#eef3f9;padding:16px;border-radius:10px;margin:14px 0;overflow-wrap:anywhere}.ok{color:#00745b}.bad{color:#b03223}.warn{color:#965200}.banner.ok,.pill.ok{background:#e3f7f0}.banner.bad,.pill.bad{background:#ffebe6}.banner.warn,.pill.warn{background:#fff1d8}.pill{font-size:12px;padding:3px 9px;border-radius:6px;background:#edf2f8;display:inline-block;white-space:nowrap}.steps{display:grid;grid-template-columns:repeat(3,1fr);margin:16px 0 4px}.steps div{padding-left:16px;border-left:1px solid #e1e7f0}.steps div:first-child{padding-left:0;border:0}.steps b{display:block;font-size:16px}.line{border-top:1px solid #e2e9f2;margin:16px 0}.tabs{display:flex;gap:5px}.tabs button,aside button{font-size:13px;padding:5px 10px}.on{color:#155bbb;background:#eaf3ff;border-color:#aac8ee}.item{padding:12px 0;border-bottom:1px solid #e8eef5}.item summary{cursor:pointer;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.item summary:before{content:'›';color:#61768d;font-weight:bold}.item[open] summary:before{transform:rotate(90deg)}code{font:12px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;display:block;background:#f2f5fa;border-radius:6px;padding:8px;margin:6px 0}.item b{min-width:143px}dialog{width:min(570px,95%);color:inherit;margin:auto;padding:25px}dialog::backdrop{background:#10263e80}label{display:block;margin:12px 0}label input{width:100%;margin-top:5px}summary{cursor:pointer}#list{margin-top:8px}#keys{overflow-wrap:anywhere}#keys h3{max-width:160px}#keys>div{padding:12px 0;border-bottom:1px solid #e2e9f2}footer{padding-bottom:24px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
+@media(max-width:950px){.layout{grid-template-columns:1fr}.drop button{margin-left:0}.item small{display:none}header span{display:none}.steps b{font-size:13px}.steps div{padding-left:6px}section{padding:13px}.heading .push{margin-left:0}.item b{min-width:0}}
+</style>
+<header><div><svg width="28" height="32" viewBox="0 0 28 32" fill="none" stroke="#ff805b" stroke-width="2.4"><path d="M14 2 26 9v14l-12 7L2 23V9zM14 16v14M2 9l12 7 12-7"/></svg><b>AEVP</b><span>工程交付　 /　 独立验证工具</span><small class=push>●　离线运行 · 文件保留在本机</small></div></header>
+<main><div class="row heading"><div><h1>离线交付验签</h1><p class=muted>核对签名来源，检查交付文件是否完整。</p></div><div class="row push"><select aria-label="导出格式" id=format><option>HTML</option><option>JSON</option></select><button id=save class=blue disabled>↓　导出验签报告</button></div></div>
+<div class=layout><div><section>
+<div class="drop row" id=drop><div class=symbol><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 16v4h18v-4M12 16V3m-6 6 6-6 6 6"/></svg></div><div><h3>拖入签名交付包</h3><p class=muted>保管 JSON · 工程 / 应用 / 恢复 / 灾备报告 ZIP</p></div><input hidden type=file accept=".zip,.json" id=zip><button id=choose class=push>选择 JSON 或 ZIP</button></div>
+<div class=row><h2 id=name style="overflow-wrap:anywhere">尚未选择文件</h2><button class=push id=retry hidden>重新验签</button></div>
+<div class=banner id=banner role=status>选择文件后自动检查可信指纹、Ed25519 签名及文件摘要。</div>
+<div class=steps id=steps></div></section>
+<section><div class=row><h2>文件核对</h2><div class="tabs push"><button class=on id=all>全部文件</button><button id=issues>仅异常</button></div></div><div id=list></div><p class=muted style="margin-top:14px">展开文件查看 SHA-256。各类签名 ZIP 新包均签署六份文件的摘要清单。历史工程包仅签署回执。README 未签名。</p></section></div>
+<aside><div class=row><h2>可信公钥</h2><button class=push id=add>＋ 添加</button></div><p class=muted>项目版预置信任来自 Portal，请另行核对指纹。</p><div id=keys></div><p id=storage class=muted></p><div class=line></div>
+<h3>签名来源</h3><div id=origin class=muted>等待读取 public.pem</div><div class=line></div><h3>验证范围</h3><p class=muted>只读检查 JSON / ZIP，不运行包内程序。验签通过说明签名与文件一致。现场验收结果请查看交付报告。</p></aside></div>
+<footer class=muted>AEVP Verify　·　Ed25519 / SHA-256　·　请通过独立可信渠道获取公钥或指纹。</footer></main>
+<dialog id=modal><div class=row><h2>添加可信公钥</h2><button class=push id=cancel>关闭</button></div>
+<label>显示名称<input id=label maxlength=45 placeholder="例如 north 教学项目"></label>
+<label>可信公钥 PEM（工程包必需）<input type=file id=pem accept=".pem"></label><div id=derived></div>
+<label>独立核对的 SHA-256 指纹<input id=pin placeholder="64 位十六进制字符" maxlength=96></label>
+<p class=muted>仅在本机保存名称、指纹及所选公钥。请勿直接复制待检 ZIP 中的指纹作为信任依据。移动工具后请重新核对信任列表。</p><p id=error class=bad role=alert></p><br><button id=confirm class=blue>确认信任并重新验签</button></dialog>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const defaults=[] // LOCAL_PINS
+const preset=document.documentElement.dataset.projectKey
+if(preset)defaults.push(JSON.parse(atob(preset)))
+const store='aevp.verify.pins.v1:'+(preset?defaults[0].fp:location.pathname),HEX=/^[0-9a-f]{64}$/
+let keys=defaults,file=null,result=null,only=false,run=0
+try{const s=localStorage.getItem(store);if(s!==null){const a=JSON.parse(s);if(!Array.isArray(a)||!a.every(x=>HEX.test(x.fp)&&typeof x.name==='string'&&typeof x.active==='boolean'))throw Error();keys=a}}catch{keys=[];$('storage').textContent='无法读取信任库，本次请重新确认。'}
+const text=b=>new TextDecoder('utf-8',{fatal:true}).decode(b)
+async function sha(data){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')}
+async function readKey(b){
+ const m=text(b).trim().match(/^-----BEGIN PUBLIC KEY-----([a-zA-Z0-9+/=\s]+)-----END PUBLIC KEY-----$/)
+ if(!m)throw Error('需使用 Ed25519 公钥 PEM')
+ const der=Uint8Array.from(atob(m[1]),c=>c.charCodeAt(0))
+ const key=await crypto.subtle.importKey('spki',der,'Ed25519',false,['verify'])
+ return {key,fp:await sha(der)}
+}
+function renderKeys(){
+ $('keys').innerHTML=keys.map((k,i)=>'<div><div class=row><h3>'+esc(k.name)+'</h3><span class="push pill '+(k.active?'ok':'warn')+'">'+(k.active?'已启用':'已停用')+'</span></div><code>'+esc(k.fp)+'</code><div class=row><button data-toggle="'+i+'">'+(k.active?'停用':'启用')+'</button><button data-remove="'+i+'">移除</button></div></div>').join('')||'<p class=banner>尚未设置信任指纹</p>'
+}
+function persist(){
+ try{localStorage.setItem(store,JSON.stringify(keys));$('storage').textContent='已保存在本浏览器。'}catch{$('storage').textContent='仅本次页面有效。'}
+ renderKeys();if(file)verify(file)
+}
+$('keys').onclick=e=>{const d=e.target.dataset;if(d.toggle!=null){const x=keys[d.toggle];x.active=!x.active;persist()}if(d.remove!=null&&confirm('移除此指纹？相关交付包将需要重新确认信任。')){keys.splice(+d.remove,1);persist()}}
+$('add').onclick=()=>{for(const id of ['pin','label','pem'])$(id).value='';$('derived').textContent=$('error').textContent='';$('modal').showModal()}
+$('cancel').onclick=()=>$('modal').close()
+async function pemKey(){
+ const f=$('pem').files[0];if(!f)return null
+ if(f.size>4096)throw Error('公钥文件过大')
+ return (await readKey(await f.arrayBuffer())).fp
+}
+$('pem').onchange=async()=>{try{$('derived').textContent=await pemKey()||''}catch{$('derived').textContent='公钥格式无效'}}
+$('confirm').onclick=async()=>{
+ try{
+ const name=$('label').value.trim(),fp=$('pin').value.toLowerCase().replace(/[:\s]/g,'')
+ if(!name||!HEX.test(fp))throw Error('请填写名称和完整的可信指纹')
+ const actual=await pemKey()
+ if(actual&&actual!==fp)throw Error('PEM 与可信指纹不一致')
+ if(keys.some(k=>k.fp===fp))throw Error('指纹已存在，请检查启用状态')
+ const pem=actual?await $('pem').files[0].text():null
+ keys.push({name,fp,pem,active:true});$('modal').close();persist()
+ }catch(e){$('error').textContent=e.message}
+}
+const appDocs={'summary.html':'交付报告','plan.json':'冻结计划','versions.json':'版本比对','timeline.json':'操作时间线','incident.json':'故障证据','acceptance.json':'验收结论'}
+const engDocs={'summary.json':'工程摘要','comparison.json':'配置比对','checks.json':'九项验收','execution.json':'执行记录','frozen.json':'冻结计划','receipt.json':'签名回执'}
+const envelope=['public.pem','SHA256SUMS','manifest.sig','README.txt']
+function check(v,msg){if(!v)throw Error(msg)}
+// Accept only the flat ZIP profile produced by the application delivery service.
+function directory(buf){
+ const v=new DataView(buf),u=i=>v.getUint16(i,true),w=i=>v.getUint32(i,true),a=new Uint8Array(buf)
+ const end=a.length-22
+ check(end>=0&&w(end)===0x06054b50&&!u(end+20)&&!w(end+4)&&u(end+8)===u(end+10),'ZIP 格式不支持或文件不完整')
+ let pos=w(end+16),limit=pos,total=0
+ check(u(end+10)<=40&&limit+w(end+12)===end,'ZIP 目录无效')
+ const entries=new Map(),ranges=[]
+ for(let i=0;i<u(end+10);i++){
+  check(w(pos)===0x02014b50,'ZIP 目录损坏')
+  const len=u(pos+28),name=text(a.slice(pos+46,pos+46+len)),start=w(pos+42),size=w(pos+24),packed=w(pos+20),method=u(pos+10),flags=u(pos+8)
+  check(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(name)&&!entries.has(name),'不安全或重复的 ZIP 条目 '+name)
+  check(!(flags&~2048)&&[0,8].includes(method)&&!u(pos+34)&&w(start)===0x04034b50&&u(start+6)===flags&&u(start+8)===method&&w(start+18)===packed&&w(start+22)===size&&w(start+14)===w(pos+16)&&text(a.slice(start+30,start+30+u(start+26)))===name,'条目头异常 '+name)
+  const off=start+30+u(start+26)+u(start+28)
+  check(off+packed<=limit&&size<=32*1024**2&&(total+=size)<=64*1024**2&&!ranges.some(([l,r])=>start<r&&off+packed>l),'条目越界或超限 '+name)
+  ranges.push([start,off+packed]);entries.set(name,{size,method,crc:w(pos+16),bytes:a.subarray(off,off+packed)})
+  pos+=46+len+u(pos+30)+u(pos+32)
+ }
+ check(pos===end,'ZIP 目录长度不符')
+ return entries
+}
+const crcTable=Uint32Array.from({length:256},(_,c)=>{for(let i=0;i<8;i++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c})
+async function unpack(x){
+ check(x,'缺少文件')
+ let b=x.bytes
+ if(x.method===8){
+  const r=new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
+  b=new Uint8Array(x.size);let offset=0
+  while(true){const {done,value}=await r.read();if(done)break
+   if(offset+value.length>b.length){await r.cancel();throw Error('解压超限')}
+   b.set(value,offset);offset+=value.length
+  }
+  check(offset===b.length,'长度不符')
+ }
+ check(b.length===x.size,'长度不符')
+ let c=-1;for(const n of b)c=crcTable[(c^n)&255]^(c>>>8)
+ check(((c^-1)>>>0)===x.crc,'CRC 校验失败')
+ return b
+}
+function acCanonical(v){
+ if(Array.isArray(v))return '['+v.map(acCanonical).join(',')+']'
+ if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>acCanonical(k)+':'+acCanonical(v[k])).join(',')+'}'
+ return JSON.stringify(v).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))
+}
+async function engineering(entries,get,r){
+ r.engineering=true
+ r.scope='仅回执正文有签名。其余五份附件未签名，仅作格式与部分关联检查。验签记录未签名。'
+ const names=['receipt.json','summary.json','execution.json','frozen.json','comparison.json','checks.json']
+ for(const name of entries.keys())if(!names.includes(name))r.errors.push(name+' 未声明的附加文件')
+ const encode=str=>new TextEncoder().encode(str)
+ let receipt,summary
+ for(const name of names){
+  const row={name,label:name==='receipt.json'?'签名回执':'未签名附件',pass:false}
+  r.files.push(row)
+  try{
+   const b=await get(name)
+   row.actual=await sha(b)
+   const x=JSON.parse(text(b))
+   if(name==='receipt.json'){
+    check(x?.receipt&&Array.isArray(x.receipt.deployment)&&typeof x.proof==='string'&&HEX.test(x.digest),'缺少回执正文、部署记录、签名或有效摘要')
+    const data=encode(acCanonical(x.receipt))
+    check(await sha(data)===x.digest,'回执摘要不一致')
+    const candidates=keys.filter(k=>k.active&&k.pem)
+    check(candidates.length,'请先添加可信 PEM 和指纹')
+    r.signature=false
+    for(const pin of candidates){
+     const {key,fp}=await readKey(encode(pin.pem))
+     if(fp===pin.fp&&await crypto.subtle.verify('Ed25519',key,Uint8Array.from(atob(x.proof),c=>c.charCodeAt(0)),data)){
+      r.signature=true;r.fingerprint=fp;r.trust=pin.name;break
+     }
+    }
+    check(r.signature,'回执签名无效或公钥不匹配')
+    receipt=x.receipt;r.execution=receipt.execution;r.verdict=receipt.verdict
+    row.note='签名有效'
+   }else{
+    check(receipt,'回执不可用')
+    if(name==='summary.json'){
+     check(['execution','attempt','verdict'].every(k=>x[k]===receipt[k]),'批次、次数或结论不符')
+     summary=x
+    }else if(name==='execution.json'){
+     const target=receipt.deployment.find(t=>t.name===summary?.target)
+     check(target&&acCanonical(x)===acCanonical(target),'执行配置与回执不符')
+    }else if(name==='frozen.json')check(x?.digest===receipt.frozen,'冻结摘要字段不符')
+    else check(Array.isArray(x),'应为数组')
+    row.note=Array.isArray(x)?'仅格式检查':'仅关联检查'
+   }
+   row.pass=true
+  }catch(e){row.error=e.message}
+ }
+}
+async function inspect(f,r){
+ check(f.size<=32*1024**2,'文件超过 32 MiB')
+ const buf=await f.arrayBuffer();r.archiveSHA256=await sha(buf)
+ const entries=directory(buf)
+ const media=entries.has('media.json')
+ const groups=entries.has('groups.json')
+ const identity=entries.has('identity.json')
+ const eng=!media&&!groups&&!identity&&!entries.has('acm.json')&&Object.keys(engDocs).some(name=>entries.has(name))
+ if(eng&&!envelope.some(name=>entries.has(name))){
+  const summary=JSON.parse(text(await get('summary.json')))
+  check(!Object.hasOwn(summary,'format')&&typeof summary.note==='string'&&summary.note.startsWith('仅原回执有签名'),'工程包缺少签名清单，无法识别为历史格式')
+  r.kind='历史工程包'
+  return engineering(entries,get,r)
+ }
+ const recovery=entries.has('backup.json')||entries.has('lifecycle.json')
+ const dr=entries.has('batch.json')
+ const acm=entries.has('acm.json')
+ const docs=media?{'media.json':'介质范围','teaching.json':'教学清单','inventory.json':'正式库存','comparison.json':'双域对账','records.json':'演练记录','summary.html':'离线报告'}:groups?{'summary.html':'分组验收','groups.json':'验收范围','members.json':'成员关系','eligibility.json':'候选决策','history.json':'版本历史','drills.json':'离线演练'}:identity?{'summary.html':'身份验收','identity.json':'验收范围','registrations.json':'登记快照','reviews.json':'检查历史','links.json':'ACM 关联','drills.json':'离线演练'}:acm?{'summary.html':'ACM 评审','acm.json':'评审范围','baseline.json':'原始基线','snapshots.json':'演练快照','events.json':'演练历史','dimensions.json':'维度说明'}:dr?{'summary.html':'灾备报告','batch.json':'演练批次','stages.json':'执行阶段','inventory.json':'备份范围','replica.json':'恢复副本','readiness.json':'异机准备度'}:recovery?{'summary.html':'离线报告','backup.json':'备份摘要','tables.json':'逐表比对','timeline.json':'验证时间线','scope.json':'保护范围','lifecycle.json':'验证库信息'}:eng?engDocs:appDocs
+ r.kind=media?'双域介质':groups?'分组验收':identity?'身份验收':acm?'ACM 评审':dr?'平台灾备报告':recovery?'恢复验证报告':eng?'工程包':'应用包'
+ const known=[...Object.keys(docs),...envelope]
+ for(const name of entries.keys())if(!known.includes(name))r.errors.push(name+' 未声明的附加文件')
+ async function get(name){try{return await unpack(entries.get(name))}catch(e){throw Error(name+' · '+e.message)}}
+ const {key,fp}=await readKey(await get('public.pem')).catch(e=>{throw Error('public.pem · '+e.message)})
+ r.fingerprint=fp
+ const pin=keys.find(k=>k.fp===fp&&k.active)
+ r.trust=pin?.name||null
+ const manifest=await get('SHA256SUMS'),sig=await get('manifest.sig')
+ r.signature=await crypto.subtle.verify('Ed25519',key,sig,manifest)
+ check(r.signature,'manifest.sig / SHA256SUMS 签名不匹配，停止文件比对')
+ const hashes=new Map()
+ for(const line of text(manifest).trimEnd().split(/\r?\n/)){
+  const m=line.match(/^([0-9a-f]{64})  ([a-zA-Z0-9_.-]+)$/)
+  check(m&&Object.hasOwn(docs,m[2])&&!hashes.has(m[2]),'SHA256SUMS 存在格式错误或异常条目')
+  hashes.set(m[2],m[1])
+ }
+ for(const [name,label] of Object.entries(docs)){
+  const row={name,label,expected:hashes.get(name)||null,actual:null,pass:false};r.files.push(row)
+  try{
+   check(row.expected,'未列入签名清单')
+   const b=await get(name);row.actual=await sha(b);check(row.expected===row.actual,'摘要不一致')
+   if(name==='summary.json'){
+    const a=JSON.parse(text(b))
+    check(a.format==='engineering-v2','工程包版本不符')
+    r.execution=a.execution;r.attempt=a.attempt;r.verdict=a.verdict
+   }
+   if(name==='receipt.json'){
+    const x=JSON.parse(text(b)),data=new TextEncoder().encode(acCanonical(x.receipt))
+    check(await sha(data)===x.digest&&await crypto.subtle.verify('Ed25519',key,Uint8Array.from(atob(x.proof),c=>c.charCodeAt(0)),data),'原回执签名或摘要无效')
+    if(r.execution)check(['execution','attempt','verdict'].every(k=>r[k]===x.receipt[k]),'回执与摘要批次不符')
+    row.note='一致 · 原回执有效'
+   }
+   if(name==='media.json'){
+    const a=JSON.parse(text(b))
+    check(a.format==='media-v2'&&a.verdict==='NOT_TESTED','介质格式错误')
+    r.execution=a.project+' / '+a.type+' · 修订 '+a.revision;r.verdict=a.verdict
+   }
+   if(name==='teaching.json'){
+    const m=JSON.parse(text(b))
+    if(m){
+     const data=new TextEncoder().encode(acCanonical(m.body))
+     check(m.body.format==='media-training-v2'&&await crypto.subtle.verify('Ed25519',key,Uint8Array.from(m.signature.match(/../g),v=>parseInt(v,16)),data),'教学清单签名无效')
+     row.note=m.body.expires*1000>Date.now()?'教学签名有效':'签名有效，教学清单已过期'
+    }else row.note='未生成教学清单'
+   }
+   if(name==='groups.json'){
+    const a=JSON.parse(text(b))
+    check(a.format==='groups-v2'&&a.verdict==='NOT_TESTED','分组验收格式无效')
+    r.execution=a.project+' / 分组验收 · R'+a.revision+' · 修订 '+a.sequence;r.verdict=a.verdict
+   }
+   if(name==='identity.json'){
+    const a=JSON.parse(text(b))
+    check(a.format==='identity-v2'&&a.verdict==='NOT_TESTED','身份验收格式无效')
+    r.execution=a.project+' / 身份验收 · '+a.revision;r.verdict=a.verdict
+   }
+   if(name==='acm.json'){
+    const a=JSON.parse(text(b))
+    check(a.format==='acm-review-v2'&&a.verdict==='NOT_TESTED','ACM 评审格式无效')
+    r.execution=a.project+' / ACM · '+a.mode+' · '+a.revision;r.verdict=a.verdict
+   }
+   if(name==='batch.json'){
+    const a=JSON.parse(text(b))
+    check(a.format==='platform-dr-v1'&&/^dr-[a-f0-9]{24}$/.test(a.batch),'灾备报告格式无效')
+    r.execution=a.batch;r.verdict=a.verdict
+   }
+   if(name==='backup.json'){
+    const a=JSON.parse(text(b))
+    check(a.format==='recovery-v1'&&/^[a-f0-9]{24}$/.test(a.id),'恢复报告格式无效')
+    r.execution=a.project+' / 恢复验证 '+a.id;r.verdict=String(a.verdict)
+   }
+   if(name==='acceptance.json'){
+    const a=JSON.parse(text(b));r.batch=String(a.batch);r.project=String(a.project);r.verdict=String(a.verdict)
+   }
+   row.pass=true
+  }catch(e){row.error=e.message}
+ }
+ if(!entries.has('README.txt'))r.errors.push('README.txt 缺失（未签名说明）')
+ else await get('README.txt')
+}
+function showRows(){
+ if(!result)return
+ const rows=result.files.filter(x=>!only||!x.pass)
+ $('issues').textContent='仅异常 '+(result.errors.length+result.files.filter(x=>!x.pass).length)
+ $('issues').classList.toggle('on',only);$('all').classList.toggle('on',!only)
+ $('list').innerHTML=result.errors.map(x=>'<p class="banner bad">'+esc(x)+'</p>').join('')+rows.map(x=>'<details class=item '+(x.pass?'':'open')+'><summary><b>'+esc(x.name)+'</b><small>'+esc(x.label)+'</small><span class="push pill '+(x.pass?'ok':'bad')+'">'+(x.pass?x.note||'✓ 一致':esc(x.error))+'</span></summary>清单摘要<code>'+esc(x.expected||'无')+'</code>实际摘要<code>'+esc(x.actual||'无法计算')+'</code></details>').join('')+(!rows.length&&!result.errors.length?(only?'没有异常文件':'未进行文件比对'):'')
+}
+function custodyCanonical(v){
+ if(Array.isArray(v))return '['+v.map(custodyCanonical).join(',')+']'
+ if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>custodyCanonical(k)+':'+custodyCanonical(v[k])).join(',')+'}'
+ return JSON.stringify(v)
+}
+async function inspectCustody(f,r){
+ check(f.size<1048576,'报告超过 1 MiB')
+ const en=x=>new TextEncoder().encode(x),un=x=>Uint8Array.from(x.match(/../g),a=>parseInt(a,16))
+ const raw=await f.arrayBuffer(),o=JSON.parse(text(raw))
+ r.kind='保管复核';r.scope='JSON 签名与冻结方案。未核实异地实物。';r.archiveSHA256=await sha(raw)
+ check(HEX.test(o.publicKey)&&/^[a-f0-9]{128}$/.test(o.signature),'请选择 custody-drill 签名报告，非自查 JSON')
+ const k=await crypto.subtle.importKey('raw',un(o.publicKey),'Ed25519',true,['verify'])
+ r.fingerprint=await sha(await crypto.subtle.exportKey('spki',k))
+ r.trust=keys.find(x=>x.fp===r.fingerprint&&x.active)?.name
+ r.signature=await crypto.subtle.verify('Ed25519',k,un(o.signature),en(o.payload))
+ check(r.signature,'报告签名无效')
+ const a=JSON.parse(o.payload),d=a.record
+ check(a.format==='custody-v1'&&d.state==='approved'&&d.versions.length,'报告格式或状态异常')
+ r.execution=d.id;r.verdict=d.demo?'演练批准 · 不代表实际分存':'已批准'
+ let last
+ for(const [i,v] of d.versions.entries()){
+ const p=v.plan
+ check(p.id===d.id&&p.source===d.sha&&p.demo===d.demo&&p.revision===i+1,'版本关联异常')
+ const actual=await sha(en(custodyCanonical(p)))
+ check(actual===v.digest,'冻结摘要不符')
+ const content=JSON.stringify([p.sites,p.ref,p.evidence])
+ if(content===last)r.verdict+=' · 注意：第 '+(i+1)+' 版无实质变化'
+ last=content
+ r.files.push({name:'第 '+(i+1)+' 版',label:'冻结摘要',actual,expected:v.digest,pass:true})
+ }
+ const e=d.events.at(-1)
+ check(e.action==='批准'&&e.role==='reviewer'&&e.actor!==d.versions.at(-1).plan.author,'审批身份异常')
+}
+async function verify(f){
+ const custody=f.name.toLowerCase().endsWith('.json')
+
+ const id=++run;file=f;result=null;only=false
+ $('save').disabled=true;$('retry').hidden=false;$('name').textContent=f.name
+ $('banner').className='banner';$('banner').textContent='正在本机验签…'
+ for(const k of ['origin','steps','list'])$(k).textContent=''
+ const r={archive:f.name,checkedAt:new Date().toISOString(),algorithm:'Ed25519 / SHA-256',trust:null,signature:null,files:[],errors:[],scope:'六份交付文件及其签名清单，README.txt 未签名；验签记录本身未签名'}
+ try{if(custody)await inspectCustody(f,r);else await inspect(f,r)}catch(e){r.errors.push(e.message)}
+ if(id!==run)return
+ const n=r.files.filter(x=>x.pass).length
+ const state=r.errors.length||(!custody&&n!==6)?'bad':!r.trust?'warn':'ok'
+ r.conclusion={ok:r.engineering?'回执验签通过 · 5 份附件未签名':'验签通过',bad:'验签失败',warn:'来源未受信'}[state]
+ result=r
+ $('banner').className='banner '+state
+ $('banner').innerHTML='<h2>'+({ok:'✓ ',bad:'✕ ',warn:'! '})[state]+r.conclusion+'</h2>'+esc(state==='ok'?r.execution?r.execution+(custody?' · '+n+' 版摘要一致 · ':r.engineering?' · ':' · 6 份文件完整 · ')+r.verdict:r.project+' / B'+r.batch+'　·　6 份文件完整　·　'+r.verdict:state==='warn'?'请从独立可信渠道核对指纹后添加公钥。':'请查看下方异常，核对前不要打开交付文件。')
+ $('steps').innerHTML=[['01　签名来源',r.trust?'已信任':r.fingerprint?'未信任':'未确认'],[custody?'02　报告签名':r.engineering?'02　回执签名':'02　清单签名',r.signature===null?'未验证':r.signature?'有效':'无效'],[custody?'03　版本检查':r.engineering?'03　文件检查':'03　文件完整性',r.files.length?custody?n+' 版一致':n+' / 6':'未核对']].map(([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>').join('')
+ $('origin').innerHTML=esc(r.trust||'未匹配可信指纹')+'<code>'+esc(r.fingerprint||'未读取公钥')+'</code>'
+ showRows();$('save').disabled=false
+}
+$('save').onclick=()=>{
+ if(!result)return
+ const json=$('format').value==='JSON',r=result
+ const body=json?JSON.stringify(r,null,2):`<!doctype html><html data-project-key="" lang="zh-CN"><meta charset=utf-8><title>离线验签记录</title><style>body{max-width:930px;margin:4% auto;color:#153350;font:15px/1.7 sans-serif;padding:18px}h1{background:#102841;color:white;padding:18px}article{border-bottom:1px solid #ced9e6;padding:12px 0}code{overflow-wrap:anywhere;display:block;background:#f2f6fa;padding:6px}small{color:#536784}</style>
+<h1>AEVP　·　${esc(r.conclusion)}</h1>
+<h2>${esc(r.archive)}</h2><p>${esc(r.checkedAt)}　·　${esc(r.algorithm)}</p>
+<p>签名来源　${esc(r.trust||'未确认')}　　签名　${r.signature===null?'未检查':r.signature?'有效':'无效'}　　文件检查　${r.files.filter(x=>x.pass).length} / ${r.kind==='保管复核'?r.files.length:6}</p>
+${r.conclusion==='验签通过'?'<p>'+(r.execution?esc(r.execution):esc(r.project)+' / B'+esc(r.batch))+'　'+esc(r.verdict)+'</p>':''}
+<small>文件 SHA-256</small><code>${esc(r.archiveSHA256||'未计算')}</code><small>公钥 SHA-256</small><code>${esc(r.fingerprint||'未读取')}</code>
+${r.errors.map(x=>'<p>'+esc(x)+'</p>').join('')}
+${r.files.map(x=>'<article><b>'+esc(x.name)+'　'+esc(x.label)+'　'+esc(x.pass?x.note||'一致':x.error)+'</b><code>实际 '+esc(x.actual||'无法读取')+'</code>'+(x.pass?'':'<code>预期 '+esc(x.expected||'无')+'</code>')+'</article>').join('')}
+<p>${esc(r.scope)}</p></html>`
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:json?'application/json':'text/html'}));a.download='AEVP-verification-'+Date.now()+(json?'.json':'.html');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('choose').onclick=()=>$('zip').click()
+$('zip').onchange=e=>{if(e.target.files.length)verify(e.target.files[0]);e.target.value=''}
+for(const evt of ['dragover','drop'])window.addEventListener(evt,e=>e.preventDefault())
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')}
+$('drop').ondragleave=()=>$('drop').classList.remove('over')
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');if(e.dataTransfer.files.length)verify(e.dataTransfer.files[0])}
+$('retry').onclick=()=>verify(file)
+renderKeys()
+if(!crypto.subtle||!window.DecompressionStream)$('banner').textContent='请使用支持 Web Crypto 和原始 DEFLATE 的新版 Chrome。'
+</script></html>

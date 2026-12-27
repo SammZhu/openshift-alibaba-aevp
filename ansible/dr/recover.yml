@@ -1,0 +1,39 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Verify pinned DER public key
+      shell: openssl pkey -pubin -in public.pem -outform DER | sha256sum
+      register: pin
+      changed_when: false
+    - assert:
+        that:
+          - mode | default('preflight') == 'preflight'
+          - trusted_fp is match('^[0-9a-f]{64}$')
+          - pin.stdout.split()[0] == trusted_fp
+    - command: openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in SHA256SUMS -sigfile manifest.sig
+      changed_when: false
+    - command: sha256sum -c SHA256SUMS
+      changed_when: false
+    - command: podman --version
+      changed_when: false
+    - command: uname -m
+      register: arch
+      changed_when: false
+    - assert:
+        that:
+          - arch.stdout == 'x86_64'
+          - (lookup('file', 'scan.json') | from_json).images | length == 4
+    - name: Inspect encrypted payload without extracting or importing
+      shell: |
+        set -eo pipefail
+        gpg --batch --pinentry-mode loopback --passphrase-file "$DR_SECRET" --decrypt payload.gpg | tar -tf -
+      args:
+        executable: /bin/bash
+      environment:
+        DR_SECRET: "{{ secret_file }}"
+      register: archive
+      changed_when: false
+    - assert:
+        that: "item in archive.stdout_lines"
+      loop: [portal.tar, engine.tar, ee.tar, pg16.tar, database.gz, portal-data.gz, tools.gz, releases.gz, backend.gz, pod.yaml, images, SHA256SUMS]

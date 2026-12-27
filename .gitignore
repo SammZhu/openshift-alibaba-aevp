@@ -11,3 +11,14 @@ secrets/
 artifacts/
 .venv/
 node_modules/
+
+# Node-only recovery state and historical migration workspaces
+/ansible/dr/vault-config.json
+/ansible/dr/transfer-preview/
+/ansible/operations/ops09.yml
+/ansible/operations/opsfix.yml
+/ansible/dr/source
+/ansible/dr/initial.sha256
+/ansible/dr/passphrase
+/ansible/dr/catalog.json
+/ansible/dr/exports/

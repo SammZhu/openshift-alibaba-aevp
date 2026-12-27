@@ -288,6 +288,8 @@ jobs:
           node-version: '22'
       - name: Prepare test tools
         run: python -m pip install -r requirements-ci.txt -r requirements-native.txt
+      - name: Verify offline Portal and recovery assets
+        run: ansible-playbook -i localhost, verify-offline-portal.yml
       - name: Locate the runner PostgreSQL distribution
         run: |
           echo "AEVP_PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"

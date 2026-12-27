@@ -1,0 +1,45 @@
+- name: Mac | pull one immutable recovery archive
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    runner: "{{ ansible_playbook_python }} {{ playbook_dir }}/chunk.py"
+    env:
+      ARCHIVE: "{{ batch }}"
+      DEST: "{{ repository }}"
+      PIN: "{{ trusted_pin }}"
+      ORIGIN: "{{ portal | default('http://127.0.0.1:58769') }}"
+      LIMIT: "{{ stop_after | default(0) }}"
+  environment: "{{ env }}"
+  tasks:
+    - name: Prepare private repository
+      ansible.builtin.file:
+        path: "{{ repository }}"
+        state: directory
+        mode: '0700'
+    - name: Check authenticated source and local checkpoint
+      ansible.builtin.command: "{{ runner }} probe"
+      register: probe
+      changed_when: false
+    - name: Fetch only missing or damaged blocks
+      ansible.builtin.command: "{{ runner }} fetch {{ probe.stdout }}"
+      register: transfer
+      failed_when: transfer.rc not in [0,3]
+      changed_when: transfer.rc == 0 and transfer.stdout != '0'
+    - name: End cancelled batch with checkpoint retained
+      ansible.builtin.meta: end_play
+      when: transfer.rc == 3
+    - name: Validate archive digest, pinned signer, signed files and batch
+      ansible.builtin.command: "{{ runner }} verify {{ probe.stdout }}"
+      changed_when: false
+    - name: Publish verified archive without replacing any prior copy
+      ansible.builtin.command: "{{ runner }} publish {{ probe.stdout }}"
+      register: commit
+      changed_when: commit.stdout == 'published'
+    - name: Show receipt
+      ansible.builtin.debug:
+        msg: "Verified {{ batch }} | transferred {{ transfer.stdout }} bytes | {{ commit.stdout }}"
+    - name: Report successful local verification
+      ansible.builtin.command: "{{ ansible_playbook_python }} {{ playbook_dir }}/status.py receipt {{ batch }} verified {{ probe.stdout }}"
+      when: lookup('env','PORTAL_TOKEN') == ''
+      changed_when: false

@@ -38,7 +38,7 @@ media_continuity:
 ansible-playbook -i localhost, portal.yml -e "media_pool=$POOL" -e "@$REPORT_CONFIG"
 ```
 
-「环境就绪中心」只显示本租户规划摘要。报告超过一天、版本目录变化或后端复算不符均需重新生成。报告不构成签名授权。另开终端从同一目录停止开发服务。
+「环境就绪」只显示本租户规划摘要。报告超过一天、版本目录变化或后端复算不符均需重新生成。报告不构成签名授权。另开终端从同一目录停止开发服务。
 
 ```sh
 ansible-playbook -i localhost, portal.yml -e portal_action=stop
@@ -49,7 +49,7 @@ ansible-playbook -i localhost, portal.yml -e portal_action=stop
 | 阶段 | 放行前须由现场责任人核实 | 停止条件 |
 |---|---|---|
 | RH Demo | 到期时间、主机架构、rootless Podman、磁盘空间、代理和出站策略、8765 本地访问。按[Lite 加载与启动](../lite/README.md#加载)验证清单和同架构 Red Hat PostgreSQL 16 摘要 | 介质不全、数据库不可解析或无恢复窗口 |
-| 可重建管理机 | 在环境就绪中心检查数据库、引擎与 EE。按[恢复指南](MEDIA-RECOVERY.md)在独立存储保留签名材料及审计摘要，演练恢复。RH Demo 销毁视为 Pod 数据丢失 | 不可恢复、无独立保管或未排空作业 |
+| 可重建管理机 | 在环境就绪检查数据库、引擎与 EE。按[恢复指南](MEDIA-RECOVERY.md)在独立存储保留签名材料及审计摘要，演练恢复。RH Demo 销毁视为 Pod 数据丢失 | 不可恢复、无独立保管或未排空作业 |
 | 只读接入 | 单独确认中国站测试范围、cn-wulanchabu、独立只读 RAM 角色和短期 STS。按[接入指南](ACCESS.md#准备授权)完成冻结、身份核对及标签发现，对账区域可用区、VPC、交换机、路由、DNS、配额、库存与计价 | 身份、标签或归属不符，网络冲突，库存过期，费用不可核对 |
 | 变更前评审 | 重新申请变更范围、预算、时窗、停止责任人和独立审批，确认 CAPI Worker 凭据、CSI 权限、镜像来源、签名及双向连通性 | 离线报告、只读授权或模拟回执不能放行 |
 | 实机验收与退出 | 按[首装基线](../fixtures/first-install.json)验证节点和集群 Operator、DNS/Ingress、身份、Worker 扩缩容、外部 ECS 保护、CSI 读写与快照校验、停用和卸载保护、费用及残留对账。另行授权后仅清理明确归属的资源 | 失联、撤权、超预算或归属漂移时保留证据与预留，暂停操作 |

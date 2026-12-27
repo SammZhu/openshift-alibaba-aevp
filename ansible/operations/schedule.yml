@@ -1,0 +1,33 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Install bounded user service
+      copy:
+        dest: "{{ lookup('env','HOME') }}/.config/systemd/user/aevp-ops.service"
+        content: |
+          [Unit]
+          Description=AEVP read-only platform inspection
+          [Service]
+          Type=oneshot
+          TimeoutStartSec=240
+          WorkingDirectory={{ playbook_dir }}
+          ExecStart={{ ansible_playbook_python | dirname }}/ansible-playbook -i localhost, inspect.yml
+    - name: Schedule first probe and recurring checks
+      copy:
+        dest: "{{ lookup('env','HOME') }}/.config/systemd/user/aevp-ops.timer"
+        content: |
+          [Unit]
+          Description=AEVP platform sampling
+          [Timer]
+          OnActiveSec=5s
+          OnUnitInactiveSec=60s
+          AccuracySec=1s
+          [Install]
+          WantedBy=timers.target
+    - systemd_service:
+        scope: user
+        daemon_reload: true
+        name: aevp-ops.timer
+        state: restarted
+        enabled: true

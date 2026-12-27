@@ -1,0 +1,11 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Discover approved mounts and accept queued requests
+      command: python3 vault.py scan
+      changed_when: false
+    - name: Replicate signed ciphertext and verify from target
+      command: python3 vault.py {{ item }}
+      loop: [lab, nas, usb, linux]
+      changed_when: false

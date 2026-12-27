@@ -9,13 +9,85 @@ function versionInfo(x){
   const t=x.toolchain
   return t?'OpenShift '+esc(x.version)+' · 目标 '+esc(x.targetArch)+' · 工具 '+esc(t.arch)+' / kubectl '+esc(t.versions.kubectl)+' · '+(t.mode==='Cache'?'缓存已校验':'仅目录模拟')+' · '+esc(t.digest.slice(0,12)):'旧计划 · 请重新复算'
 }
-const deployNames=['选择环境','选择版本','集群资源','网络与存储','环境评估','安装介质','冻结与审批','执行安装','验收报告']
+const deployNames=['选择环境','选择版本','集群资源','网络与存储','环境评估','安装介质','冻结与审批','执行安装','工程验收']
 const deployStatus={Queued:'等待执行',Running:'执行中',Succeeded:'模拟通过',Failed:'失败',Cancelled:'已取消',Cancelling:'取消中',Reconciling:'待对账'}
 const depButton=(cmd,label,value='',primary=false,disabled=false)=>
   '<button data-deploy="'+cmd+'" data-id="'+esc(value)+'" class="'+(primary?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>'
 const cost=fen=>'¥'+(fen/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
 const privateSlot=x=>x.slot.startsWith('apsara')
 const cloudLabel=x=>privateSlot(x)?'Apsara 专有云':'阿里云公有云'
+// Keep only editable offline inputs. No credentials, approval state or API responses.
+const draftFields='slot name version targetArch executor method region zone rep net domain disk nas ccm size model verify network'.split(' ')
+function draftKey(){
+  if(model?.role!=='engineer'||!model.permissions.includes('plan-deployment'))return null
+  return 'aevp.wizard.v1:'+JSON.stringify([model.account,model.role,
+    model.identity?.provider||'demo',model.identity?.subjectHash||''])
+}
+function hasDraft(){
+  try{return Boolean(draftKey()&&sessionStorage.getItem(draftKey()))}catch{return false}
+}
+function forgetDraft(){
+  try{if(draftKey())sessionStorage.removeItem(draftKey())}catch{}
+}
+function saveDraft(){
+  const id=draftKey()
+  if(!id||!editing||siteMode||!draft)return false
+  try{
+    const clusters=draft.clusters.map(c=>Object.fromEntries(draftFields.map(k=>[k,c[k]])))
+    sessionStorage.setItem(id,JSON.stringify({clusters,hubMode:draft.hubMode,
+      step:Math.min(step,5),activeDraft,time:Date.now()}))
+    return true
+  }catch{
+    forgetDraft()
+    return false
+  }
+}
+// Explicit offline training link. Never accept arbitrary URL parameters as plan input.
+function openTrainingDraft(){
+  if(location.hash!=='#public-lab-42050'||!draftKey()||hasDraft())return false
+  const w=model.planning.wizard
+  const base=w.defaults.find(x=>x.slot==='public-lab')
+  if(!base||!w.gate.rehearsal||mediaReason(w,'4.20.50','amd64','public'))return false
+  newDraft({hubMode:'isolated',clusters:[{...base,name:'ocp-wlc-01',version:'4.20.50',
+    targetArch:'amd64',executor:'Local',method:'Assisted',region:'cn-wulanchabu',
+    zone:2,rep:1,model:1,size:120,network:'jump',domain:'example.test',net:0,
+    ccm:true,disk:true,nas:true,verify:1}]})
+  step=5
+  tab='deploy'
+  history.replaceState(null,'',location.pathname)
+  return true
+}
+function restoreDraft(){
+  const id=draftKey()
+  if(!id||!model.planning.wizard.gate.rehearsal)return false
+  try{
+    const raw=sessionStorage.getItem(id)
+    if(!raw)return false
+    const d=JSON.parse(raw), w=model.planning.wizard
+    if(!Number.isFinite(d.time)||d.time>Date.now()||Date.now()-d.time>86400000||
+       !['isolated','shared'].includes(d.hubMode)||!Array.isArray(d.clusters)||
+       d.clusters.length>4||!Number.isInteger(d.step)||d.step<0||d.step>5||
+       !Number.isInteger(d.activeDraft)||d.activeDraft<0||d.activeDraft>=Math.max(1,d.clusters.length)||
+       (d.step&&!d.clusters.length)||new Set(d.clusters.map(x=>x.slot)).size!==d.clusters.length)
+      throw Error()
+    const clusters=d.clusters.map(c=>{
+      const source=w.defaults.find(x=>x.slot===c.slot)
+      if(!source||draftFields.some(k=>typeof c[k]!==typeof source[k])||
+         c.name.length>24||!w.architectures.includes(c.targetArch)||
+         !['Local','AAP'].includes(c.executor)||(!c.disk&&c.verify))throw Error()
+      return Object.fromEntries(draftFields.map(k=>[k,c[k]]))
+    })
+    newDraft({clusters,hubMode:d.hubMode})
+    activeDraft=d.activeDraft
+    step=clusters.some(c=>!c.version||mediaReason(w,c.version,c.targetArch,privateSlot(c)?'apsara':'public'))?
+      Math.min(1,d.step):d.step
+    tab='deploy'
+    return true
+  }catch{
+    forgetDraft()
+    return false
+  }
+}
 function newDraft(wizard){
   const defaults=model.planning.wizard.defaults
   draft=structuredClone(wizard||{hubMode:'isolated',clusters:defaults.slice(0,2)})
@@ -78,6 +150,7 @@ function deploy(){
   const status=editing?step:active?7:pending.some(r=>r.current&&r.state!=='Rejected')?6:p.deployments.length?8:0
   const header='<section class="panel deployHero"><div class="space"><div><small>OPENSHIFT　/　离线演练</small>'+
     '<h2>从环境规划到集群交付</h2><p>不会连接真实云或 AAP。新集群无需预先纳管。</p></div>'+
+    (engineer&&!editing&&gate.rehearsal&&hasDraft()?depButton('resume','继续草稿'):'')+
     (engineer&&!editing&&gate.rehearsal?depButton('new','＋ 新建部署','',true):'')+'</div>'+
     '<div class="deployPath">'+deployNames.map((s,i)=>'<span class="'+(i===status?'here':'')+'"><b>0'+(i+1)+'</b> '+s+'</span>').join('')+'</div></section>'
   const track='<section class="panel"><div class="space"><b>组合版本</b>'+badge('NOT_TESTED',false)+'</div>'+
@@ -86,15 +159,16 @@ function deploy(){
   if(editing&&engineer){
     const content=step===0?selectEnvironments(p):step<=3?configureTarget(p):
       step===4?'<h2>检查授权与剩余容量</h2>'+consumption()+draft.clusters.map(x=>'<p>'+esc(x.name)+' · '+(p.references.some(r=>r.slot===x.slot+'/lab'&&r.state==='Active')?'已授权':'待签发授权')+'</p>').join('')+'<p>下一步核对工具后，由服务端复算峰值与预算。</p>':
-      step===5?'<h2>核对安装介质</h2>'+draft.clusters.map(x=>'<div class="entry"><b>'+esc(x.name)+'</b>'+esc(x.version)+' · '+esc(x.targetArch)+' · '+esc(cacheLabel[p.wizard.releases[x.version]]||'未选择')+'</div>').join(''):
+      step===5?'<h2>核对安装介质</h2><div id=media06></div>'+draft.clusters.map(x=>'<div class="entry"><b>'+esc(x.name)+'</b>'+esc(x.version)+' · '+esc(x.targetArch)+' · '+esc(cacheLabel[p.wizard.releases[x.version]]||'未选择')+'</div>').join(''):
       selected?reviewDraft(selected,p):'<p>历史已更新，请返回复算。</p>'
-    return header+'<div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
-      depButton('exit','返回部署中心')+'<div class="row">'+(step>0?depButton('back','上一步'):'')+
+    const saved=saveDraft()
+    return header+'<div class="note" id="draftStatus">'+(saved?'草稿已自动保存至本标签页 · 24 小时内重新登录可恢复 · 主动退出将清除':'草稿暂未保存，请勿关闭页面')+'</div><div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
+      depButton('exit','返回安装向导')+depButton('discard','放弃草稿')+'<div class="row">'+(step>0?depButton('back','上一步'):'')+
       (step===0?depButton('next','配置集群 →','',true,!draft.clusters.length):
        step<5?depButton('next','下一步 · '+deployNames[step+1]+' →','',true):step===5?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track
   }
   const ready=p.inventory?.fresh&&p.inventory.collected
-  return mode+header+(p.deployments.length?'<div class="note space">查看部署结果<button data-tab="runs">执行中心 →</button><button data-tab="reports">验收报告 →</button></div>':'')+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
+  return mode+header+(p.deployments.length?'<div class="note space">查看部署结果<button data-tab="runs">部署执行 →</button><button data-tab="reports">工程验收 →</button></div>':'')+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
     '<button data-tab="planning">授权与预算设置 →</button></div><div class="numbers">'+
     [['受控库存',ready?'有效':'待采集'],['项目可用预算',cost(p.budget.monthlyFen-p.reserved.monthlyFen)],['待审批',pending.filter(r=>!r.state||r.state==='Pending').length]].map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'+
     '<p>复核员在「安装评估」签发各目标的 lab 授权并设置预算，工程师采集库存后即可配置。</p>'+
@@ -199,12 +273,15 @@ function runCard(d,p){
 }
 // Preserve edits before a select or a refresh replaces the focused input.
 document.addEventListener('input',e=>{
-  if(tab==='deploy'&&editing&&e.target.id==='dep-name')draft.clusters[activeDraft].name=e.target.value
+  if(tab==='deploy'&&editing&&e.target.id==='dep-name'){
+    draft.clusters[activeDraft].name=e.target.value
+    if(!saveDraft())$('draftStatus').textContent='草稿暂未保存，请勿关闭页面'
+  }
 })
 document.addEventListener('change',e=>{
   if(tab!=='deploy'||!editing)return
   const id=e.target.id
-  if(id==='deploy-network'){draft.hubMode=e.target.value;return}
+  if(id==='deploy-network'){draft.hubMode=e.target.value;render();return}
   if(id==='dep-name'||!id.startsWith('dep-'))return
   const k=id.slice(4), x=draft.clusters[activeDraft], raw=e.target.value
   x[k]=typeof x[k]==='boolean'?raw==='true':typeof x[k]==='number'?Number(raw):raw
@@ -267,8 +344,18 @@ async function deploymentAction(b){
     if(model===before&&siteMode&&tab==='deploy')return request(action,raw)
     return
   }
-  if(cmd==='new')newDraft()
-  if(cmd==='exit')clearDeployment()
+  if(cmd==='new'){
+    if(hasDraft()&&!confirm('用新部署替换本标签页的草稿？'))return
+    newDraft()
+  }
+  if(cmd==='discard'){
+    if(!confirm('放弃本标签页的部署草稿？'))return
+    forgetDraft()
+    clearDeployment()
+  }
+  if(cmd==='exit'){saveDraft();clearDeployment()}
+  if(cmd==='resume')restoreDraft()
+  if(cmd==='copy'&&hasDraft()&&!confirm('替换未提交的安装草稿？'))return
   if(cmd==='copy')newDraft(p.history.find(h=>h.digest===id).wizard)
   if(cmd==='toggle'){
     const i=draft.clusters.findIndex(x=>x.slot===id)
@@ -284,9 +371,9 @@ async function deploymentAction(b){
   }
   if(cmd==='assess'){
     if(draft.clusters.some(x=>!x.version))return notify('请为每个集群选择 OpenShift 版本。')
-    if(draft.clusters.some(x=>mediaReason(p.wizard,x.version,x.targetArch,privateSlot(x)?'apsara':'public')))return notify('版本不可用，请在版本与介质中心检查兼容性。')
+    if(draft.clusters.some(x=>mediaReason(p.wizard,x.version,x.targetArch,privateSlot(x)?'apsara':'public')))return notify('版本不可用，请在介质与双域镜像检查兼容性。')
     if(draft.clusters.some(x=>!['Ready','CatalogOnly'].includes(p.wizard.releases[x.version])))return notify('请先按随包指南导入对应工具，刷新后再复算。')
-    if(!p.inventory?.collected||!p.inventory.fresh)return notify('请先在部署中心采集受控库存。')
+    if(!p.inventory?.collected||!p.inventory.fresh)return notify('请先在安装向导采集受控库存。')
     if(draft.clusters.some(x=>!p.references.some(r=>r.slot===x.slot+'/lab'&&r.state==='Active')))return notify('所选目标需要有效的 lab 授权。')
     const prev=model
     await request('plan-deployment',{inventory:p.inventory.digest,wizard:draft})
@@ -301,6 +388,7 @@ async function deploymentAction(b){
     const prev=model
     await request('freeze-install',{digest:id})
     if(!model||model===prev)return
+    forgetDraft()
     clearDeployment()
   }
   render()
@@ -581,7 +669,7 @@ function media(){
       '<small>预警 '+stamp(r.warnAt)+'　退役 '+stamp(r.retireAt)+'<br>仓库摘要 '+(mirror?esc(mirror.digest.slice(0,23))+'…':'未提供')+'</small></section>'
   }).join('')
   const candidates=m.discoveries.filter(x=>x.arch===mediaArch)
-  return '<section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入集群部署 →</button></div>'+
+  return '<div id=mediaV2></div><details id=rawMedia><summary>正式介质库存、共享容量与清理、兼容性矩阵及更新说明</summary><section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入安装向导 →</button></div>'+
     '<p>目录到期 '+stamp(m.expires)+' · 工具运行架构 '+esc(w.gate.environment?.arch||'待核对')+' · 仅离线演练</p>'+
     '<small>签名报告　镜像 '+esc(w.gate.reports.images.status)+'　完整载荷 '+esc(w.gate.reports.payload.status)+'　·　仓库检查仅覆盖清单与平台配置。</small></section>'+
     storagePanel()+poolPanel(model.planning.mediaStorage.pool)+batchPanel(model.planning.mediaStorage.batch)+'<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+
@@ -590,7 +678,7 @@ function media(){
     '<div id="release-matrix">'+(rows||'<p>请管理员检查目录和信任公钥。</p>')+'</div>'+
     '<section class="panel"><h2>发行候选 · '+candidates.length+'</h2><p>在线发现的版本须经管理员审核，添加工具锁后才能进入矩阵。</p>'+
     candidates.map(x=>'<p>'+esc(x.version)+' · '+esc(x.channel)+' · '+(m.matrix[x.version]?'已列入矩阵':'待审核')+' · '+esc(x.digest.slice(0,23))+'…</p>').join('')+
-    '<details><summary>如何更新离线介质</summary><p>准备机通过 releases.yml 获取、审核和签发目录。管理机按随包指南导入目录，再按运行架构导入客户端包，刷新数据后复算计划。请勿上传密钥。</p></details></section>'
+    '<details><summary>如何更新离线介质</summary><p>准备机通过 releases.yml 获取、审核和签发目录。管理机按随包指南导入目录，再按运行架构导入客户端包，刷新数据后复算计划。请勿上传密钥。</p></details></section></details>'
 }
 document.addEventListener('change',e=>{
   if(tab!=='media')return

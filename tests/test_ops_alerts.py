@@ -1,0 +1,49 @@
+import sys, unittest, tempfile
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
+import ops_alerts as m
+
+
+class Alerts(unittest.TestCase):
+    def test_all(self):
+        for i,q in enumerate(m.DEFAULT):
+            s=m.fresh()
+            for mode in [0,1,2,4,3]:
+                m.action(s,dict(op='step',i=i,mode=mode),True)
+            self.assertEqual(len(s['notices']),2)
+            self.assertFalse(s['active'])
+            self.assertEqual(s['serial'],1)
+            self.assertEqual(len({n['id'] for n in s['notices']}),1)
+
+    def test_durations(self):
+        s=m.fresh()
+        for t,v in [(100,2),(115,2),(130,2),(145,0),(160,1),(175,0),(190,0),(205,0)]:
+            m.feed(s,3,v,t)
+        self.assertEqual([n['t'] for n in s['notices']],[205,130])
+        self.assertFalse(s['active'])
+        m.feed(s,3,1,300)
+        m.feed(s,3,2,400)
+        self.assertEqual(s['active']['3']['phase'],'待确认')
+
+    def test_scopes(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(m,'PATH',Path(temp)/'test.json'):
+            for i,mode in enumerate([0,1,2,3]):
+                m.process(dict(scope='drill',op='step',mode=mode,revision=i))
+            self.assertEqual(len(m.process()['drill']['notices']),2)
+            self.assertFalse(m.process()['live']['notices'])
+            with self.assertRaises(ValueError):
+                m.process(dict(scope='live',op='step',mode=0,revision=0))
+
+    def test_suppress(self):
+        for p in [dict(op='quiet',enable=True),dict(op='window',params=[-1,0,30])]:
+            s=m.fresh()
+            m.action(s,p,True)
+            for mode in [0,1,2,3]:
+                m.action(s,dict(op='step',mode=mode),True)
+            self.assertFalse(s['notices'])
+            self.assertEqual(sum(x['type']=='通知抑制' for x in s['logs']),2)
+
+
+if __name__=='__main__':
+    unittest.main()

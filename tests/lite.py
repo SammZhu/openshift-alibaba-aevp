@@ -112,7 +112,7 @@ shell = asset("")
 for script in ("acm.js", "fleet.js", "deploy.js", "app.js"):
     assert f'src="/{script}"' in shell
     assert asset(script).encode() == Path("src" if script=="acm.js" else "backend",script).read_bytes()
-assert "环境就绪中心" in asset("fleet.js")
+assert "环境就绪" in asset("fleet.js")
 
 def denied(name, role, body, code=409):
     try:

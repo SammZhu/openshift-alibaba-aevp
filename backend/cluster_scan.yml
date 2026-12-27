@@ -1,0 +1,29 @@
+- name: Evaluate offline OpenShift evidence without contacting clusters
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Validate inspection scope
+      ansible.builtin.assert:
+        that:
+          - alias in ['public-lab','apsara-lab']
+          - fault in range(0,9)
+          - mode in ['scan','identity']
+    - name: Compare registered identity before evaluating components
+      ansible.builtin.set_fact:
+        trusted: "{{ source == 'Fixture' and registered == observed and fault != 8 }}"
+        denied: "{{ fault == 7 }}"
+    - name: Evaluate version, operator, node, workload, storage and service checks
+      ansible.builtin.set_fact:
+        checks:
+          - "{{ '更新完成' if sample.available and not sample.failing and not sample.progressing else '!版本异常' }}"
+          - "{{ '!ingress 降级' if fault == 2 else (sample.operators | length | string) ~ ' / 8' }}"
+          - "{{ '— 缺少权限' if denied else ('!4 / 5' if fault == 1 else '5 / 5') }}"
+          - "{{ '!重启循环' if fault == 3 else ('!镜像拉取失败' if fault == 4 else sample.pods ~ ' / ' ~ sample.pods) }}"
+          - "{{ '!等待绑定' if fault == 5 else sample.volumes ~ ' / ' ~ sample.volumes }}"
+          - "{{ '!查询超时' if fault == 6 else '解析正常' }}"
+    - name: Write only the local inspection result
+      ansible.builtin.copy:
+        dest: "{{ output }}"
+        mode: '0600'
+        content: "{{ ((checks if trusted and mode == 'scan' else ['— 未采集'] * 6) + [('!403 拒绝' if denied else '允许读取') if trusted else '— 未采集', 'UID 一致' if trusted else '!身份冲突']) | to_json }}"

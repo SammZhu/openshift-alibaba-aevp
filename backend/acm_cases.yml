@@ -1,0 +1,16 @@
+- name: Build or verify the offline ACM review catalog
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Evaluate both management layouts with the shared ACM model
+      ansible.builtin.command:
+        argv: [node, "{{ playbook_dir }}/../src/acm_cases.js"]
+      register: projection
+      changed_when: false
+      check_mode: false
+    - name: Install the deterministic fixture catalog
+      ansible.builtin.copy:
+        content: "{{ projection.stdout | string }}"
+        dest: "{{ playbook_dir }}/acm_cases.json"
+        mode: '0644'

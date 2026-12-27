@@ -1,0 +1,46 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - file:
+        path: "{{ playbook_dir }}/{{ item }}"
+        state: directory
+        mode: '0700'
+      loop: [vault-lab, mounts]
+    - name: Create user service directory
+      file:
+        path: ~/.config/systemd/user
+        state: directory
+    - name: Install read-only teaching node collector
+      copy:
+        dest: ~/.config/systemd/user/aevp-vault.service
+        mode: '0600'
+        content: |
+          [Unit]
+          Description=AEVP platform archive replication
+          After=aevp-current.service
+          [Service]
+          Type=oneshot
+          UMask=0077
+          WorkingDirectory={{ playbook_dir }}
+          ExecStart={{ ansible_playbook_python | dirname }}/ansible-playbook -i localhost, vault.yml
+          TimeoutStartSec=3600
+    - name: Install local schedule
+      copy:
+        dest: ~/.config/systemd/user/aevp-vault.timer
+        mode: '0600'
+        content: |
+          [Unit]
+          Description=Check signed archive queue
+          [Timer]
+          OnActiveSec=5s
+          OnUnitActiveSec=20s
+          AccuracySec=5s
+          [Install]
+          WantedBy=timers.target
+    - systemd_service:
+        name: aevp-vault.timer
+        scope: user
+        state: restarted
+        enabled: true
+        daemon_reload: true

@@ -39,7 +39,7 @@ ansible-playbook -i localhost, demo-evidence.yml -e "@$EVIDENCE" -e evidence_act
 
 ## 首次与重建验收
 
-1. 按[随包说明](../lite/README.md#启动)启动，执行其中的最小主机摘要导入。在「环境就绪中心」刷新并导出 aevp-lite-readiness/v2。原 Pod 重启复用实例标记，独立空白实例生成新标记。开发模式、缺失主机概要和旧版报告无法建立基线。
+1. 按[随包说明](../lite/README.md#启动)启动，执行其中的最小主机摘要导入。在「环境就绪」刷新并导出 aevp-lite-readiness/v2。原 Pod 重启复用实例标记，独立空白实例生成新标记。开发模式、缺失主机概要和旧版报告无法建立基线。
 2. 复核员现场确认实际镜像、租户、数据库、工作目录、引擎与 EE 状态，独立保管导出文件的 SHA-256。将文件通过受控渠道传到复核机，签发前确认其权限和原始字节未变。报告须在采集后一小时内签署。BEFORE、BEFORE_SHA 分别为报告路径和独立摘要，ASSESSOR_KEY 指向验收私钥。
 
 ```sh

@@ -1,0 +1,20 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    pod: "{{ lookup('file', playbook_dir + '/source') }}"
+    catalog: "{{ lookup('file', playbook_dir + '/catalog.json') | from_json }}"
+    row: "{{ catalog.rows | selectattr('batch','equalto',batch) | first }}"
+  tasks:
+    - assert:
+        that:
+          - action in ['start','stop']
+          - not row.locked
+          - not row.pinned
+          - row.clone == 'verify-' + batch
+    - command: "podman pod inspect {{ row.clone }} --format {% raw %}'{{.Id}}'{% endraw %}"
+      register: actual
+      changed_when: false
+    - assert:
+        that: actual.stdout == lookup('file', playbook_dir + '/../' + batch + '/' + pod + '/test-id')
+    - command: "podman pod {{ action }} {{ row.clone }}"

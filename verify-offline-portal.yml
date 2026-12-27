@@ -1,0 +1,29 @@
+---
+- name: Verify offline Portal assets and isolated regressions
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Verify bundled standalone page and embedded recovery tool
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ item }}"]
+        chdir: "{{ playbook_dir }}"
+      loop:
+        - src/build.py
+        - tools/check-portal-assets.py
+      changed_when: false
+    - name: Run isolated Python tests
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -m, unittest, discover, -s, tests, -p, "test_*.py"]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Check frontend contracts without the separate Operator stdin suite
+      ansible.builtin.command:
+        argv: "{{ ['node', '--test'] + (query('fileglob',playbook_dir + '/tests/*.test.cjs') | reject('search','/operator[.]test[.]cjs$') | list) }}"
+        chdir: "{{ playbook_dir }}"
+      changed_when: false
+    - name: Check generated page against the checked out revision
+      ansible.builtin.command:
+        argv: [git, diff, --exit-code, HEAD, --, index.html]
+        chdir: "{{ playbook_dir }}"
+      changed_when: false

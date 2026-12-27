@@ -3,11 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AEVP · 项目控制台</title>
 <link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/console.css">
-<script src="/wizard.js" defer></script>
-<script src="/deploy.js" defer></script>
-<script src="/acm.js" defer></script>
-<script src="/fleet.js" defer></script>
-<script src="/app.js" defer></script></head>
+<link rel="stylesheet" href="/multi.css">
+<script src="/wizard.js" data-portal-boot defer></script></head>
 <body>
 <section id="signin"><div class="panel">
 <div class="brandmark">AEVP　/　ENGINEERING</div>
@@ -16,7 +13,7 @@
 <button class="primary" id="authorize">企业 SSO 登录演练 →</button></div>
 <div id="bearer"><p>使用本机临时令牌或 OIDC 演练模式下的合成访问令牌。请勿输入生产凭据。</p>
 <label>访问令牌<input id="key" type="password" autocomplete="off" maxlength="8192"></label>
-<button class="primary" id="login">进入工作区 →</button></div>
+<button class="primary" id="login" disabled>正在加载，若长时间无响应请刷新</button></div>
 <small>本地 PostgreSQL · 离线 GitOps · 仅模拟验收</small></div></section>
 <div id="console" hidden></div><div id="notice" role="status"></div>
 </body></html>
