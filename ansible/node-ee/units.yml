@@ -1,0 +1,50 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require fixed host worktree and local image ID
+      ansible.builtin.assert:
+        that:
+          - probe_root is match('^/[A-Za-z0-9_./-]+$')
+          - "'..' not in probe_root"
+          - probe_image is match('^[0-9a-f]{64}$')
+    - name: Render rootless probe service into staging only
+      ansible.builtin.copy:
+        dest: "/units/aevp-{{ item.name }}.service"
+        mode: '0600'
+        content: |
+          [Unit]
+          Description=Portal EE {{ item.job }}
+          After=aevp-current.service
+          [Service]
+          Type=oneshot
+          UMask=0077
+          TimeoutStartSec=300
+          Environment=AEVP_PROBE_IMAGE={{ probe_image }}
+          ExecStart=/usr/bin/python3 {{ probe_root }}/ansible/node-ee/runner.py {{ item.job }}{{ ' --publish' if probe_publish | default(false) | bool else '' }}
+      loop:
+        - {name: ops, job: inspect}
+        - {name: observe, job: observe}
+    - name: Render timers without installing or enabling them
+      ansible.builtin.copy:
+        dest: "/units/aevp-{{ item.name }}.timer"
+        mode: '0600'
+        content: |
+          [Unit]
+          Description=Portal EE {{ item.name }} schedule
+          [Timer]
+          OnActiveSec=5s
+          OnUnitInactiveSec={{ item.interval }}
+          AccuracySec=3s
+          [Install]
+          WantedBy=timers.target
+      loop:
+        - {name: ops, interval: 60s}
+        - {name: observe, interval: 5min}
+    - name: Stage environment override for the existing DR dispatcher
+      ansible.builtin.copy:
+        dest: /units/dr-ee.conf
+        mode: '0600'
+        content: |
+          [Service]
+          Environment=AEVP_PROBE_IMAGE={{ probe_image }}

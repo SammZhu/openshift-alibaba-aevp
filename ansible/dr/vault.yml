@@ -2,10 +2,16 @@
   gather_facts: false
   connection: local
   tasks:
-    - name: Discover approved mounts and accept queued requests
-      command: python3 vault.py scan
+    - name: Require isolated execution mounts
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/input/catalog.json, /input/vault-config.json, /exchange, /state]
+      register: boundary
+      failed_when: not boundary.stat.exists
+    - name: Discover approved mounts and claim a versioned request
+      ansible.builtin.command: "{{ ansible_playbook_python }} /job/vault.py scan"
       changed_when: false
-    - name: Replicate signed ciphertext and verify from target
-      command: python3 vault.py {{ item }}
+    - name: Replicate signed ciphertext and verify from each mounted target
+      ansible.builtin.command: "{{ ansible_playbook_python }} /job/vault.py {{ item }}"
       loop: [lab, nas, usb, linux]
       changed_when: false

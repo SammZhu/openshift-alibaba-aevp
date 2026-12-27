@@ -109,6 +109,30 @@ def task_drills(folder, data=None):
     return state
 
 
+# Read-only view projections. Always derive actor and tenant from the authenticated session.
+LIVE_FIELDS = {
+    "queue": "queue opsClock scans taskDrills ops opsPolicy",
+    "health": "queue opsClock ops opsPolicy scans",
+    "scanCenter": "scans queue opsClock",
+    "overview": "ops opsClock opsPolicy queue scans backups reviewIndex reviewAlerts planning registry platform repository multi",
+    "inbox": "reviewIndex planning platform repository backups multi registry management",
+    "risks": "reviewAlerts reviewIndex queue backups registry planning",
+    "decisions": "reviewIndex",
+    "capacity": "planning registry queue",
+    "backups": "maintenance backups",
+    "security": "security",
+    "management": "management planning",
+    "platform": "platform management",
+    "multi": "multi deliveryLab jobs",
+    "jobs": "jobs events queue",
+    "repository": "repository jobs",
+    "quick": "platform repository jobs",
+    "fleet": "fleetGroups demoFleet registry planning",
+    "clusters": "registry fleetGroups",
+    **dict.fromkeys(("runs", "deploy", "planning", "media", "reports"), "planning"),
+}
+
+
 class Workspace:
     def __init__(self, lab, account, mirror):
         self.mirror = mirror
@@ -165,6 +189,24 @@ class Workspace:
         del state["events"][30:]
         write(self.folder / "delivery-lab.json", state)
 
+    @staticmethod
+    def live_queue(db):
+        queue = execution.list_tasks(db)
+        links = {row[0]: row[1:] for row in db.execute("""
+            SELECT e.id, j.job_id, e.payload->>'revision', e.payload->>'replicas',
+                   e.payload->>'automation', e.payload->>'delivery'
+            FROM executions e
+            LEFT JOIN runs r ON e.request_key='release-'||r.sample||'-'||r.request_key
+               AND e.target=r.sample AND r.tenant='retail' AND r.namespace='retail-demo'
+            LEFT JOIN jobs j ON (r.tenant,r.namespace,r.run_uid)=(j.tenant,j.namespace,j.run_uid)
+            WHERE e.kind='Release' AND e.id=ANY(%s::text[])
+            """, ([t["id"] for t in queue if t["kind"] == "Release"],))}
+        for task in queue:
+            if task["id"] in links:
+                task["release"] = dict(zip(("job", "revision", "replicas", "automation", "delivery"),
+                                           links[task["id"]]))
+        return queue
+
     def snapshot(self, role, actor=None):
         with connect(self.database) as db:
             # Queue state, receipts and holds must describe the same committed instant.
@@ -192,21 +234,8 @@ class Workspace:
                       db.execute("SELECT uid,label,revision FROM fleet_groups")}
             upkeep = maintenance.status(db, self)
             registry = registration.inventory(db, self.account)
-            queue = execution.list_tasks(db)
+            queue = self.live_queue(db)
             jobs = projection(db)["jobs"]
-            links = {row[0]: row[1:] for row in db.execute("""
-                SELECT e.id, j.job_id, e.payload->>'revision', e.payload->>'replicas',
-                       e.payload->>'automation', e.payload->>'delivery'
-                FROM executions e
-                LEFT JOIN runs r ON e.request_key='release-'||r.sample||'-'||r.request_key
-                   AND e.target=r.sample AND r.tenant='retail' AND r.namespace='retail-demo'
-                LEFT JOIN jobs j ON (r.tenant,r.namespace,r.run_uid)=(j.tenant,j.namespace,j.run_uid)
-                WHERE e.kind='Release' AND e.id=ANY(%s::text[])
-                """, ([t["id"] for t in queue if t["kind"] == "Release"],))}
-            for task in queue:
-                if task["id"] in links:
-                    task["release"] = dict(zip(("job", "revision", "replicas", "automation", "delivery"),
-                                               links[task["id"]]))
             releases = db.execute("""
                 SELECT job_id,release->'spec'->>'revision' FROM releases
                 JOIN jobs USING(job_id) WHERE tenant='retail' AND namespace='retail-demo'
@@ -404,18 +433,21 @@ class Workspace:
 def repository_view(space, role, request=None):
     if space.account!='north' or role!='engineer':
         raise PermissionError()
-    path=Path('/tmp/vault.json')
-    data=json.loads(path.read_text())
-    q=Path('/tmp/vault-request')
-    fresh=abs(time.time()-data['at'])<150
+    directory=Path(os.getenv('AEVP_VAULT_DIR',str(ROOT/'artifacts/web/vault-exchange')))
+    path=directory/'vault.json'
+    data=json.loads(path.read_text()) if path.exists() else dict(at=0,stores={})
+    q=directory/'vault-request'
+    fresh=data.get('protocol')==1 and abs(time.time()-data['at'])<150
+    pending=q.exists() or (directory/'active').exists()
     if request is None:
-        return dict(data,pending=q.exists(),fresh=fresh,mac=mac_status())
-    if not fresh or q.exists():
+        return dict(data,pending=pending,fresh=fresh,mac=mac_status())
+    if not fresh or pending:
         raise Conflict()
-    k=request['store']
-    op=request['op']
+    k=request.get('store')
+    op=request.get('op')
+    if k not in ('lab','nas','usb','linux') or k not in data['stores']:raise ValueError()
     st=data['stores'][k]
-    body=dict(store=k,op=op)
+    body=dict(store=k,op=op,protocol=1,id=secrets.token_hex(16))
     if op=='policy':
         for name,limit in [('keep',99),('days',3650)]:
             val=request[name]
@@ -425,53 +457,36 @@ def repository_view(space, role, request=None):
         body['auto']=request['auto']
     elif op in ('copy','verify','repair','pause','cancel'):
         batch=request['batch']
-        dr=recovery.platform_dr(space,role)
-        if not st['configured'] or not any(r['batch']==batch and r.get('portable',{}).get('fp') for r in dr.get('catalog',{}).get('rows',[])):
+        if not st['configured'] or not st['online'] or batch not in data.get('sizes',{}):
             raise ValueError()
         body['batch']=batch
     else:raise ValueError()
-    tmp=q.with_suffix('.new')
-    tmp.write_text(json.dumps(body))
-    tmp.replace(q)
-    return dict(pending=True)
+    tmp=directory/body['id']
+    try:
+        tmp.write_text(json.dumps(body))
+        os.link(tmp,q)
+    except FileExistsError:
+        raise Conflict()
+    finally:
+        tmp.unlink(missing_ok=True)
+    return dict(pending=True,id=body['id'])
 
 
 def transfers(space,role,command=None):
     if space.account!='north' or role!='engineer':
         raise PermissionError()
-    path=space.folder/'mac-controls.json'
-    rules=json.loads(path.read_text()) if path.exists() else {}
-    state=recovery.platform_dr(space,role)
-    batches={r['batch']:r['portable']['size'] for r in state.get('catalog',{}).get('rows',[])
-             if (r.get('portable') or {}).get('phase')=='已签名'}
     if command is not None:
-        batch=command['batch']
-        check(isinstance(batch,str) and batch in batches)
-        rule=rules.setdefault(batch,dict(mode='run',rate=512))
-        if command.get('rev','')!=rule.get('rev',''):raise Conflict()
-        if 'rate' in command:
-            check(type(command['rate']) is int and command['rate'] in (128,512,1024,2048))
-            rule['rate']=command['rate']
-        else:
-            check(command['mode'] in ('run','pause','cancel'))
-            rule['mode']=command['mode']
-        rule['rev']=secrets.token_hex(8)
-        tmp=path.with_suffix('.next')
-        tmp.write_text(json.dumps(rules))
-        tmp.replace(path)
-    return dict(rules=rules,records=mac_status(),sizes=batches,now=int(time.time()))
+        repository_view(space,role,command)
+    v=repository_view(space,role)
+    sizes=v.get('sizes',{})
+    dr=recovery.platform_dr(space,role) if Path("/tmp/dr-status").exists() else {}
+    downloadable=[r['batch'] for r in dr.get('catalog',{}).get('rows',[])
+                  if (r.get('portable') or {}).get('phase')=='已签名']
+    return dict(v,sizes=sizes,downloadable=downloadable)
 
 def mac_status():
     path=Path('/tmp/mac-progress.json')
     return json.loads(path.read_text()) if path.exists() else {}
-
-def mac_client(req):
-    # Provision only a hash of the dedicated client secret, never a user login.
-    path=ROOT/'backend/mac-reader.sha256'
-    if not path.is_file():return False
-    token=req.headers.get('Authorization','')
-    return token.startswith('Bearer ') and secrets.compare_digest(
-        hashlib.sha256(token[7:].encode()).hexdigest(),path.read_text().strip())
 
 _zip_tags={}
 def download_kit(handler,stream,size):
@@ -560,39 +575,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, (ROOT/path).read_bytes(), mime)
         if self.command == "GET" and self.path == "/auth-mode":
             return self.reply(200, {"sso":bool(server.sso), "otp":hasattr(server,"otp")})
-        if mac_client(self):
-            space=server.spaces['north']
-            state=recovery.platform_dr(space,'engineer')
-            available={r['batch']:r['portable']['size'] for r in state.get('catalog',{}).get('rows',[])
-                       if r.get('portable',{}).get('phase')=='已签名' and r['portable']['batch']==r['batch']}
-            if self.path=='/api/v1/mac' and self.command=='GET':
-                return self.reply(200,dict(batches=list(available),online=state['online'],rules=transfers(space,'engineer')['rules']))
-            if self.path=='/api/v1/mac' and self.command=='POST':
-                length=int(self.headers.get('Content-Length',0))
-                check(0<length<=512)
-                item=json.loads(self.rfile.read(length))
-                check(isinstance(item,dict) and isinstance(item.get('batch'),str) and item['batch'] in available)
-                batch=item['batch']
-                check(item['phase'] in ('pull','verified','failed','paused','cancelled') and type(item['done']) is int
-                      and 0<=item['done']<=available[batch])
-                digest=item.get('digest','')
-                check(isinstance(digest,str) and re.fullmatch('[0-9a-f]{0,64}',digest))
-                if item['phase']=='verified':
-                    check(item['done']==available[batch] and len(digest)==64)
-                records=mac_status()
-                rev=item.get('rev','')
-                check(isinstance(rev,str) and re.fullmatch('[a-f0-9]{0,16}',rev))
-                records[batch]=dict(rev=rev,phase=item['phase'],done=item['done'],digest=digest,at=int(time.time()))
-                tmp=Path('/tmp/mac-progress.next')
-                tmp.write_text(json.dumps(records))
-                tmp.replace('/tmp/mac-progress.json')
-                return self.reply(200,dict(ok=True))
-            if self.command!='GET' or not re.fullmatch('/api/v1/platform-dr/portable/dr-[0-9a-f]{24}',self.path):
-                raise PermissionError()
-            batch=self.path.split('/')[-1]
-            if batch not in available or not state['online']:raise PermissionError()
-            with open('/tmp/'+batch+'.zip','rb') as stream:
-                return download_kit(self,stream,available[batch])
         leases = getattr(server, "leases", None)
         otp = getattr(server, "otp", None)
         def otp_data():
@@ -922,9 +904,22 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(403, {"error":"permission"})
                 return self.reply(200, multi_delivery.archive(report, workspace.signer), "application/zip")
             return self.reply(200, report)
+        elif self.path.startswith("/api/v1/live/") and self.command == "GET":
+            pass
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
-        result = workspace.snapshot(role, actor)
+        scope = self.path.removeprefix("/api/v1/live/") if self.path.startswith("/api/v1/live/") else None
+        if scope is not None and scope not in LIVE_FIELDS:
+            return self.reply(404, {"error": "path"})
+        if scope in ("overview", "queue", "health", "scanCenter") and role == "engineer":
+            with connect(workspace.database) as db:
+                db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                result = dict(queue=workspace.live_queue(db))
+            if scope == "overview":
+                result["backups"] = sorted((json.loads(f.read_text()) for f in workspace.folder.glob("*.record")),
+                                           key=lambda row: row["created"], reverse=True)
+        else:
+            result = workspace.snapshot(role, actor)
         if role == "reviewer":
             index = review_log.read(workspace)
             for item in index["open"].values():
@@ -941,6 +936,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/review-cluster" and self.command == "POST":
             result["reviewTaskId"] = submitted
         if role == 'engineer':
+            result['monitorEnabled'] = getattr(server,'monitor_enabled',False)
             result['scans'] = workspace.scans.view()
             result['taskDrills'] = task_drills(workspace.folder)
         now = time.time()
@@ -967,6 +963,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, result, headers=[("X-Portal-Session", lease)])
         if leased and self.path == "/api/v1/workspace" and self.headers.get("X-Portal-Session") == "login":
             return self.reply(200, result, headers=[("X-Portal-Leased", "1")])
+        if scope:
+            result = {k: result[k] for k in LIVE_FIELDS[scope].split() if k in result}
         self.reply(200, result)
 
     def do_GET(self):

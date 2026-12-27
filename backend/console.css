@@ -415,7 +415,7 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
 #console .modeTabs{display:flex;gap:14px;border-bottom:1px solid #d4e0ec;margin:4px 0 16px}
 #console .modeTabs button{margin:0;padding:12px 16px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:#496580}
 #console .modeTabs [aria-pressed=true]{color:#135bc5;border-color:#135bc5}
-#console article.viewRecords>:not(.pageList,.modeTabs,.title,.note){display:none!important}
+#console article.viewRecords>:not(.pageList,.modeTabs,.title,.note,.liveBar){display:none!important}
 #console .title .pageToggle{margin:0 0 0 10px}
 #console .title>div:first-child{margin-right:auto}
 #console .pageList{overflow:visible;--row:43px}
@@ -442,7 +442,7 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
 #console:has(.focusList:not([hidden])) :is(aside,main>header){display:none!important}
 #console:has(.focusList:not([hidden])) .shell{display:block}
 #console:has(.focusList:not([hidden])) :is(main,article){padding:0;margin:0;max-width:none;width:100%}
-#console article:has(.focusList:not([hidden]))>:not(.focusList){display:none!important}
+#console article:has(.focusList:not([hidden]))>:not(.focusList,.liveBar){display:none!important}
 #console .pageList.focusList{margin:0;border:0;border-radius:0;min-height:100dvh}
 #console .focusList .xlHead{position:sticky;top:0;z-index:6;background:#123557;color:white;padding:10px 16px}
 #console .focusList th{top:var(--head-height,64px)}
@@ -461,3 +461,14 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
  #console .pageList .xlMain{padding:8px}
  #console .pageList .xlFoot{font-size:12px}
 }
+
+#console #liveContent{display:contents}
+#console article.viewRecords>.liveBar,.liveBar{display:flex!important;align-items:center;flex-wrap:wrap;gap:7px;background:#fff;color:#294866;border:1px solid #d9e4f0;border-radius:11px;padding:8px 12px;margin:9px 0 14px;font:13px/1.4 system-ui}
+#console .liveBar button,#console .liveBar input{width:auto;min-height:30px;padding:4px 10px;font:600 13px system-ui;border:1px solid #cbdcee;background:white;color:#214566;border-radius:7px}
+#console .liveBar input{width:79px;padding:4px}
+#console .liveBar label{display:flex;align-items:center;gap:5px;margin:0;font-size:13px}
+.liveBar span{color:#08755d;background:#def7ee;padding:4px 9px;border-radius:6px}
+.liveBar:not([data-mode=auto]) span{color:#895209;background:#fff0d6}
+#console .liveBar button[data-now]{color:#175dcb;background:#eef5ff}
+#console .liveBar button:hover{border-color:#1866d9}
+.liveBar small{margin-left:auto;color:#566d85}

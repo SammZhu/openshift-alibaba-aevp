@@ -148,7 +148,6 @@ function legacySnapshot(){
 }
 function runs(){
  const p=model.planning
- if(p.deployments.some(d=>['Running','Queued','Cancelling'].includes(d.phase)))setTimeout(()=>{if(tab==='runs'&&model?.planning===p&&!document.querySelector('article details[open]'))request()},2000)
  return '<section class="panel"><div class="space"><h2>六阶段安装进度</h2><button data-tab="installState">Pipeline 与状态 →</button><button data-tab="queue">任务日志 →</button><button data-tab="reports">工程验收 →</button></div>'+(p.deployments.map(d=>runCard(d,p)).join('')||'暂无批次')+'</section>'
 }
 function fleetHeader(){
@@ -522,6 +521,12 @@ function render(){
 }
 
  root.innerHTML='<style>*{box-sizing:border-box}:host{display:block;margin:0;background:#f3f6fa;color:#142e49;font:15px/1.65 system-ui,sans-serif}main{max-width:1350px;margin:auto;padding:10px 0}header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.line{justify-content:space-between}h1,h2,h3,p{margin:0 0 8px}h1{font-size:27px}h2{font-size:19px}h3{font-size:16px}small,.sub{color:#516d89;font-size:13px}button,select{font:inherit;color:inherit;background:white;border:1px solid #cad9ec;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:550}button:hover{border-color:#225bd6;color:#1252cb}.on,.on:hover{background:#1559d8;color:white;border-color:#1559d8}button:disabled{opacity:.45;cursor:default}nav{border-bottom:1px solid #d4dfef;gap:5px;margin:14px 0 20px}nav button{background:none;border:none;border-radius:0;padding:13px 15px;border-bottom:3px solid transparent}nav button.active{border-color:#1559d8;color:#1559d8}.stats,.split{display:grid;grid-template-columns:1.5fr repeat(4,1fr);gap:14px;margin-top:22px}.split{grid-template-columns:1.55fr 1fr;margin:0 0 16px}.card,section{background:white;border:1px solid #d5e0ee;border-radius:15px;padding:20px;min-width:0;overflow:auto}section{margin-bottom:16px}.split section{margin:0}.card strong{display:block;font-size:31px;line-height:1.5}.card:first-child{background:linear-gradient(120deg,#102c50,#11657c);color:white}.card:first-child small{color:#e2f6ff}.bar{height:7px;border-radius:8px;overflow:hidden;display:flex;margin:8px 0}.bar i{display:block}table{width:100%;border-collapse:collapse;margin:14px 0 5px;text-align:left;white-space:nowrap}td,th{padding:13px 11px;border-bottom:1px solid #e0e8f3}th{font-size:13px;color:#516882;background:#f3f7fc}td small{display:block}tr.sel{background:#f0f6ff}tr:hover td{background:#f6faff}.tag{display:inline-block;padding:3px 10px;font-weight:600;font-size:13px;border-radius:6px;white-space:nowrap;background:#eaf0f7;color:#516782}.g{color:#007360;background:#dff6ef}.r{color:#b8312c;background:#ffebe9}.w{color:#995000;background:#fff1d9}.b,.note{background:#e8f2ff;color:#174f98}.note{padding:13px 16px;border-radius:9px;margin:12px 0}.link{padding:2px;border:none;color:#1559d8;background:none}.row{border-bottom:1px solid #e3eaf4;padding:13px 0}.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{padding:6px 11px;font-size:14px}.step{flex:1;min-width:90px;border-top:4px solid #dbe4f0;padding:9px 2px;color:#667d96}.done{border-color:#009779;color:#007360}.now{border-color:#1559d8;color:#1559d8}svg{width:100%;max-height:335px}input{accent-color:#1559d8}details{padding:8px}summary{cursor:pointer} @media(max-width:900px){.stats{grid-template-columns:1fr 1fr}.card:first-child{grid-column:span 2}.split{grid-template-columns:100%}main{padding:14px}.card,section{padding:14px}nav button{padding:9px}}</style><main id="app">正在读取项目快照…</main>'
+ host.liveRead=async signal=>{
+  if(saving)return false
+  const latest=await api()
+  if(signal.aborted||saving||!host.isConnected)return false
+  db=latest;pack=db.pack;delete db.pack;base=assess();render()
+ }
  api().then(data=>{
   db=data;pack=db.pack;delete db.pack
   base=assess();names=base.map(x=>x.name);target=names.indexOf('public-lab')
@@ -706,6 +711,12 @@ async function mountGroupCenter(){
    update(d)
   }catch(err){q('dialog').close();notify(err.message)}finally{locked=false}
  })
+ host.liveRead=async signal=>{
+  if(locked||selected.size)return false
+  const d=await call()
+  if(signal.aborted||!host.isConnected||locked||selected.size||root.querySelector('dialog[open]'))return false
+  if(JSON.stringify(d)!==JSON.stringify(data))update(d)
+ }
  const d=await call()
  if(host.isConnected)update(d)
 }

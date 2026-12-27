@@ -44,7 +44,7 @@ def exercise(page, server, request, keys, wait_for, finished):
         return result.value.json()["planning"]
 
     login("engineer")
-    current_gate = page.locator("article > .depGate")
+    current_gate = page.locator("article #liveContent > .depGate")
     current_gate.get_by_text("实机执行已锁定",exact=True).wait_for()
     if p["wizard"]["gate"]["material"]["status"] == "Verified":
         current_gate.get_by_text(f"已验签 · {p['wizard']['gate']['material']['files']} 个源码文件",exact=True).wait_for()

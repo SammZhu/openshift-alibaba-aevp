@@ -23,6 +23,31 @@ def exercise(server,keys,request,out):
         for sort in ("name","time"):
             page=request("explorer","engineer",dict(module=module,inline=True,sort=sort,desc=False))
             assert len(page["rows"])<=20
+    request('live/queue',None,status=401)
+    request('live/invalid','engineer',status=404)
+    assert 'reviewIndex' not in request('live/overview','engineer')
+    assert 'ops' not in request('live/overview','reviewer')
+    import json
+    metrics={}
+    for path in ('workspace','live/queue','live/overview'):
+        elapsed=[]
+        for _ in range(5):
+            start=perf_counter()
+            snapshot=request(path,'engineer')
+            elapsed.append(round((perf_counter()-start)*1000,1))
+        metrics[path]=[len(json.dumps(snapshot).encode()),elapsed]
+    (out/'live.json').write_text(json.dumps(metrics))
+    # The isolated appliance has no node collector. Seed only test data.
+    import time
+    import ops_alerts
+    now=int(time.time())
+    server.monitor_enabled=True
+    ops_alerts.PATH=server.spaces["north"].folder/"isolated-alerts.json"
+    ops_alerts.PATH.write_text(json.dumps(dict(live=ops_alerts.fresh(),drill=ops_alerts.fresh())))
+    samples=[dict(t=now-15*i,cpu=10+i%4,wait=1,mem=12,disk=20,load=1,free=40,
+                  db=[0,0,0,0,100-i],rows=[['主实例 / portal',1,2,300]],
+                  containers=[['主实例 / portal',1]],tmp=[0,0,0,0],
+                  memAvailable=500,pre=[],pg={}) for i in reversed(range(60))]
     times=[]
     for i in range(10):
         start=perf_counter()
@@ -37,6 +62,8 @@ def exercise(server,keys,request,out):
             page=browser.new_page(viewport={"width":1440,"height":980})
             page.set_default_timeout(5000)
             page.on("pageerror",lambda e:errors.append(str(e)[:120]))
+            page.route('**/api/v1/performance/3600',lambda r:r.fulfill(json=dict(
+                samples=samples,forecast=dict(rate=0),events=[],now=now)))
             page.goto(server.origin)
             page.click("#useToken")
             page.click("[data-login-role="+role+"]")
@@ -47,6 +74,44 @@ def exercise(server,keys,request,out):
             return page
         engineer=login("engineer")
         p=engineer
+        urls=[]
+        p.on("request",lambda r: urls.append(r.url))
+        bar=p.locator('article .liveBar')
+        bar.locator('input').fill('5')
+        bar.locator('input').press('Tab')
+        p.evaluate("window.kept=document.querySelector('aside')")
+        with p.expect_response('**/live/overview',timeout=8000):
+            p.wait_for_timeout(6100)
+        assert not any(u.endswith('/workspace') for u in urls)
+        p.screenshot(path=out/'auto.png')
+        bar.locator('[data-toggle]').click()
+        p.screenshot(path=out/'paused.png')
+        urls.clear()
+        p.wait_for_timeout(6100)
+        assert not any('/live/' in u for u in urls)
+        with p.expect_response('**/live/overview'):
+            bar.locator('[data-now]').click()
+        assert bar.get_attribute('data-mode')=='paused'
+        with p.expect_response('**/live/overview'):
+            bar.locator('[data-toggle]').click()
+        bar.locator('[data-stop]').click()
+        assert p.evaluate("kept===document.querySelector('aside')")
+        p.evaluate("render()")
+        assert bar.get_attribute('data-mode')=='off' and bar.locator('input').input_value()=='5'
+        p.screenshot(path=out/'stopped.png')
+        urls.clear()
+        p.wait_for_timeout(6100)
+        assert not any('/live/' in u for u in urls)
+        with p.expect_response('**/live/overview'):
+            bar.locator('[data-now]').click()
+        p.wait_for_selector('article .liveBar [data-now]:enabled')
+        assert bar.get_attribute('data-mode')=='off'
+        p.locator('#liveContent details').first.evaluate('(d)=>d.open=true')
+        p.locator('article .liveBar [data-now]').click()
+        p.wait_for_selector('article .liveBar [data-now]:enabled')
+        assert p.locator('#liveContent details').first.evaluate('(d)=>d.open')
+        p.locator('#liveContent details').first.evaluate('(d)=>d.open=false')
+        assert not any(u.endswith('/workspace') for u in urls)
         def visit(page,name):
             if page.locator('.focusList:visible').count():
                 page.keyboard.press('Escape')
@@ -62,6 +127,16 @@ def exercise(server,keys,request,out):
             p.wait_for_selector('.pageList .xlMsg:empty + .xlBody tbody tr')
         visit(p,'queue')
         snap('tasks')
+        p.locator('.pageList .xlHead input').fill('lab')
+        p.wait_for_timeout(600)
+        ready()
+        p.evaluate("window.kept=document.querySelector('.pageList .xlHead input')")
+        p.locator('article .liveBar [data-now]').click()
+        p.wait_for_selector("article .liveBar [data-now]:enabled")
+        assert p.evaluate("kept===document.querySelector('.pageList .xlHead input')&&kept.value==='lab'")
+        snap('filtered')
+        p.locator('.pageList .xlHead input').fill('')
+        p.wait_for_timeout(600)
         sel='.pageList .xlFoot select'
         def count():
             return p.locator('.pageList tbody tr').count()
@@ -100,6 +175,10 @@ def exercise(server,keys,request,out):
             assert p.evaluate("document.querySelector('.pageList .xlScroll').scrollHeight<=document.querySelector('.pageList .xlScroll').clientHeight+1")
         p.evaluate('window.scrollTo(0,1050)')
         p.wait_for_timeout(200)
+        y=p.evaluate('scrollY')
+        p.evaluate("document.querySelector('article .liveBar [data-now]').click()")
+        p.wait_for_selector('article .liveBar [data-now]:enabled')
+        assert p.evaluate('scrollY')==y
         snap('sticky')
         assert abs(p.locator('.pageList th').first.bounding_box()['y'])<2
         p.evaluate('window.scrollTo(0,0)')
@@ -145,6 +224,10 @@ def exercise(server,keys,request,out):
         ready()
         assert p.input_value('.pageList .xlFoot input')=='2'
         assert p.locator('.pageList tbody input:checked').count()==1
+        p.locator('article .liveBar [data-now]').click()
+        p.wait_for_selector('article .liveBar [data-now]:enabled')
+        assert p.locator('.pageList tbody input:checked').count()==1
+        assert p.input_value('.pageList .xlFoot input')=='2'
         snap('return')
         p.click('.pageList [data-do=next]')
         ready()
@@ -198,6 +281,10 @@ def exercise(server,keys,request,out):
             for name in links:
                 (out/'progress').write_text(role+' '+name)
                 visit(p,name)
+                p.wait_for_selector('article .liveBar[data-live="'+name+'"]')
+                p.locator('article .liveBar [data-now]').click()
+                p.wait_for_selector("article .liveBar [data-now]:enabled")
+                assert '失败' not in p.locator('article .liveBar small').inner_text(),(role,name)
                 assert not errors,errors
                 if role=='reviewer':
                     assert not p.locator('.pageList [data-do=move]').count()

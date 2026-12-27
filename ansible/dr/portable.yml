@@ -1,66 +1,14 @@
 - hosts: localhost
   connection: local
   gather_facts: false
-  vars:
-    base: "{{ playbook_dir }}"
-    pod: "{{ lookup('file', base + '/source') }}"
-    store: "{{ base }}/../{{ batch }}/{{ pod }}"
-    kit: "{{ base }}/exports/{{ batch }}"
-    roles_list: [portal, engine, ee, pg16]
   tasks:
-    - assert:
-        that:
-          - batch is match('^dr-[a-f0-9]{24}$')
-          - operation in ['scan','pack']
-    - command: python3 portable.py inspect {{ store }} {{ base }}/scan.json
-    - command: sha256sum -c verified
-      args:
-        chdir: "{{ store }}"
-    - command: sha256sum -c SHA256SUMS
-      args:
-        chdir: "{{ store }}"
-    - command: python3 portable.py validate scan.json
-    - meta: end_play
+    - ansible.builtin.assert:
+        that: operation in ['scan','pack']
+    - name: Inventory and validate archive, images and space
+      ansible.builtin.include_tasks: step.yml
+      loop: [inspect, verify, validate]
+    - ansible.builtin.meta: end_play
       when: operation == 'scan'
-    - file:
-        path: "{{ kit }}"
-        state: directory
-        mode: '0700'
-    - command: openssl genpkey -algorithm ED25519 -out portable.key
-      args:
-        creates: portable.key
-    - command: openssl pkey -in portable.key -pubout -out {{ kit }}/public.pem
-    - command: openssl rand -out {{ kit }}/passphrase -hex 32
-      args:
-        creates: "{{ kit }}/passphrase"
-    - tempfile:
-        state: directory
-        path: "{{ kit }}"
-      register: tmp
-    - block:
-        - command: "podman save -q --format oci-archive -o {{ tmp.path }}/{{ item }}.tar {{ lookup('file',store + '/images').splitlines()[idx] }}"
-          loop: "{{ roles_list }}"
-          loop_control:
-            index_var: idx
-        - command: python3 portable.py images {{ tmp.path }} scan.json
-        - name: Encrypt backup and image archives
-          shell: |
-            set -eo pipefail
-            tar -C "{{ store }}" -cf - $(cut -c67- SHA256SUMS) SHA256SUMS verified -C "{{ tmp.path }}" portal.tar engine.tar ee.tar pg16.tar |
-            gpg --batch --pinentry-mode loopback --passphrase-file "{{ kit }}/passphrase" --symmetric --cipher-algo AES256 --compress-algo none --output "{{ tmp.path }}/payload.gpg"
-          args:
-            executable: /bin/bash
-            chdir: "{{ store }}"
-        - copy:
-            src: "{{ item }}"
-            dest: "{{ tmp.path }}/"
-          loop: [scan.json, recover.yml, README.txt, "{{ kit }}/public.pem"]
-        - shell: sha256sum payload.gpg scan.json recover.yml README.txt > SHA256SUMS
-          args:
-            chdir: "{{ tmp.path }}"
-        - command: openssl pkeyutl -sign -inkey portable.key -rawin -in {{ tmp.path }}/SHA256SUMS -out {{ tmp.path }}/manifest.sig
-        - command: python3 portable.py publish {{ tmp.path }} {{ pod }}-portal
-      always:
-        - file:
-            path: "{{ tmp.path }}"
-            state: absent
+    - name: Export OCI images and publish only a checked, encrypted and signed set
+      ansible.builtin.include_tasks: step.yml
+      loop: [keys, portal, engine, ee, pg16, images, encrypt, sign, publish]

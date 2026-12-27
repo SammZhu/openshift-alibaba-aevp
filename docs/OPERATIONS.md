@@ -68,7 +68,7 @@ ansible-playbook -i localhost, portal.yml -e sso_lab=true
 
 1. 等待终端显示连接说明并出现 artifacts/web/sessions.json。打开 `http://127.0.0.1:8765/`。如端口占用，可在启动命令末尾追加 `-e portal_port=8877` 并同步更改浏览器地址。
 2. 仅在本机查看 sessions.json。选择 north 或 south 下的一个令牌。每个令牌固定绑定一个角色和租户，最长一小时有效。不要粘贴到聊天、命令行或地址栏。
-   登录页可选择工程师（配置与送审）或复核员（授权与审批）。选错身份时请重新取得对应令牌。自动识别支持其他角色。角色选择仅用于核对，权限取决于服务端验证的身份。Mac 教学快捷方式由实验环境单独配置，不随仓库提供。
+   登录页可选择工程师（配置与送审）或复核员（授权与审批）。选错身份时请重新取得对应令牌。自动识别支持其他角色。角色选择仅用于核对，权限取决于服务端验证的身份。教学快捷方式只打开角色书签，不获取令牌。
 3. 首次登录选择 engineer，进入「快速开始 → 启用 Lite」。确认三项原生能力、6 个平台对象、零凭据绑定。无需额外配置组件。已有集成的租户改选 Lite 会暂停发布，需经同租户 reviewer 批准，再由工程师执行。可选增强见[平台集成指南](PLATFORM.md)。
    多应用场景另见[应用交付 操作与权限](FLEET-UI.md#应用交付standalone-离线)。下列步骤用于矩阵内的 storefront 副本视图。
 
@@ -676,9 +676,9 @@ ansible-playbook -i localhost, verify.yml -e "repository=$PWD/../alibaba-openshi
 
 ### 独立预检
 
-教学节点的 north 工程师可通过平台级备份操作。仅用于已验证的最新批次，按备份时的四个镜像 ID 生成 OCI 归档。实时检查会刷新状态，重新生成同批次会替换节点导出文件，请先保管下载件。节点重启丢失临时下载副本时重新归档。原始备份不变。
+教学节点的 north 工程师可通过平台级备份操作。仅用于已验证的最新批次，按备份时的四个镜像 ID 生成 OCI 归档。实时检查会刷新状态，已存在的签名包禁止覆盖。临时下载副本丢失时先核对原包和服务缓存。原始备份不变。
 节点工作目录 ~/aevp-archive/dr-center 下 exports/批次/portable.zip 和 passphrase 必须分别异地保管，另存可信公钥指纹。保护口令，禁止将其写入日志或交付包。
-在受控空目录解压，先按照 [验签说明](../tools/VERIFY.md) 检查签名与完整性，再运行包内 README.txt 的 Ansible 入口。仅验证归档和本地环境，不导入镜像、不恢复卷、不切换业务。外部业务数据及宿主环境另行准备。
+在受控空目录解压，先按照 [验签说明](../tools/VERIFY.md) 检查签名与完整性，再使用可信工程的 EE 入口。新旧包都不要直接运行包内脚本。从工程根目录导出 AEVP_PROBE_IMAGE（完整预载镜像 ID），替换路径和独立获取的指纹，运行 `python3 ansible/dr/ee.py preflight /解压目录 指纹 /安全目录/passphrase`。宿主机提供 Podman、Python 3、tar、OpenSSL 3 和 GnuPG。仅验证归档和本地环境，不导入镜像、不恢复卷、不切换业务。外部业务数据及宿主环境另行准备。
 
 ### 恢复密钥管理
 已签名批次可展开核对指纹及口令路径、执行三项会话自查并下载独立 HTML。口令不经 Portal 获取，按保管制度通过独立可信渠道取回。异地副本须独立于节点与恢复包，完成取回复测后再据实登记双人复核。具体操作见 [离线图形预检](../tools/VERIFY.md#离线图形预检)。
@@ -693,12 +693,23 @@ ansible-playbook -i localhost, verify.yml -e "repository=$PWD/../alibaba-openshi
 
 适用已部署 dr-center 的 RHEL 9 教学节点。north 平台工程师打开「备份与恢复 → 平台级备份」。在「版本与数据 → 需处理 → 查看比对依据」核对备份与运行端。在「恢复目标 → 评估策略」试算 RPO、RTO、有效期及提前量。默认 60 分钟、30 分钟、24 小时、2 小时，仅本页生效。临期和过期仅在页面提醒。备份年龄从归档开始保守计时，按所选批次估计数据丢失窗口，不计作真实损失。异机中断到业务验收尚无采集源，RTO 显示待实测。同机恢复至检查结束单列。
 
-在既有节点 dr-center 目录使用随节点提供的 Ansible 环境。将 ansible/dr 下的 observe.py、observe.yml、observe-install.yml 同步到该目录，单次核对与启用定时器分别执行以下命令。
+### 节点巡检与观察 EE
+
+隔离预览适用于现有 RHEL 9 教学节点。使用节点服务账户，从保留 ansible 目录结构的项目根运行。先设置 AEVP_PROBE_IMAGE 为本机预载的完整 64 位镜像 ID。镜像内须有 /opt/venv/bin/ansible-playbook。以下只读预览不写入 Portal，units 应使用专用暂存目录。
+
 ```sh
-cd ~/aevp-archive/dr-center || exit 1
-ansible-playbook -i localhost, observe.yml
-ansible-playbook -i localhost, observe-install.yml
+export AEVP_PROBE_IMAGE
+mkdir -p -m700 units
+podman run --rm --network none --pull=never --userns=keep-id:uid=1001,gid=1001 --cap-drop=ALL --security-opt=no-new-privileges -e HOME=/tmp -v "$PWD/ansible/node-ee/units.yml:/job/units.yml:ro,z" -v "$PWD/ansible/operations/performance.yml:/job/performance.yml:ro,z" -v "$PWD/ansible/operations/performance.py:/job/performance.py:ro,z" -v "$PWD/units:/units:rw,Z" --entrypoint /opt/venv/bin/ansible-playbook "$AEVP_PROBE_IMAGE" -i localhost, /job/units.yml /job/performance.yml -e "probe_root=$PWD" -e "probe_image=$AEVP_PROBE_IMAGE"
+systemd-analyze --user verify "$PWD"/units/*.service "$PWD"/units/*.timer
+python3 ansible/node-ee/runner.py inspect
+python3 ansible/node-ee/runner.py observe
 ```
+
+容器只挂载 Playbook、请求客户端及本轮私有交换目录。EE 逐项请求只读采样，节点适配器限制探测名、批次、实例和端口，不向 EE 开放 Podman 套接字或原始归档。预览强制巡检一次。正常发布模式由 EE 检查 5、15、60 分钟策略及手动申请，观察先验摘要再比对，异常保留上次结果。检查 host、主实例和三副本，确认 13 项检查及三个数据库的比对结果。差异不代表探测失败。
+
+正式切换须另外批准。归档原 service、timer、dispatch.py 和界面资源，重新渲染时追加 -e probe_publish=true，检查服务含 --publish。同批切换调度器、巡检和观察两对单元、隔离 C 标签，再查结果时间推进。回退须一起恢复旧文件。将 ansible/dr 下调度器、EE 适配器、阶段模块、Playbook 与包说明同步至已有 ~/aevp-archive/dr-center，保持原 unit、source、目录数据和密钥不变。将 node-ee/probe.py 同步到 ~/aevp-archive/node-ee/，units/dr-ee.conf 作为 aevp-dr.service.d/ee.conf。确认用户服务可启动 aevp-observe.service。仅在无活动任务时切换。现场保留原 Ansible 供回退。副本启动及恢复使用 systemd-run --user --scope 隔离 Podman 辅助进程。升级旧调度器前记录各副本电源状态，切换后核对原 Pod ID 和端口。仅在当前批次已验证时，可从节点用 `python3 ~/aevp-archive/dr-center/dispatch.py post-verify` 重放观察与缓存回调。核对 dr-observed.json 时间、错误数及三库，不重复创建备份批次。旧版本还在任务后直接调用 observe.yml，不能单独替换该文件。
+
 依赖既有 source、state.json、用户级 systemd 和 Podman。节点每 5 分钟比对，刷新评估读取最近结果，超过 10 分钟按待核验处理。若记录时间不再推进，请检查 aevp-observe.service 及归档校验。数据库逐库只读快照对比本批保留副本，覆盖 public 表行内容，不含表结构、序列或跨库原子一致性。Git 仅比对 main 引用，代码版本取 backend 的 JS、Python、HTML、CSS 清单摘要。保管记录单独比对。镜像 ID 一致不保证容器内代码相同。无需为评估回收副本或重新打包。
 
 ### 多批次整机保护
@@ -711,61 +722,42 @@ ansible-playbook -i localhost, observe-install.yml
 
 ### 异地备份仓库
 
-适用已有平台灾备服务的 RHEL 9 教学节点。以节点服务用户将 ansible/dr 下 vault.py、vault.yml、vault-install.yml 和从 vault-config.example.json 复制并填入可信指纹的 vault-config.json 放到现有 dr-center，保留原配置。先独立核实签名公钥指纹 pin，默认仅 lab 自动归档，预留足够磁盘。节点执行
+节点归档。Windows、Linux 和 macOS 桌面仅需浏览器。RHEL 9 Node 的用户级 timer 启动 rootless Podman，容器以 UID 1001、无网络、无额外能力执行 vault.yml。Python 启动器仅负责锁、挂载准入与容器边界。浏览器和 EE 都不能配置任意服务地址。归档只传签名密文，保留策略仅提示，不自动删除。
+
+节点管理员准备独立工作目录，放入 ansible/dr 的 vault-ee.py、vault.py、vault.yml、vault-install.yml、catalog.json 和按 vault-config.example.json 填好的 vault-config.json。先经独立渠道核对项目公钥 DER 指纹。目录 exports/<批次>/portable.zip、清单和任务代码须允许容器只读。lab、state 和 spool 必须是专用目录，按节点用户命名空间给容器 UID 1001 写权限，并预先配置 SELinux 标签。默认将 spool 与 Portal 的 /opt/aevp/artifacts/web/vault-exchange 共享，也可在 Portal 显式设置 AEVP_VAULT_DIR。已有命名卷部署可在节点服务指定 AEVP_PORTAL_VOLUME 指向 Portal 数据卷，EE 只绑定 web/vault-exchange。AEVP_ARCHIVE_SOURCE 可指定现有源目录，启动器按映射 UID 赋予目录清单和批次 ZIP 只读 ACL，并设置容器共享标签。每份 ZIP 单独挂载，禁止挂载上级目录。不得把 Podman socket、主目录或恢复口令挂入 EE。
+
+管理员按需配置 mounts/nas（NFS、CIFS）、mounts/linux（SSHFS）或 mounts/usb（ext4、xfs、exfat）。按 findmnt -M 登记 SOURCE，移动盘登记 UUID。缺失或身份不符时不传入该挂载。lab 是同机演练。正式切换前停止旧调度并保存旧 vault-state.json、vault-lab 和 Mac 留存证据，核对迁移目标，不覆盖已有文件。现有 Mac 调度须在确认迁移后单独停用。
+
+在准备好的 RHEL 隔离工作目录执行。AEVP_VAULT_IMAGE 取本机受信 EE 的完整镜像 ID，镜像内须提供 OpenSSL 与 /opt/venv/bin/ansible-playbook。以下只渲染服务文件并运行一轮，未安装永久定时器。
 
 ```sh
-cd ~/aevp-archive/dr-center || exit 1
-ansible-playbook -i localhost, vault-install.yml
-systemctl --user status aevp-vault.timer
+: "${AEVP_VAULT_IMAGE:?请先设置本地 EE 完整镜像 ID}"
+export AEVP_VAULT_IMAGE
+mkdir -m 700 units
+podman run --rm --pull=never --network none --userns=keep-id --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD/vault-install.yml:/job/install.yml:ro" -v "$PWD/units:/units:rw" \
+  --entrypoint /opt/venv/bin/ansible-playbook "$AEVP_VAULT_IMAGE" -i localhost, /job/install.yml \
+  -e "vault_home=$PWD" -e "vault_image=$AEVP_VAULT_IMAGE"
+python3 vault-ee.py
 ```
 
-管理员预先将专用目录挂载到 mounts/nas（NFS 或 CIFS）、mounts/usb（ext4、xfs 或 exfat）或 mounts/linux（SSHFS），用 findmnt -M 按挂载点核实 SOURCE 或移动盘 UUID，登记到对应 stores 项的 identity。不要写入口令。身份变化前停用任务，使用不同仓库时须重新核对历史记录与目标内容。
+审批后才将渲染的 service 和 timer 安装到节点服务用户的 systemd 用户目录。生产启用前确认用户服务不依赖操作员在线。新仓库默认手动，可在仓库保留策略开启自动归档。按 4 MiB 比对后回读整包并检查公钥、签名、四项摘要和批次。异机恢复须另验。
 
-north 工程师进入备份与恢复 → 平台级备份 → 异地备份仓库。仓库保留策略可开启签名就绪自动归档，只提示清理候选。归档任务按批次传输密文，完整性验证中重新回读，异常时修复差异块后再核对签名和摘要。同一包按 4 MiB 块比较，新批次可能全传。远端经挂载回读会消耗带宽，不能证明异机恢复成功。
-
-下载管理中选择批次，建议 Chrome 分段落盘。无文件选择器时占用整包内存。可在同一标签内切换 Portal 菜单，暂停只在当前标签会话内有效，继续从已校验位置开始。取消中止未提交写入，选择新文件时可能留下空文件。不要刷新或关闭页面。下载完成仍须独立验签。
-
-「仓库总览 → 按批次对账」分别统计同机回读通过、Mac 验签回报和两端摘要一致。只在节点采集有效、同机仓库在线、归档无异常块、两端字节数与签名包相符且 SHA-256 相同时计入一致。Mac 的历史回报不能证明文件当前仍在。遇到摘要不一致，保留两端文件并核查批次、可信指纹及各自的回读结果。
-
-### Mac 主动拉取仓库
-
-在仓库根目录使用装有 ansible-core 和 cryptography 的 .venv 运行 `.venv/bin/python ansible/dr/mac/test_pull.py`。测试仅启动临时回环样包服务，由 ansible/dr/mac/pull.yml 编排检查、分块拉取、验签及入库。预期包含主动中断、局部修复、重复拉取零载荷及 InvalidSignature 拦截。样包使用随机数据替代加密载荷，临时目录自动清理。该测试命令不会开启定时任务或访问真实节点。
-
-教学 Mac 运行条件为 Apple Silicon Homebrew Ansible、已登录图形会话、已建立的本机 58769 SSH 转发。管理员先经独立渠道取得公钥 DER 的 SHA-256 指纹，将 64 位小写十六进制值单独写入 ~/.aevp-mac-vault/trusted-pin，并预置专用随机凭据（Mac 私有目录 ~/.aevp-mac-vault 下 reader，权限 0600，无换行，节点容器 backend/mac-reader.sha256 仅存其 SHA-256）。禁止将工程师令牌或解密口令写入此文件。只允许访问已签名平台包、批次列表与自身进度回报。仅在本机可信通道下使用。
-
-在仓库根目录安装或同步任务文件，首次安装自动启动。
-
-```sh
-/opt/homebrew/bin/ansible-playbook -i localhost, ansible/dr/mac/install.yml
-launchctl print gui/$(id -u)/local.aevp.mac-vault
-```
-
-每 3600 秒检查，已运行时不重复启动。Mac 休眠、注销或隧道断开期间无持续传输保证。先恢复 SSH 转发，再等待调度。定时器不负责自动登录跳板机。无活动任务时可手动执行
-
-```sh
-/opt/homebrew/bin/ansible-playbook -i localhost, ~/.aevp-mac-vault/agent/sync.yml
-```
-
-在平台级备份 → 异地备份仓库 → Mac 主动拉取及验签记录查看最后回报。回报是客户端声明，Portal 重启后待下次回传。Mac 的 packages 目录仅以通过验证的 .zip 为有效副本，.partial 和 .checkpoint 是续传状态。仅对相同批次和 ETag 续传，按 4 MiB 重新核对已存分块。不同批次可能全传。签名、批次或摘要异常请保留现场，核对独立可信指纹、源端状态及 sync.log。不会自动删除旧归档。Mac 本地保存密文和钥匙串口令仍有同设备风险。
+未来 AAP 可用相同 EE、挂载契约与 vault.yml，调度入口只能启用一个。Portal 通过 spool/vault-request 投递 protocol=1、id、store、op 和批次或策略字段，EE 原子领取并发布 vault.json。禁止从表单传入路径、凭据和命令。当前未连接 AAP。
 
 ### 全局下载任务
 
-58769 教学环境的 north 工程师可在任一菜单点击顶部「↓ 下载任务」。浏览器同时处理一项恢复包或签名灾备报告。恢复包按 128 KiB 分段核验，暂停保留本页已校验位置，取消释放本页缓存。签名报告一次接收，完成通知代表已请求保存，仍需独立验签。切换菜单继续，关闭、刷新或退出会中止浏览器任务。通知保留最近 8 条，仅限本次会话。
-
-下载面板按批次统计 Mac 最近回报。进度达到 100% 后仍可能等待验签。展开「核对整包 SHA-256」可查看客户端回报的摘要，再到仓库总览对账。浏览器分段校验失败时先核对来源。相同版本可从本页断点继续，版本已变化则取消后重新下载。
-
-Mac 在独立登录任务中运行，按 128 KiB 请求、4 MiB 保存断点。四档速率为每项任务的上限，实际速度受通道及轮询影响。Mac 控制只允许 north 工程师操作，按版本拒绝过时指令。等待确认时请勿反复提交。暂停时客户端仍轮询，取消后结束当前批次并保留已落盘断点，后续调度仍尊重取消。点击继续后，若客户端未运行，等待下一次调度。已验签批次不重复传输。控制设置依赖节点持久数据，进度回报在 Portal 重启后重新采集。
-
+顶部「下载与副本」选择仓库，点击「归档并验签」。面板暂停或停止只影响界面，归档任务可在关窗后继续。浏览器另存仅保存到桌面，关窗会中断。历史 Mac 回报只作证据，不计为当前异地副本。
 
 ## 教学节点日常运维
 
 58769 教学实例的 north 工程师从「日常运维中心 → 性能分析」进入。从「历史回放 · Ansible · Mac」进入后在 15 分钟视图确认采样时间推进，检查 Podman 主实例与在线的 A、B、C 副本、主 PostgreSQL 和批次 B 上次回报。选择 Ansible 事件查看邻近主机指标，缺样时不要推断因果。性能对比前两项为固定的历史巡检参照，后续项来自当前窗口。导出 JSON 包含当前窗口和最多 200 条近期事件。
 
-仅限已有教学节点。在节点用户环境用现有 Ansible 执行 ansible/operations/performance.yml（同目录保留 performance.py）。服务 aevp-performance 独立于浏览器，每 15 秒尝试采样，SQLite 位于 ~/aevp-performance/performance.sqlite。15 秒、1 分钟、5 分钟、1 小时分别保留 1、7、30、180 天，事件保留 180 天。长窗口缓存最多约 5 分钟后刷新。每天至少 20 个小时桶，至少 6 对相邻有效日才依据可用空间日中位数变化预测，手动增长率仅用于试算。节点容器重建需重新核对 Portal 文件及服务。
+仅限已有教学节点。按「节点巡检与观察 EE」生成暂存文件。经批准后将 performance.py 放入 ~/aevp-performance，aevp-performance.service 放入用户单元目录，重载并启用服务。服务 aevp-performance 独立于浏览器，每 15 秒尝试采样，SQLite 位于 ~/aevp-performance/performance.sqlite。15 秒、1 分钟、5 分钟、1 小时分别保留 1、7、30、180 天，事件保留 180 天。长窗口缓存最多约 5 分钟后刷新。每天至少 20 个小时桶，至少 6 对相邻有效日才依据可用空间日中位数变化预测，手动增长率仅用于试算。节点容器重建需重新核对 Portal 文件及服务。
 
 当前 58769 教学实例由 north 工程师在「平台健康 → Ansible 巡检」选择周期（5、15 或 60 分钟），或申请立即巡检。每分钟检查调度，采集完成后刷新，确认节点采样时间晚于申请时间。周期保存在容器临时目录，容器重建后回到 15 分钟。过期标识按刷新时刻判断。界面显示最近一次快照，不保留时序曲线。
 
-教学节点的 ansible/operations/schedule.yml 安装用户级 aevp-ops.timer，inspect.yml 按需采样。该目录的实例名、数据库布局、副本和解释器路径绑定当前实验环境，不能作为通用客户安装入口。一次性迁移脚本不随源码分发。新装 Lite 未配置采集端时无主机快照。Git 检查只读本机对象，不连接远端。验证库仅核表数。
+新版入口见「节点巡检与观察 EE」，旧 schedule.yml 和 observe-install.yml 仅导入单元渲染 Playbook。该目录的实例名、数据库布局、副本和解释器路径绑定当前实验环境，不能作为通用客户安装入口。一次性迁移脚本不随源码分发。新装 Lite 未配置采集端时无主机快照。Git 检查只读本机对象，不连接远端。验证库仅核表数。
 
 任务页可展开中文时间线与原文，工程师可切换本地时间及 UTC。工作线程轮询与 Engine → EE 探针分开显示，均不代表成功发布。任务与执行 的「发布追溯」按目标、提交、作业或任务 ID 过滤近期发布校验，导出 JSON 包含匹配任务和当前项目可见的模拟历史。通过「执行任务」查看其他任务并执行真实取消或重试。工程师在「异常演练」按顺序注入、诊断、核对影响、模拟修复、确认复查或重试、验证恢复。每个项目的 task-drills-v2.json 每类保留最近 25 轮，退出后可以继续，冲突时刷新核对。模拟不修改队列。排队超过 300 秒、取消超过 60 秒、发布无更新超过 75 秒和其他执行无更新超过 300 秒提示排查，不自动取消或重试。重启中断先确认目标状态。
 
@@ -780,7 +772,7 @@ Mac 在独立登录任务中运行，按 128 KiB 请求、4 MiB 保存断点。�
 
 ### 性能分析
 
-确认 ~/aevp-archive/dr-center/source 和 catalog.json 已由教学节点创建，前三条 rows 按 A、B、C 排列，副本端口为 61269 至 61271。性能采集读取三批，基础巡检仅覆盖 A、B。首次初始化旧批次目录需独立核对首包摘要并存为同目录 initial.sha256，已有目录无需初始化。在现有教学节点用户环境、工程根目录运行 `ansible-playbook -i localhost, ansible/operations/performance.yml` 安装或更新采集服务。前端依赖同步版本的 backend/performance.js。north 工程师打开性能分析，默认近一小时，原有窗口和回放从「历史回放 · Ansible · Mac」进入。
+确认 ~/aevp-archive/dr-center/source 和 catalog.json 已由教学节点创建，前三条 rows 按 A、B、C 排列，副本端口为 61269 至 61271。性能采集读取三批，新版基础巡检按目录覆盖三批。首次初始化旧批次目录需独立核对首包摘要并存为同目录 initial.sha256，已有目录无需初始化。安装或更新见「节点巡检与观察 EE」。前端依赖同步版本的 backend/performance.js。north 工程师打开性能分析，默认近一小时，原有窗口和回放从「历史回放 · Ansible · Mac」进入。
 
 每约 15 秒同时读取主机和容器约 1 秒的 CPU 增量。单核 100%，除以教学节点的 8 核得到整机占比。新旧容器 CPU 统计口径不同，V2 同期归因仅使用新数据。内存分列匿名、共享、其他文件和内核。分库增量包含监控活动，缺样或计数回退时不推算。原始明细随 15 秒样本保留一天，长期聚合只保留摘要。
 
@@ -867,12 +859,44 @@ AEVP_LIST_TEST="$PWD/.ansible/preview" ansible-playbook -i localhost, portal.yml
 
 ### 下载任务与实时通知
 
-north 工程师打开顶部「下载任务」。已验签、失败或已取消的 Mac 任务可点「删除任务」，当前浏览器按身份保存列表偏好。「恢复已删除」重新列出这些任务。任务版本变化会重新出现。浏览器下载结束后可删除本页结果，会话通知另行清空。传输中、暂停、等待确认或验签证据不全的任务不能直接删除。操作不改变仓库记录、文件、断点或 Mac 调度。
+north 工程师可在「下载与副本」检查节点归档。桌面另存文件由用户自行管理，历史 Mac 文件不会被远程删除。
 
 顶部铃铛按实时和演练分别显示通知。点击「标为已读」后可删除单条，点击「去确认」进入相应活动告警。实时待办在「监控告警」菜单提示。已读和删除沿用项目告警共享范围，不代替确认。确认成功清除该事件通知，告警仍持续监测。恢复后清除触发提醒，按通知策略保留恢复消息和历史记录。复核员沿用管理视图，无工程师告警操作权限。
 
-按本文 AEVP_DESK_TEST 入口在临时环境验证。Mac 回报与趋势样本使用测试数据，通知走隔离服务端。
+按本文 AEVP_DESK_TEST 入口在临时环境验证。仓库回报与趋势样本使用测试数据，通知走隔离服务端。
 
 ### 安装状态与自动化集成
 
 参见[双执行器操作和验证指南](AUTOMATION.md)。调试只使用计划副本，正式安装仍按原有冻结与审批入口办理。
+
+### 局部刷新与操作现场
+
+工程师和复核员可在页面标题下设置 5 至 3600 秒的整数间隔。浏览器按项目、角色、可用的身份摘要和页面保存模式及间隔。在共用浏览器上，同一项目、同一角色且没有身份摘要的登录会共用这项偏好。偏好不含登录令牌。
+
+- 「暂停」保留当前显示，「继续」立即读取一次。「停止」关闭定时读取，重新进入仍保持关闭。「启动」恢复自动读取。「立即刷新」只读取一次，保留原模式。进入菜单时仍加载初始内容。
+- 下载浮层和通知弹窗有各自的控制栏。监控告警页的通知和告警使用同一数据源，共用页面控制。调整显示不会暂停传输、停止 Ansible、改变采集周期或延长登录期限。图表锁定和历史回放独立控制。
+- 编辑安装草稿、打开审批弹窗、勾选行或展开列表详情时，页面可能提示保留现场。结束操作后可点「立即刷新」。切到其他浏览器标签页时暂停定时读取，回到页面时按到期状态恢复。失败时延长重试间隔。
+- 「重新载入页面」显式同步完整工作区，可能重置未提交的表单。列表内的「刷新」只查询该列表。静态页面默认关闭自动刷新。
+
+在具备本地测试依赖的隔离工作树中依次运行下列验证。使用临时数据库及测试身份，性能图表使用合成采样。截图和耗时写入各自目录。
+
+```sh
+AEVP_LIST_TEST="$PWD/.ansible/live" ansible-playbook -i localhost, portal.yml -e portal_action=test
+AEVP_DESK_TEST="$PWD/.ansible/desk" ansible-playbook -i localhost, portal.yml -e portal_action=test
+```
+
+## 桌面访问与节点归档
+
+已有教学隧道的浏览器可分别打开 http://127.0.0.1:58769/#engineer 和 http://127.0.0.1:58769/#reviewer 。片段只预选角色，权限由服务端判定。请分别用独立标签页打开。127.0.0.1 指当前操作设备，其他电脑不能直接沿用教学 Mac 的转发。
+
+有节点 SSH 访问权限的客户端可用系统 OpenSSH。先由管理员配置受信任的 aevp-node 主机别名、必要的跳板路径与已核对的主机密钥，再在 Windows、Linux 或 macOS 上运行以下命令。端口已被本机教学隧道占用时无需重复启动。
+
+    ssh -N -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -L 127.0.0.1:58769:127.0.0.1:58769 aevp-node
+
+仅浏览器访问需要内网 DNS、可信证书和到节点的受控入口。网关应限定 Host 并检查来源，拒绝跨域请求，按后端回环地址转发。安装前校验 DNS、证书、来源限制、上传限额、长连接和两角色登录。不要直接开放 58769。节点归档和巡检不经过用户隧道。旧 Mac 代理不应重新安装，历史快照仅供追溯。
+
+### 通用 HTTPS 接入评估
+
+优先复用客户内网负载均衡或 Ingress，以独立域名的 443 端口接入，使用客户可信证书。现有教学节点只监听回环，异机网关须经受控的同机代理或受限私网 TLS 后端，不能把远端的 127.0.0.1 当作节点。无企业入口时可选同机反向代理，仅在批准的内网地址监听。保留管理隧道作为回退。未确定域名、证书轮换和访问范围时不开放监听。
+
+上线前按精确域名校验 Host 与 Origin，拒绝外站写请求，再适配后端固定回环 Host 与 Origin。清除外部伪造的转发头，保留鉴权、Range、内容长度和安全响应头。禁止缓存身份及业务响应，日志排除凭据。验证双角色 FreeOTP、会话续期、越权拒绝、大包续传、签名回执、证书续期和代理断开后的后台任务。现有 Mac SSH 只负责访问。此方案未部署。

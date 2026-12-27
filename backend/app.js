@@ -16,6 +16,9 @@ fetch('/auth-mode').then(r=>r.json()).then(mode=>{
   if(mode.otp){
     $('methods').hidden=false
     setMethod(true)
+    // A bookmark selects the form only. Authentication remains server-side.
+    const preset=location.hash.slice(1)
+    if(['engineer','reviewer'].includes(preset))selectLoginRole(preset)
   }
   if(!mode.sso)return
   sso=true
@@ -131,6 +134,7 @@ async function logout(){
   clearLogin()
 }
 function clearLogin(){
+  resetLive()
   window.portalLists?.reset()
   custodyView=false;cuRecords=[];cuSelected='';cuStep=0
   identityPage=0;identityName='';identityScene=null;reviewFocus='';tvPage=tvScene=0;tvQuery=tvTarget=tvId=''
@@ -138,7 +142,7 @@ function clearLogin(){
   sessionEnd=0
   reminder.hidden=true
   monitorReset()
-  clearTimeout(scanTimer);scanUI.drill=null;scanUI.scope="all"
+  scanUI.drill=null;scanUI.scope="all"
   transferEpoch++;transferBusy=false;transferState=null;transferOpen=false;transferNotices=[];dlMessage='';browserRate=512;transferError=''
   if(drTransfer){drTransfer.cancel=true;drTransfer.ctrl?.abort();if(!drTransfer.running)dlFinish(drTransfer)}
   mvReplica=false;mvKey='';mvTab=0
@@ -427,6 +431,11 @@ async function mountIdentity(){
   }catch(err){notify(err.message)}finally{locked=false}
  })
  root.textContent='正在读取登记和检查证据…'
+ host.liveRead=async signal=>{
+  const latest=await call()
+  if(signal.aborted||!host.isConnected||root.querySelector('dialog[open],input:checked'))return false
+  if(JSON.stringify(latest)!==JSON.stringify(data)){data=latest;draw()}
+ }
  try{data=await call();draw()}catch(err){root.textContent=err.message}
 }
 // Operations views share the authenticated workspace and existing transfer monitor.
@@ -472,13 +481,10 @@ function opsHost(h){
  return opsCard('主机资源 · RHEL '+esc(h.os),opsMeter('CPU',h.cpu,h.cores+' vCPU · 单秒')+opsMeter('内存',100*(1-h.available/h.total),'可用 '+(h.available/1024).toFixed(2)+' GiB')+opsMeter('磁盘',h.disk,'/home 可用 '+h.free+' GiB')+
  '<small>负载 '+h.load.join(' / ')+'　Swap '+h.swap+' MiB</small>')
 }
-function opsMac(){
+function opsVault(){
  const v=transferState
- if(!v)return '等待 Mac 状态'
- return Object.entries(v.sizes).map(([id,size])=>{
- const m=v.records[id]
- return opsRow(id.slice(0,11),m?opsTime(m.at)+' · '+(m.done/1048576).toFixed(1)+' MiB':'未收到回报',badge(!m?'未知':m.phase==='verified'?'已验签':(100*m.done/size).toFixed(2)+'% · '+(m.phase==='pull'&&v.now-m.at>180?'回报过期':({pull:'传输中',cancelled:'已取消',paused:'暂停',failed:'异常'})[m.phase]||'待核对'),m?.phase==='verified'))
- }).join('')||'无可用包'
+ if(!v?.fresh)return '等待节点 EE 更新'
+ return Object.entries(v.stores).map(([id,r])=>opsRow(vNames[id],r.online?r.free+' GiB 可用':'',badge(r.online?'在线':r.configured?'离线':'未配置',r.online))).join('')
 }
 function opsFind(o){
  const a=[],h=o.host
@@ -503,7 +509,7 @@ function overview(){
  card('租户备份',model.backups.length,model.backups.filter(b=>b.state==='Requested').length+' 等待恢复复核','data-tab="backups"')+
  '</div><div class="opGrid">'+(o?opsHost(o.host):'')+opsEngine()+
  (o?opsCard('Ansible 自动巡检',a.map(x=>'<p>'+esc(x)+'</p>').join('')||'<p>本次采样未触发平台异常规则</p>')+
- opsCard('Mac 异地仓库','<div id="opsMac">'+opsMac()+'</div>'):'')+
+ opsCard('节点备份仓库','<div id="opsVault">'+opsVault()+'</div>'):'')+
  opsCard('近期任务',q.slice(0,3).map(t=>opsRow(t.target,new Date(t.created).toLocaleString(),badge(opsFlags(t,model.opsClock.now)||({Succeeded:'完成',Queued:'排队中',Running:'执行中',Cancelled:'已取消',Cancelling:'取消中'})[t.phase]||t.phase,t.phase==='Succeeded'))).join('')+'<button data-tab="queue">中文时间线 →</button>')+
  opsCard('项目与交付',opsRow('Git 主分支',model.repository.head.slice(0,8),model.jobs.length+' 条发布记录')+opsRow('应用交付',Object.keys(model.multi?.apps||{}).length+' 个应用',Object.keys(model.multi?.cells||{}).length+' 个实例')+'<button data-tab="deploy">安装向导</button> <button data-tab="multi">应用交付</button>')+'</div>'+
  (o?'<div class="row">'+opsLink('巡检计划',5)+opsLink('恢复与传输',4)+'</div>':'')+
@@ -513,14 +519,14 @@ function health(){
  const o=model.ops
  if(!o)return opsStamp()
  const h=o.host, cfg=model.opsPolicy||{},mins=cfg.minutes||15
- const names=['主实例','隔离 A','隔离 B']
+ const names=o.nodes.map(n=>n.port===58769?'主实例':'隔离 '+String.fromCharCode(65+n.port-61269))
  const each=fn=>o.nodes.map((n,i)=>opsCard(names[i]+' · '+n.port,fn(n))).join('')
  const view=[
  ()=>opsHost(h)+opsCard('用户服务',opsRow('Portal','aevp-current',badge(h.active?'运行中':'未运行',h.active))+opsRow('开机自启','当前服务',badge(h.enabled?'已启用':'未启用',h.enabled))+opsRow('灾备服务','aevp-dr',badge(h.dr?'运行中':'未运行',h.dr)))+opsEngine(),
  ()=>each(n=>opsRow('认证接口','按原 Host 探测',badge(n.http||'未响应',n.http===200))+n.containers.map(([name,state,restarts,oom,date,time,zone])=>opsRow(name,date+' '+time.slice(0,8)+' '+zone+' · 重启 '+restarts,badge(oom==='true'?'OOM':state==='running'?'运行中':state,state==='running'&&oom!=='true'))).join('')),
  ()=>each(n=>(n.db?opsRow('PostgreSQL '+n.db.version,'连接 '+n.db.used+' / '+n.db.limit+'（含巡检）',badge(n.db.blocked+' 阻塞',!n.db.blocked)):'查询失败')+Object.entries(n.tables).map(([k,v])=>opsRow(k==='aevp_a1'?'north':k==='aevp_b2'?'south':'验证库','public 表数',String(v))).join('')+'<small>未复算数据指纹</small>'),
  ()=>each(n=>Object.entries(n.git).map(([k,v])=>opsRow(k,v?.slice(0,12)||'无摘要',badge(!v?'未通过':v===o.nodes[0].git[k]?'与主实例一致':'版本不同',!!v&&v===o.nodes[0].git[k]))).join('')||'采集失败'),
- ()=>opsCard('隔离恢复',o.nodes.slice(1).map((n,i)=>opsRow(names[i+1],n.port+' · 仅节点本地',badge(n.http===200?'接口可达':'待检查',n.http===200))).join('')+'<button data-tab="backups">备份与恢复</button>')+opsCard('Mac 后台拉取','<div id="opsMac">'+opsMac()+'</div>'),
+ ()=>opsCard('隔离恢复',o.nodes.slice(1).map((n,i)=>opsRow(names[i+1],n.port+' · 仅节点本地',badge(n.http===200?'接口可达':'待检查',n.http===200))).join('')+'<button data-tab="backups">备份与恢复</button>')+opsCard('节点备份仓库','<div id="opsVault">'+opsVault()+'</div>'),
  ()=>opsCard('定时巡检 · Ansible','<p>节点每分钟检查调度。只读采集，不执行修复。</p><div class=row>'+[5,15,60].map(m=>'<button data-period="'+m+'" class="'+(m===mins?'primary':'')+'">每 '+m+' 分钟</button>').join('')+'</div><p>点击周期即保存。策略随主容器重建恢复默认 15 分钟。</p>'+(cfg.requested>o.at?'<p>已申请，稍后刷新核对采集时间</p>':'<button data-sample>申请立即巡检</button>'))+opsCard('规则与结果','<p>CPU ≥ 85% · 可用内存 ≤ 15% · 磁盘 ≥ 80% · 阻塞、接口、容器、Git 与执行器探测</p>'+ (opsFind(o).map(x=>'<div class=note>'+esc(x)+'</div>').join('')||badge('采样未触发异常',true)))
  ]
  return opsStamp()+'<div class="row opTabs">'+opsTitles.map((t,i)=>'<button class="'+(opsPage===i?'primary':'')+'" data-ops="'+i+'">'+t+'</button>').join('')+'</div><div class=opGrid>'+view[opsPage]()+'</div>'
@@ -658,7 +664,7 @@ document.addEventListener('change',e=>{
  if(e.target.matches('[data-custody]'))$('drCount').textContent='人工确认 '+document.querySelectorAll('[data-custody]:checked').length+' / 3'
 })
 
-let rdTab=0,rdFilter=0,rdLimits=[60,30,24,2],rdTick
+let rdTab=0,rdFilter=0,rdLimits=[60,30,24,2]
 function rdPanel(s){
  const host=$('rdHost')
  if(!host)return
@@ -754,11 +760,9 @@ function rdPanel(s){
   $('rdDialog').close()
   rdPanel(s)
  }
- clearTimeout(rdTick)
- rdTick=setTimeout(()=>{if($('rdHost')===host&&!drTransfer&&vaultMode!==3&&!$('rdDialog').open&&!host.querySelector('details[open]')&&!document.hidden)drCall()},60000)
 }
 
-let drView=false,drTimer,drState
+let drView=false,drState
 let drTransfer=null
 let mbTab=0,mbOnly=false,mbBase=0,mbNext=-1
 function mbPairs(a,b){
@@ -842,23 +846,24 @@ function mbDraw(){
   drCall(d.mb,args)
  }
 }
-let vaultTimer,vaultKey='lab',vaultMode=0,vaultRows=[],vaultState,dlMessage=''
+let vaultKey='lab',vaultMode=0,vaultRows=[],vaultState,dlMessage=''
 const vNames={lab:'同机验证仓库',nas:'NAS · NFS / SMB',usb:'外接移动硬盘 · UUID',linux:'Linux 备份服务器 · SSHFS'}
 function vButton(t,op,id='',off=false){
  return '<button type=button data-vop="'+op+'" data-ref="'+esc(id)+'" '+(off?'disabled':'')+'>'+t+'</button>'
 }
-async function vaultLoad(payload){
- clearTimeout(vaultTimer)
+async function vaultLoad(payload,signal){
  const h=$('vaultBody')
  if(!h)return
  try{
- const resp=await fetch('/api/v1/vault',{cache:'no-store',method:payload?'POST':'GET',headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined})
+ const resp=await fetch('/api/v1/vault',{signal,cache:'no-store',method:payload?'POST':'GET',headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined})
  if(h!==$('vaultBody'))return
  if(!resp.ok)throw Error(resp.status===409?'已有请求排队，请稍候刷新。':'仓库服务暂不可用，请确认工程师登录和节点状态。')
  if(payload){notify('请求已提交 · 节点约每 20 秒调度');return vaultLoad()}
- vaultState=await resp.json()
+ const state=await resp.json()
+ if(!h.isConnected||signal?.aborted||signal&&vaultMode===3)return
+ vaultState=state
  vaultDraw()
- }catch(e){notify(e.message)}
+ }catch(e){if(signal)throw e;notify(e.message)}
 }
 function vaultEvidence(r,v){
  const lab=v.stores.lab,j=lab?.items?.[r.batch],m=v.mac?.[r.batch],size=r.portable?.size
@@ -868,23 +873,23 @@ function vaultEvidence(r,v){
  const verified=!!(signed&&m?.phase==='verified'&&m.done===size&&digest(m.digest))
  const match=archived&&verified&&m.digest===j.digest
  const node=!v.fresh?'采集过期':!lab?.online?'仓库离线':archived?'回读通过':j?.state==='校验通过'?'归档待核对':j?.state||'尚无归档'
- const mac=verified?'验签已回报':m?.phase==='pull'?(v.at-m.at>=180?'等待更新':m.done===size?'等待验签':'拉取中'):({verified:'回报不完整',paused:'已暂停',failed:'任务异常',cancelled:'已取消'})[m?.phase]||'等待回报'
- const result=!signed?'源包待签名':!archived?'待核对归档':!verified?'待 Mac 验签':match?'摘要一致':'摘要不一致'
+ const mac=verified?'验签已回报':m?.phase==='pull'?(v.at-m.at>=180?'等待更新':m.done===size?'等待验签':'拉取中'):({absent:'本地无副本',verified:'回报不完整',paused:'已暂停',failed:'任务异常',cancelled:'已取消'})[m?.phase]||'等待回报'
+ const result=!signed?'源包待签名':!archived?'待核对归档':!verified?'无历史验签':match?'摘要一致':'摘要不一致'
  return {node,mac,result,match,verified,archived}
 }
 function vaultOverview(rows,v){
  const items=rows.map(r=>({...r,...vaultEvidence(r,v)}))
- const metrics=[['同机回读通过','archived'],['Mac 验签回报','verified'],['两端摘要一致','match']]
- return '<div class=space><h3>按批次对账</h3>'+vButton('查看 Mac 仓库','tab',5)+'</div><div class=numbers>'+metrics.map(([title,key])=>'<div class=metric><small>'+title+'</small><b>'+items.filter(x=>x[key]).length+' / '+items.length+'</b></div>').join('')+'</div>'+
+ const metrics=[['同机回读通过','archived'],['历史验签回报','verified'],['两端摘要一致','match']]
+ return '<div class=space><h3>按批次对账</h3>'+vButton('查看历史回报','tab',5)+'</div><div class=numbers>'+metrics.map(([title,key])=>'<div class=metric><small>'+title+'</small><b>'+items.filter(x=>x[key]).length+' / '+items.length+'</b></div>').join('')+'</div>'+
  items.map(r=>'<div class=entry style="flex-wrap:wrap;gap:10px"><b>'+r.label+' · '+esc(r.batch.slice(-8))+'</b>'+badge('同机 · '+r.node,r.archived)+badge('Mac · '+r.mac,r.verified)+badge(r.result,r.match)+'</div>').join('')+
  '<p><small>按相同批次核对整包 SHA-256。Mac 显示最近一次客户端回报，无法证明当前文件仍在。</small></p><h3>仓库与挂载</h3>'
 }
 function vaultDraw(){
- clearTimeout(vaultTimer)
  const h=$('vaultBody'),v=vaultState
  if(!h||!v)return
+ if(!v.stores?.lab){h.textContent='暂无节点仓库状态，请检查 EE 调度';return}
  const k=vaultKey,x=v.stores[k],disabled=v.pending||!v.fresh
- const tabs=['仓库总览','归档任务','完整性验证','仓库保留策略','下载管理','Mac 主动拉取','验签记录']
+ const tabs=['仓库总览','归档任务','完整性验证','仓库保留策略','下载管理','历史回报','验签记录']
  const targets=Object.entries(v.stores)
  let content=''
  if(!vaultMode)content=targets.map(([key,r])=>'<div class=entry><div><b>'+vNames[key]+'</b><br><small>'+(!r.configured?'需管理员登记挂载身份':r.online?'可用 '+r.free+' GiB · '+(r.auto?'自动归档':'手动归档'):'等待原设备重新挂载')+'</small></div>'+badge(r.online?'在线':r.configured?'离线':'未接入',r.online)+vButton('管理','select',key)+'</div>').join('')+
@@ -908,7 +913,7 @@ function vaultDraw(){
  const rows=vaultRows.map((r,i)=>({...r,label:'批次 '+String.fromCharCode(65+i)})).reverse()
  if(!vaultMode)content=vaultOverview(rows,v)+content
  if(vaultMode>=5){
- content='<h3>'+(vaultMode===5?'RHEL 9 Node → Mac 备份仓库':'独立验签 · Mac 客户端回报')+'</h3><div class=hint>Mac 登录且专用通道可用时，每小时检查一次。按 4 MiB 保存断点，口令不随包传输。回报仅代表上次检查，不代表异机恢复通过。</div>'
+ content='<h3>'+(vaultMode===5?'历史 Mac 仓库 · 只读':'独立验签 · Mac 客户端回报')+'</h3><div class=hint>仅保留迁移前的证据。回报仅代表上次检查，不代表异机恢复通过。</div>'
  content+=rows.map(r=>{
  const m=v.mac?.[r.batch],e=vaultEvidence(r,v),ok=e.verified,total=r.portable?.size||0
  return '<section class=panel><div class=space><b>'+r.label+' · '+esc(r.batch)+'</b>'+badge(e.mac,ok)+badge(e.result,e.match)+'</div>'+
@@ -916,7 +921,7 @@ function vaultDraw(){
  (ok&&vaultMode===6?'<p>整包 SHA-256 ✓　指纹 ✓　签名 ✓　摘要 4/4 ✓　批次 ✓</p><code style="overflow-wrap:anywhere">'+esc(m.digest)+'</code><p style="overflow-wrap:anywhere">同机摘要 · '+esc(e.archived?v.stores.lab.items[r.batch].digest:'待核对')+'</p>':'')+'</section>'
  }).join('')+vButton(vaultMode===5?'查看验签记录':'查看拉取任务','tab',vaultMode===5?6:5)
  }
- if(vaultMode===4)content='<div class=hint>浏览器下载 · 选择保存位置后点击「存储」。每 128 KiB 校验一次，可切换菜单、暂停和继续。刷新会中止，跨次续传请使用 Mac 主动拉取。</div>'+rows.map(r=>'<section class=panel><div class=space><div><b>'+r.label+' · '+(r.locked?'固定保护':'未锁定')+'</b><br><code>'+esc(r.batch)+'</code></div><b>'+rcSize(r.portable?.size||0)+'</b>'+vButton('开始下载','download',r.batch,!!drTransfer||!r.portable?.fp)+'</div>'+(drTransfer?.batch===r.batch||(!drTransfer&&dlBatch===r.batch)?'<div id=inlineDl></div>':'')+'</section>').join('')
+ if(vaultMode===4)content='<div class=hint>浏览器下载 · 选择保存位置后点击「存储」。每 128 KiB 校验一次，可切换菜单、暂停和继续。刷新会中止，跨次续传请使用节点归档。</div>'+rows.map(r=>'<section class=panel><div class=space><div><b>'+r.label+' · '+(r.locked?'固定保护':'未锁定')+'</b><br><code>'+esc(r.batch)+'</code></div><b>'+rcSize(r.portable?.size||0)+'</b>'+vButton('开始下载','download',r.batch,!!drTransfer||!r.portable?.fp)+'</div>'+(drTransfer?.batch===r.batch||(!drTransfer&&dlBatch===r.batch)?'<div id=inlineDl></div>':'')+'</section>').join('')
  h.innerHTML='<div class=space style="background:linear-gradient(110deg,#10294b,#136477);padding:18px;color:white;border-radius:12px"><h2 style="color:white">异地备份仓库</h2><b>已挂载目标 '+targets.filter(([k,r])=>k!=='lab'&&r.online&&v.fresh).length+' / 3</b>'+vButton('刷新仓库','refresh')+'</div><p class=row>'+tabs.map((t,i)=>'<button data-vop=tab data-ref="'+i+'" class="'+(vaultMode===i?'primary':'')+'">'+t+'</button>').join('')+'</p><p role=status>'+(!v.fresh?'节点数据已过期':v.pending?'请求等待调度…':'采集 '+new Date(v.at*1000).toLocaleString())+'</p>'+content
  h.querySelector('[data-vop=refresh]').style.color='#14375b'
  dlDraw()
@@ -935,7 +940,6 @@ function vaultDraw(){
  if(a==='cancel'&&!confirm('取消本次归档并清除未完成分块？源包及已完成归档保留。'))return
  vaultLoad({store:k,op:a,batch:b})
  }
- if(v.pending||vaultMode===1||vaultMode===2)vaultTimer=setTimeout(()=>vaultLoad(),4500)
 }
 let dlBatch=''
 let transferState=null,transferOpen=false,transferBusy=false,transferEpoch=0,transferNotices=[],browserRate=512,transferError=''
@@ -947,37 +951,13 @@ function transferNotice(text){
  let toast=$('globalToast')
  if(toast){toast.hidden=false;toast.textContent=text;setTimeout(()=>{toast.hidden=true},6000)}
 }
-// Only remove terminal entries from this browser. Never change Mac controls or evidence.
-function downloadView(){
- const key='download-view:'+JSON.stringify([model.account,model.role,model.identity?.subjectHash||'local'])
- let removed={}
- try{removed=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
- function stamp(k){
-  const v=transferState,m=v?.records[k]
-  if(!m)return
-  const {pending,verified}=transferEvidence(v,k)
-  if(pending||!(verified||['failed','cancelled'].includes(m.phase)))return
-  return JSON.stringify([m.rev,m.phase,m.digest,m.done,v.sizes[k],v.rules[k]?.rev])
- }
- return {
-  stamp,
-  hidden:k=>!!stamp(k)&&removed[k]===stamp(k),
-  save(k){
-   if(k&&(!stamp(k)||transferError))return
-   try{
-    if(k)localStorage.setItem(key,JSON.stringify({...removed,[k]:stamp(k)}))
-    else localStorage.removeItem(key)
-   }catch{notify('浏览器无法保存任务列表偏好')}
-   transferPaint()
-  }
- }
-}
 function transferMount(){
  if(model.account!=='north'||model.role!=='engineer')return
 
  $('logout').insertAdjacentHTML('beforebegin','<button id="globalDownloads" style="color:#1558b7;background:white">↓ 下载任务</button><div id="transferPanel" hidden style="position:fixed;z-index:999;top:76px;right:2%;width:min(510px,96vw);max-height:80vh;overflow:auto;background:#f2f6fa;color:#162e49;box-shadow:0 12px 48px #09274d40;border-radius:16px;padding:17px;text-align:left"></div><div hidden role=status id="globalToast" style="position:fixed;bottom:24px;right:24px;padding:16px;background:#096451;color:white;border-radius:12px;z-index:1001"></div>')
- $('globalDownloads').onclick=e=>{e.stopPropagation();transferOpen=!transferOpen;transferPaint();if(transferOpen)transferPoll()}
+ $('globalDownloads').onclick=e=>{e.stopPropagation();transferOpen=!transferOpen;transferPaint();if(transferOpen&&downloadBar.dataset.mode==='auto')downloadBar.querySelector('[data-now]').click()}
  const el=$('transferPanel')
+ downloadBar=liveBar('transfers','下载进度',5,async signal=>{if(transferBusy)return false;await transferPoll(null,signal);if(transferError)throw Error()})
  el.onclick=e=>{
  e.stopPropagation()
  const b=e.target.closest('button')
@@ -985,92 +965,72 @@ function transferMount(){
  let {cmd,batch}=b.dataset
  if(cmd==='close'){transferOpen=false;transferPaint()}
  if(cmd==='report')drDownload({batch:'签名灾备报告',report:true,portable:{size:0}})
- if(cmd==='refresh')transferPoll()
- if(cmd==='remove')downloadView().save(batch)
- if(cmd==='restore')downloadView().save()
+ if(cmd==='refresh')downloadBar.querySelector('[data-now]').click()
  if(cmd==='clear-browser'&&!drTransfer){dlMessage='';dlDraw();transferPaint()}
  if(cmd==='clear-notices'){transferNotices=[];transferPaint()}
  if(cmd==='get')drDownload({batch,portable:{size:transferState.sizes[batch]}})
  if(cmd==='browser')dlControl(b.dataset.op)
- if(cmd==='mac'&&(b.dataset.mode!=='cancel'||confirm('取消此批次 Mac 拉取？保留现有断点，显式恢复前不再自动传输。')))transferPoll({batch,mode:b.dataset.mode})
+ if(cmd==='store'){selectedStore=batch;transferPaint()}
+ if(cmd==='archive'&&!transferBusy)transferPoll({batch,store:selectedStore,op:b.dataset.op})
  }
- el.onchange=e=>{
- const b=e.target.dataset.batch
- e.target.blur()
- if(b)transferPoll({batch:b,rate:+e.target.value})
- else browserRate=+e.target.value
- }
+ el.onchange=e=>{if(e.target.matches('select[data-batch]'))browserRate=+e.target.value}
  transferPaint()
  if(!transferState)transferPoll()
 }
-async function transferPoll(cmd){
+async function transferPoll(cmd,signal){
  if(!$('globalDownloads')||transferBusy&&!cmd)return
  const id=++transferEpoch
  transferBusy=true
  try{
- const r=await fetch('/api/v1/transfer',{method:cmd?'POST':'GET',cache:'no-store',headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:cmd?JSON.stringify({...cmd,rev:transferState.rules[cmd.batch]?.rev||''}):undefined})
+ const r=await fetch('/api/v1/transfer',{signal,method:cmd?'POST':'GET',cache:'no-store',headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:cmd?JSON.stringify(cmd):undefined})
  if(!r.ok)throw Error()
  const v=await r.json()
  if(id!==transferEpoch)return
- for(const [k,m] of Object.entries(v.records)){
- const old=transferState?.records[k]
- if(old&&old.phase!=='verified'&&transferEvidence(v,k).verified)transferNotice('Mac 已完成验签 · '+k)
- }
- transferState=v;transferError='';if($('opsMac'))$('opsMac').innerHTML=opsMac()
- }catch{if(id===transferEpoch)transferError='未能确认最新状态，请刷新任务。'}
+ transferState=v;transferError='';if($('opsVault'))$('opsVault').innerHTML=opsVault()
+ }catch{if(!signal?.aborted&&id===transferEpoch)transferError='未能确认最新状态，请刷新任务。'}
  finally{if(id===transferEpoch){transferBusy=false;transferPaint()}}
 }
-function transferEvidence(v,k){
- const m=v.records[k],rule=v.rules[k]||{},size=v.sizes[k]
- const verified=m?.phase==='verified'&&size>0&&m.done===size&&/^[a-f0-9]{64}$/.test(m.digest||'')
- const pending=!!rule.rev&&rule.rev!==m?.rev&&m?.phase!=='verified'
- const age=v.now-m?.at
- const stale=m?.phase==='pull'&&(!Number.isFinite(age)||age<0||age>=180)
- const status=pending?'等待 Mac 确认':stale?'等待更新':m?.phase==='pull'&&size>0&&m.done===size?'等待验签':
-  ({pull:'传输中',cancelled:'已取消 · 保留断点',paused:'已暂停',verified:verified?'验签通过':'回报不完整',failed:'任务异常'})[m?.phase]||'等待回报'
- return {status,verified,pending,active:status==='传输中'}
+function archiveVerified(v,store,k){
+ const t=v?.stores?.[store],j=t?.items?.[k],size=v?.sizes?.[k]
+ return !!(v?.fresh&&t?.online&&j?.state==='校验通过'&&size>0&&j.done===size&&j.total===size&&!j.bad?.length&&/^[a-f0-9]{64}$/.test(j.digest||''))
 }
+let selectedStore='lab'
 function transferPaint(){
  const head=$('globalDownloads'),el=$('transferPanel'),d=drTransfer,v=transferState
  if(!head)return
  const rates=(rate,k='')=>'<label>限速 <select style="width:auto;padding:5px" data-batch="'+esc(k)+'">'+[128,512,1024,2048].map(x=>'<option value="'+x+'" '+(x===rate?'selected':'')+'>'+(x<1024?x+' KiB/s':x/1024+' MiB/s')+'</option>').join('')+'</select></label>'
  const progress=(n,t)=>t?'<progress style="width:100%" value="'+n+'" max="'+t+'"></progress><div>'+rcSize(n)+' / '+rcSize(t)+' · '+(100*n/t).toFixed(2)+'%'+(t>n?' · 剩余 '+rcSize(t-n):'')+'</div>':'<p>等待文件大小</p>'
  const btn=(cmd,t,k='',extra='')=>'<button data-cmd="'+cmd+'" data-batch="'+esc(k)+'" '+extra+'>'+t+'</button>'
- const all=Object.keys(v?.sizes||{}).reverse(),view=downloadView()
- const ids=all.filter(k=>!view.hidden(k))
- const states=ids.map(k=>transferEvidence(v,k))
- const live=ids.filter((k,i)=>states[i].active)
- const passed=states.filter(x=>x.verified).length
- const summary=[['已验签',passed+' / '+ids.length],['传输中',live.length],['待核对',ids.length-passed-live.length]]
- const overview='<section style="background:linear-gradient(115deg,#102b4d,#105771);padding:16px;color:white;border-radius:12px;margin:12px 0"><b>Mac 拉取 · '+(transferError?'上次回报':v?'最近回报':'读取中')+'</b><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px">'+summary.map(([name,num])=>'<div>'+name+'<br><strong style="font-size:22px">'+num+'</strong></div>').join('')+'</div></section>'
- head.textContent='↓ 下载任务'+(d?' · '+(d.paused?'暂停 ': '浏览器 ')+(100*d.pos/(d.size||1)).toFixed(1)+'%':'')+(live.length?' · Mac '+(100*v.records[live[0]].done/v.sizes[live[0]]).toFixed(2)+'%':'')+(transferNotices.length?' · 通知 '+transferNotices.length:'')
+ const all=Object.keys(v?.sizes||{}).reverse(),stores=v?.stores||{},target=stores[selectedStore]
+ head.textContent='↓ 下载与副本'+(d?' · '+(100*d.pos/(d.size||1)).toFixed(1)+'%':'')+(v?.pending?' · 已排队':'')
  el.hidden=!transferOpen
- if(!transferOpen||el.querySelector('select:focus')&&document.activeElement.matches(':focus-visible'))return
+ if(!transferOpen||el.querySelector('input:focus,select:focus'))return
  const scroll=el.scrollTop
  const expanded=new Set(Array.from(el.querySelectorAll('details[open][data-digest]'),x=>x.dataset.digest))
- el.innerHTML='<div class=space><b>全局下载任务</b>'+btn('refresh','刷新任务')+btn('close','收起')+'</div>'+esc(transferError)+overview+
- '<div class=space><small>仅删除本浏览器的已结束任务，保留备份、断点和验签记录。</small>'+(all.length>ids.length?btn('restore','恢复已删除 ('+(all.length-ids.length)+')'):'')+'</div>'+
+ const verified=all.filter(k=>archiveVerified(v,selectedStore,k))
+ const disabled=!v?.fresh||v.pending||!target?.online||transferError
+ const action=(op,title,k)=>btn('archive',title,k,'data-op="'+op+'" '+(disabled?'disabled':''))
+ el.innerHTML='<div class=space><b>下载与副本管理</b>'+btn('refresh','刷新任务')+btn('close','收起')+'</div>'+esc(transferError)+
+ '<section style="background:linear-gradient(115deg,#102b4d,#105771);padding:16px;color:white;border-radius:12px;margin:12px 0"><div class=space><b>节点归档 · 容器化 EE</b>'+(!v?.fresh?'等待节点更新':v.pending?'等待调度':'节点在线')+'</div><p>关闭浏览器后继续执行 · 刷新设置仅控制本面板</p><strong style="font-size:20px">'+verified.length+' / '+all.length+' 已验签　'+(target?.online?target.free+' GiB 可用':'容量未知')+'</strong></section>'+
+ '<div class=row>'+Object.keys(stores).map(id=>btn('store',vNames[id],id,id===selectedStore?'class=primary':'')).join('')+'</div><p>'+(!target?.configured?'尚未登记挂载身份':!target.online?'等待原设备重新挂载':selectedStore==='lab'?'同机演练 · 不计入异地副本':'已核对挂载身份')+'</p>'+
+ all.map(k=>{
+ const j=target?.items[k]||{}
+ return '<section class=panel><div class=space><b>批次 '+esc(k.slice(-8))+'</b>'+badge(esc(j.state==='校验通过'&&!verified.includes(k)?'历史通过 · 待刷新':j.state||'待归档'),verified.includes(k))+'</div><small>'+esc(k)+'</small>'+progress(j.done||0,v.sizes[k])+
+ (j.digest?'<details data-digest="'+esc(k)+'" '+(expanded.has(k)?'open':'')+'><summary>整包 SHA-256 · 上次通过</summary><code style="overflow-wrap:anywhere">'+esc(j.digest)+'</code></details>':'')+
+ '<div class=row>'+(j.op&&j.op!=='pause'?action('pause','暂停归档',k):action('copy',j.state==='已暂停'?'继续归档':j.digest?'重新归档':'归档并验签',k))+action('verify','回读验签',k)+(!d&&v.downloadable.includes(k)?btn('get','浏览器另存',k):'')+'</div></section>'
+ }).join('')+
  '<section class=panel><div class=space><h3>浏览器下载</h3>'+badge(!d?'空闲':d.finish?'正在保存':d.paused?'已暂停':'下载中',!!d&&!d.paused)+'</div><small>切换菜单继续，刷新、退出或关页会丢失本页断点。</small><p role=status style="color:#974400">'+esc(d?.error||'')+'</p>'+
- (d?esc(d.batch)+progress(d.pos,d.size)+'<div class=row>'+rates(browserRate)+(d.finish?'正在保存':btn('browser',d.paused?'继续':'暂停','','data-op="'+(d.paused?'resume':'pause')+'" '+(d.paused&&d.running?'disabled':''))+btn('browser','取消下载','','data-op="cancel"'))+'</div>':'<p>'+esc(dlMessage)+'</p>'+(dlMessage?btn('clear-browser','删除任务'):'')+'<div class=row>'+rates(browserRate)+btn('report','下载签名灾备报告')+'</div>')+'</section>'+
- ids.map(k=>{
- const m=v.records[k],rule=v.rules[k]||{},{status,verified,pending}=transferEvidence(v,k)
- const mb=(mode,t)=>btn('mac',t,k,'data-mode="'+mode+'"')
- return '<section class=panel><div class=space><b>Mac · 批次 '+String.fromCharCode(64+all.length-all.indexOf(k))+'</b>'+badge(status,verified)+'</div><small>'+esc(k)+'</small>'+progress(m?.done||0,v.sizes[k])+
- (m?'<small>回报 '+new Date(m.at*1000).toLocaleString()+'</small>':'')+
- (verified?'<details data-digest="'+esc(k)+'" '+(expanded.has(k)?'open':'')+' style="overflow-wrap:anywhere"><summary>核对整包 SHA-256</summary><code>'+esc(m.digest)+'</code><br><small>来自 Mac 上次验签回报。可在仓库总览核对两端摘要。</small></details>':'')+
- (m?.phase==='verified'||pending||transferError?'':'<div class=row>'+rates(rule.rate||512,k)+(rule.mode==='pause'||rule.mode==='cancel'?mb('run','继续拉取'):mb('pause','暂停拉取'))+(rule.mode==='cancel'?'':mb('cancel','取消拉取'))+'</div>')+
- '<div class=row>'+(d?'':btn('get','浏览器下载此包',k))+(view.stamp(k)&&!transferError?btn('remove','删除任务',k):'')+'</div>'+'</section>'}).join('')+
- '<small>Mac 指令在客户端轮询时生效。取消保留断点，继续后最迟在下轮调度接收。</small><h3>本次会话通知</h3>'+(transferNotices.length?btn('clear-notices','清空通知'):'')+transferNotices.map(x=>'<p>'+esc(x)+'</p>').join('')
+ (d?esc(d.batch)+progress(d.pos,d.size)+'<div class=row>'+rates(browserRate)+(d.finish?'正在保存':btn('browser',d.paused?'继续':'暂停','','data-op="'+(d.paused?'resume':'pause')+'" '+(d.paused&&d.running?'disabled':''))+btn('browser','取消下载','','data-op="cancel"'))+'</div>':'<p>'+esc(dlMessage)+'</p>'+(dlMessage?btn('clear-browser','清除本页提示'):'')+'<div class=row>'+rates(browserRate)+btn('report','下载签名灾备报告')+'</div>')+'</section>'
+ el.firstElementChild.after(downloadBar)
  el.scrollTop=scroll
 }
-setInterval(()=>{if(!document.hidden&&$('globalDownloads'))transferPoll()},10000)
 
 function dlControl(op){
  const d=drTransfer
  if(!d||d.finish||d.cancel)return
  if(op==='pause'){d.paused=true;d.ctrl?.abort();dlDraw()}
  if(op==='resume'&&!d.running){d.error='';d.paused=false;dlPump(d)}
- if(op==='cancel'&&confirm('取消浏览器下载并释放本页断点？源包和 Mac 仓库不受影响。')){
+ if(op==='cancel'&&confirm('取消浏览器下载并释放本页断点？源包和节点仓库不受影响。')){
  d.cancel=true;d.ctrl?.abort()
  if(!d.running)dlFinish(d)
  }
@@ -1094,6 +1054,7 @@ async function dlFinish(d){
 async function drDownload(row){
  if(drTransfer)return
  row=row||drState
+ if(!row.report&&!confirm('从 Portal 重新传输整包 '+rcSize(row.portable.size)+'？\n'+row.batch+'\n如已有验签副本，可直接使用本地 ZIP。另存请选择新位置，避免覆盖已有备份。'))return
  dlBatch=row.batch;dlMessage=''
  const d=drTransfer={report:row.report,batch:row.batch,size:row.portable.size,pos:0,blocks:[],running:true}
  try{
@@ -1148,29 +1109,32 @@ async function dlPump(d){
  }catch(e){if(!d.cancel&&!d.paused){d.finish=false;d.paused=true;d.error=e.message+' · 已保留本页断点。若文件版本已变化，请取消后重新下载。';notify('下载暂停 · '+e.message)}}
  finally{d.running=false;if(d.cancel)await dlFinish(d);else dlDraw()}
 }
-async function drCall(op,args={}){
+async function drCall(op,args={},signal){
  if(drTransfer&&op)return
  if(op==='zip')return drDownload({batch:'签名灾备报告',report:true,portable:{size:0}})
  if(op==='download')return drDownload()
  const el=$('drBody')
  if(!el)return
- clearTimeout(drTimer)
  const zip=op==='zip'
  if(op&&!args.target&&!zip&&!confirm(({scan:'只读检查备份清单、磁盘与四个镜像？',pack:'归档四个镜像和双租户备份并加密签名？请单独保管口令文件。',backup:'将短暂停止整个平台，重启后可能需要重新登录。确认备份并隔离恢复？',restore:'从当前备份再建隔离副本？',recycle:'仅回收本批隔离副本及副本卷，保留备份和原库。确认？'})[op]))return drCall()
  try{
- const res=await fetch('/api/v1/platform-dr'+(zip?'.zip':''),{cache:'no-store',headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},...(op&&!zip?{method:'POST',body:JSON.stringify({op,batch:drState.batch,...args})}:{})})
+ const res=await fetch('/api/v1/platform-dr'+(zip?'.zip':''),{signal,cache:'no-store',headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},...(op&&!zip?{method:'POST',body:JSON.stringify({op,batch:drState.batch,...args})}:{})})
+ if(signal&&(!res.ok||!el.isConnected))throw Error()
  if(!res.ok){el.textContent=res.status===401?'服务已重启，请重新登录查看任务。':'节点服务未接入或操作被拒绝，请刷新核对。';return}
 
  if(op)return drCall()
- const s=drState=await res.json(),m=s.portable||{},busy=s.pending||s.status==='运行中'||m.phase?.endsWith('中'),ok=s.status==='已验证'
+ const s=await res.json()
+ if(!el.isConnected||signal?.aborted||signal&&(drTransfer||vaultMode===3||mbTab===5||el.querySelector('dialog[open],input:focus')))return false
+ drState=s
+ const m=s.portable||{},busy=s.pending||s.status==='运行中'||m.phase?.endsWith('中'),ok=s.status==='已验证'
  const names={check:'检查活动任务',stage:'保存配置和工具卷',stop:'停止原服务',save:'归档数据库与平台数据',start:'启动原服务',recover:'恢复到隔离副本',test:'比对计数、租户访问和 Git', 'purge-test':'核对身份并回收副本'}
  const btn=(id,label)=>'<button data-dr="'+id+'" '+(busy||!s.online?'disabled':'')+'>'+label+'</button>'
- el.innerHTML=`<section class=panel><div id=dlControls></div><div id=vaultBody></div></section><div id=mbHost></div><div id=rdHost></div>${ok?drKeyPanel(s,m):""}${ok?`<section class=panel><div class=space><h2>异机恢复准备度 · ${esc(m.phase||'待检查')}</h2><div class=row>${btn('scan','实时检查')}${m.fp?'':btn('pack','归档镜像并签名')}</div></div>
+ patchLive(el,`<section class=panel><div id=dlControls></div><div id=vaultBody></div></section><div id=mbHost></div><div id=rdHost></div>${ok?drKeyPanel(s,m):""}${ok?`<section class=panel><div class=space><h2>异机恢复准备度 · ${esc(m.phase||'待检查')}</h2><div class=row>${btn('scan','实时检查')}${m.fp?'':btn('pack','归档镜像并签名')}</div></div>
  <p>备份批次 ${esc(s.batch)} · 同机恢复已验证 · 异地副本及目标机未验证</p>
  <div class=hint>${m.at?new Date(m.at*1000).toLocaleString()+' · 源机剩余 '+rcSize(m.free)+' · 镜像可读 '+m.images.filter(x=>x.available).length+' / 4':'核对备份完整性、空间与镜像。'} ${busy?'任务由节点执行，请等待…':''}</div>
  ${(m.images||[]).map(x=>`<div class=entry><b>${esc(x.role)}</b><code>${esc(x.id.slice(0,16))}</code><span>${esc(x.arch||'缺失')} · ${rcSize(x.size)}</span>${badge(x.archived?'OCI '+rcSize(x.archived):x.available?'源机可读':'缺失',x.available)}</div>`).join('')}
  ${m.fp?`<h3>可迁移恢复包 · ${rcSize(m.size)}</h3>${btn('download','下载加密签名恢复包')}<div id=drProgress></div><p>单独保管节点 ~/aevp-archive/dr-center/exports/${esc(s.batch)}/passphrase 。恢复包对应备份时版本。</p>
- <details open><summary>独立 Ansible 预检 · 仅验证，不接管</summary><p>解压后先按 README.txt 独立核对公钥和清单，替换口令路径后执行。</p><code style="overflow-wrap:anywhere">ansible-playbook -i localhost, recover.yml -e trusted_fp=${esc(m.fp)} -e secret_file=/安全目录/passphrase</code></details>`:''}</section>`:''}<section class=panel><div class=space><h2>平台整机保护 · Ansible</h2></div>
+ <details open><summary>独立 Ansible 预检 · 仅验证，不接管</summary><p>独立核对公钥指纹，在可信工程目录设置 AEVP_PROBE_IMAGE，替换解压和口令路径后执行。</p><code style="overflow-wrap:anywhere">python3 ansible/dr/ee.py preflight /解压目录 ${esc(m.fp)} /安全目录/passphrase</code></details>`:''}</section>`:''}<section class=panel><div class=space><h2>平台整机保护 · Ansible</h2></div>
  <p>覆盖全部租户。备份期间短暂停服，请暂停其他操作。重启后如会话失效，请重新登录。</p>
  <div style="background:linear-gradient(115deg,#122e50,#146078);color:white;padding:24px;border-radius:12px" class=space>
  <b>${s.online?'节点在线':'节点失联'}</b><b>${s.pending?'等待接单':esc(s.status)}</b><b>${s.size?rcSize(s.size):'暂无容量记录'}</b><b>异机待验证</b></div>
@@ -1179,10 +1143,9 @@ async function drCall(op,args={}){
  </section><section class=panel><div class=space><h2>隔离副本 · 最近任务记录</h2></div>
  <p>${ok?s.copy?'已保留 · 独立 Pod 和数据卷，仅本机访问':'已回收 · 备份仍保留':'等待验证结果'}。原库与租户验证库均保留。</p>
  <h2>异机恢复准备度</h2><p>本机归档范围包括后端、Pod 清单、数据库、Portal 数据、工具和发行卷。异机仍需核对镜像、系统环境、容量及备份异地副本。外部业务卷另行保护。</p>
- ${ok?btn('zip','导出签名灾备报告'):''}</section>`
- vaultRows=s.catalog?.rows||[];dlDraw();vaultLoad();mbDraw();rdPanel(s)
- if(busy)drTimer=setTimeout(()=>drCall(),2500)
- }catch{el.textContent='服务暂不可用，正在等待节点恢复…';drTimer=setTimeout(()=>drCall(),4000)}
+ ${ok?btn('zip','导出签名灾备报告'):''}</section>`)
+ vaultRows=s.catalog?.rows||[];dlDraw();mbDraw();rdPanel(s);await vaultLoad(null,signal)
+ }catch(e){if(signal)throw e;el.textContent='服务暂不可用，正在等待节点恢复…'}
 }
 let custodyView=false,cuRecords=[],cuSelected='',cuStep=0,cuBusy=false
 const cuHash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')
@@ -1192,7 +1155,7 @@ async function cuEvidence(demo){
  if(!f||f.size===0||f.size>10485760)throw Error('请选择 10 MiB 以内的保管凭据原件。')
  return cuHash(await f.arrayBuffer())
 }
-async function cuCall(action='list'){
+async function cuCall(action='list',signal){
  if(cuBusy)return
  if($('cuNotice'))$('cuNotice').textContent=''
  cuBusy=true
@@ -1227,13 +1190,14 @@ async function cuCall(action='list'){
   $('cuNotice').textContent='正在生成报告…'
   a.download='custody-'+(r.demo?'drill-':'')+r.id+'.json';a.click();$('cuNotice').textContent='已请求下载 '+a.download+' · 在浏览器下载列表查看，未收到可再次下载。';setTimeout(()=>URL.revokeObjectURL(a.href),30000);return
  }
+ if(signal&&(signal.aborted||cuStep===1||cuStep===2||$('cuFile')?.files.length))return false
  cuRecords=data
  if(action==='import'){
   const h=await cuHash(new TextEncoder().encode(body.raw))
   cuSelected=data.find(x=>x.sha===h&&x.demo===body.demo)?.id;cuStep=0
  }else if(action!=='list')cuStep=action==='approve'?3:action==='return'?1:2
  cuDraw()
- }catch(e){if($('cuNotice'))$('cuNotice').textContent=e.message}
+ }catch(e){if(signal)throw e;if($('cuNotice'))$('cuNotice').textContent=e.message}
  finally{cuBusy=false}
 }
 function custodyLink(previous,plan){
@@ -1262,7 +1226,7 @@ function cuDraw(){
  }
  if(cuStep===1){
  const site=(id,t)=>`<label>${t}<select id="${id}"><option value="">选择异地位置</option><option>A</option><option>B</option><option>C</option></select></label>`
- main=eng&&['draft','returned'].includes(r.state)?`<p>使用保管登记中的地点代号。Mac 同机存放不符合分存要求。</p><div class=row>${site('siteA','恢复包')}${site('siteB','口令')}</div>
+ main=eng&&['draft','returned'].includes(r.state)?`<p>使用保管登记中的地点代号。同机存放不符合分存要求。</p><div class=row>${site('siteA','恢复包')}${site('siteB','口令')}</div>
  <label ${r.demo?"hidden":""}>凭据编号 <input id=cuRef value="${r.demo?'DR-07':''}" maxlength=40 placeholder="字母、数字、短横线或下划线"></label>${proof}
  <label><input type=checkbox id=cuConfirm> ${r.demo?'确认仅测试审批流程':'已核实分存地点、批次及取回记录'}</label> ${button('submit','冻结方案并送审')}`:plan
  }
@@ -1305,12 +1269,12 @@ function backups(){
  const list=model.backups.slice().sort((a,b)=>b.created-a.created)
  const item=list.find(x=>x.id===rcId)||list[0]
  rcId=item?.id||''
- rcData=null
+ if(!livePainting)rcData=null
  const m=model.maintenance
  const history=list.map(b=>'<div class="entry"><div><b>'+esc(b.id)+'</b><small>'+rcTime(b.created)+' · '+rcSize(b.bytes)+' · SHA-256 '+esc(b.sha256.slice(0,16))+'</small></div>'+badge(states[b.state],b.state==='Verified')+
  '<div class="row">'+(!m.enabled&&['Ready','Rejected'].includes(b.state)?button('request-restore','申请恢复验证',b.id):
  !m.enabled&&b.state==='Requested'?button('verify-restore','批准并验证',b.id,true)+button('reject-restore','驳回',b.id):'')+'</div></div>').join('')
- queueMicrotask(()=>rcLoad(item))
+ if(!livePainting)queueMicrotask(()=>rcLoad(item))
  return tabs+`<div class="rc"><style>
  .rc .stat{display:grid;grid-template-columns:repeat(4,1fr);padding:24px 10px;background:linear-gradient(110deg,#102b4a,#115974);border-radius:15px;color:white;margin:16px 0}
  .rc .stat div{padding:0 18px;border-right:1px solid #ffffff30}.rc .stat strong{display:block;font-size:26px}.rc .stat small{color:#c5dfef}
@@ -1536,7 +1500,12 @@ async function uploadPlan(action){
     return request(action,plan?'{"inventory":"'+model.planning.inventory.digest+'","plan":'+raw+'}':raw)
   }catch{return notify('无法读取 JSON 文件。')}
 }
+function pageContent(){
+ const reviewing=model.role==="reviewer"
+ return (reviewing&&deskPages[tab]?deskPages[tab]():({automation,installState,security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())
+}
 function render(){
+  resetLive()
   const reviewing=model.role==='reviewer'
   if(reviewing&&!reviewMenu().some(g=>g.slice(1).some(x=>x[0]===tab)))tab='overview'
   const title=reviewing?reviewMenu().flatMap(g=>g.slice(1)).find(x=>x[0]===tab)[1]:tabs[tab]
@@ -1547,7 +1516,7 @@ function render(){
     '<div class="navend">OpenShift · 按集群选择<br>离线演练 · Hub 未连接</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud　/　工程验证门户</b>'+
     '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+title+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>')+(reviewing&&deskPages[tab]?deskPages[tab]():({automation,installState,security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())+'</article></main></div>'
+    '<button data-refresh title="重新载入整个工作区">重新载入页面</button></div>')+'<div id=liveContent>'+pageContent()+'</div>'+'</article></main></div>'
   window.portalLists?.mount()
   mountMediaLab().catch(e=>notify(e.message))
   mountIdentity()
@@ -1556,8 +1525,8 @@ function render(){
   perfMount()
   monitorMount()
   automationMount()
-  scanRefresh()
   transferMount()
+  mountLive()
 }
 async function request(action='workspace',data,nextTab,probe=false){
   if(busy)return
@@ -1779,7 +1748,10 @@ $('console').onclick=e=>{
   if(fleetClick(b))return
   if(b.dataset.deploy)return deploymentAction(b)
   if(b.id==='logout')return logout()
-  if(b.hasAttribute('data-refresh'))return request()
+  if(b.hasAttribute('data-refresh')){
+    if(b.closest('#liveContent'))return document.querySelector('article .liveBar [data-now]').click()
+    return request()
+  }
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   if(!b.dataset.action&&!b.dataset.download)return
   const {action,value}=b.dataset, {head,proposal}=model.repository
@@ -2007,3 +1979,141 @@ function reviewOverview(){
  '<section class="panel rvPanel"><h2>资源与授权</h2>'+p.references.filter(x=>x.slot.endsWith('/lab')).map(x=>'<div class="rvLine"><b>'+esc(x.slot)+'</b>'+badge(({Active:'有效',Missing:'未签发',Expired:'已过期'})[x.state]||x.state,x.state==='Active')+'</div>').join('')+'<button data-tab="planning">管理授权与预算 →</button></section></div>'
 }
 const deskPages={overview:reviewOverview,inbox:reviewInbox,decisions:reviewHistory,risks:reviewRiskPanel,capacity:()=>consumption()+reviewInstallations(true)}
+
+// One scheduler per document. These controls govern display reads only.
+const liveControls=new Set()
+let downloadBar,livePainting=false
+function resetLive(){
+ for(const c of liveControls)c.cancel()
+ liveControls.clear()
+}
+function liveBar(scope,label,seconds,read){
+ const storage='portal.live.1.'+JSON.stringify([model.account,model.role,model.identity?.subjectHash,scope])
+ let pref={}
+ try{pref=JSON.parse(localStorage.getItem(storage))||{}}catch{}
+ let delay=Number.isInteger(pref.delay)&&pref.delay>=5&&pref.delay<=3600?pref.delay:seconds||30
+ let mode=['auto','paused','off'].includes(pref.mode)?pref.mode:seconds?'auto':'off'
+ let next=Date.now()+delay*1000,errors=0,last='',running=false,revision=0,hint='',controller
+ const bar=document.createElement('div')
+ bar.className='liveBar';bar.dataset.live=scope
+ bar.innerHTML='<strong>'+esc(label)+'</strong><span role="status"></span><label>间隔 <input type="number" min="5" max="3600" aria-label="刷新间隔秒数" list="liveIntervals"> 秒</label><button data-toggle></button><button data-stop>停止</button><button data-now>立即刷新</button><small></small>'
+ const find=s=>bar.querySelector(s),input=find('input')
+ input.value=delay
+ function paint(){
+   bar.dataset.mode=mode
+   find('span').textContent=mode==='off'?'已停止':mode==='paused'?'已暂停':running?'更新中':'自动'
+   find('[data-toggle]').textContent=mode==='auto'?'暂停':mode==='paused'?'继续':'启动'
+   find('[data-stop]').disabled=mode==='off'
+   find('[data-now]').disabled=running
+   find('small').textContent=hint||(last?'更新于 '+last:'仅更新本区数据')
+ }
+ function save(){
+   try{localStorage.setItem(storage,JSON.stringify({delay,mode}))}catch{}
+   next=Date.now()+delay*1000
+   paint()
+ }
+ async function run(){
+   if(running||!liveControls.has(c))return
+   const seq=revision
+   controller=new AbortController()
+   running=true;hint='';paint()
+   try{
+     const ok=await read(AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]))
+     if(seq!==revision)return
+     if(ok===false)hint='保留操作现场，稍后再试'
+     else last=new Date().toLocaleTimeString('zh-CN',{hour12:false})
+     errors=0
+   }catch{
+     if(seq===revision){errors=Math.min(4,errors+1);hint=mode==='auto'?'更新失败，延迟重试':'更新失败，请重试'}
+   }finally{
+     running=false
+     if(seq!==revision&&next===0&&mode==='auto')queueMicrotask(run)
+     else next=Date.now()+delay*1000*2**errors
+     paint()
+   }
+ }
+ const c={cancel(){revision++;controller?.abort()},tick(){
+   if(mode==='auto'&&!document.hidden&&!busy&&Date.now()>=next)run()
+ }}
+ liveControls.add(c)
+ input.onchange=()=>{
+   if(!input.checkValidity()||!input.value){input.value=delay;hint='请输入 5 至 3600 的整数';paint();return}
+   delay=input.valueAsNumber;hint='';save()
+ }
+ bar.onclick=e=>{
+   e.stopPropagation()
+   const b=e.target.closest('button')
+   if(!b)return
+   if(b.hasAttribute('data-now'))return run()
+   c.cancel();hint='';errors=0
+   mode=b.hasAttribute('data-stop')?'off':mode==='auto'?'paused':'auto'
+   save()
+   if(mode==='auto'){if(running)next=0;else run()}
+ }
+ bar.onchange=e=>e.stopPropagation()
+ paint()
+ return bar
+}
+function liveTick(){for(const c of liveControls)c.tick()}
+setInterval(liveTick,1000)
+document.addEventListener('visibilitychange',liveTick)
+
+// Preserve form values, disclosure state and independently managed component roots.
+function patchLive(parent,html){
+ const tpl=document.createElement('template')
+ tpl.innerHTML=html
+ function apply(a,b){
+   if(a.isEqualNode(b))return
+   if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName||a.id!==b.id){a.replaceWith(b);return}
+   if(a.nodeType!==1){a.nodeValue=b.nodeValue;return}
+   if(a.shadowRoot||a.matches('input,select,textarea,dialog[open],#opsVault,#dlControls,#rdHost,#mbHost,#vaultBody,#rcStats,#rcTabs,#rcBody,#rcZip'))return
+   for(const name of a.getAttributeNames())if(!b.hasAttribute(name)&&name!=='open')a.removeAttribute(name)
+   for(const {name,value} of b.attributes)if(name!=='open'&&a.getAttribute(name)!==value)a.setAttribute(name,value)
+   children(a,b)
+ }
+ function children(a,b){
+   const nodes=[...b.childNodes]
+   nodes.forEach((n,i)=>a.childNodes[i]?apply(a.childNodes[i],n):a.append(n))
+   while(a.childNodes.length>nodes.length)a.lastChild.remove()
+ }
+ children(parent,tpl.content)
+}
+function mountLive(){
+ const area=$('liveContent'),page=tab
+ const defaults={overview:30,health:30,queue:10,scanCenter:30,alertCenter:10,performanceCenter:15,
+   automation:5,installState:5,backups:30,deploy:5,runs:5,media:15,inbox:30,risks:30,clusters:60}
+ const block=()=>window.portalLists?.holding()||busy||!area.isConnected||page!==tab||document.querySelector('dialog[open],article input:focus,article textarea:focus,article select:focus')||
+   [...area.querySelectorAll('input[type=file]')].some(x=>x.files.length)||
+   (page==='deploy'&&editing)||(page==='security'&&area.querySelector('input'))||
+   (page==='multi'&&mvTab===2&&!!$('delivery-review')?.shadowRoot?.querySelector('dialog[open]'))
+ const bar=liveBar(page,'局部刷新',defaults[page],async signal=>{
+   if(block())return false
+   const host=[...area.querySelectorAll('[id]')].find(x=>x.liveRead)
+   if(host?.shadowRoot?.querySelector('dialog[open],input:focus,textarea:focus,select:focus'))return false
+   if(page==='backups'&&$('cuNotice'))return cuStep===1||cuStep===2?false:cuCall('list',signal)
+   if(page==='backups'&&$('drBody')){
+     if(drTransfer||vaultMode===3||mbTab===5||$('rdHost')?.querySelector('details[open]'))return false
+     return drCall(null,{},signal)
+   }
+   if(!['automation','installState','performanceCenter','alertCenter','groups','snapshot'].includes(page)){
+     const res=await fetch('/api/v1/live/'+page,{signal,cache:'no-store',headers:sso?{}:{Authorization:'Bearer '+key}})
+     if(!res.ok)throw Error()
+     const delta=await res.json()
+     if(signal.aborted||block())return false
+     Object.assign(model,delta)
+     if(!['inbox','decisions','risks'].includes(page)){
+       livePainting=true
+       try{patchLive(area,pageContent())}finally{livePainting=false}
+     }
+     if(model.role==='reviewer'){
+       const item=document.querySelector('aside [data-tab=inbox]')
+       if(item?.lastChild?.nodeType===3)item.lastChild.textContent='待我审批　'+reviewCases().length
+     }
+   }
+   if(host&&await host.liveRead(signal)===false)return false
+   if(!signal.aborted&&!block())return window.portalLists?.refresh(signal)
+ })
+ const title=document.querySelector('#console article .title')
+ title.after(bar)
+ bar.insertAdjacentHTML('beforeend','<datalist id="liveIntervals">'+[5,10,15,30,60,300].map(n=>'<option value="'+n+'"></option>').join('')+'</datalist>')
+}

@@ -1,7 +1,6 @@
 'use strict'
-let monitorTimer,monitorScope='live',monitorPage=0,monitorFilter=0,monitorIndex=0,monitorEpoch=0
+let monitorScope='live',monitorPage=0,monitorFilter=0,monitorIndex=0,monitorEpoch=0
 function monitorReset(){
- clearInterval(monitorTimer)
  monitorEpoch++
  monitorPage=monitorFilter=monitorIndex=0
  monitorScope='live'
@@ -21,9 +20,8 @@ function openCapacity(){
  },150)
 }
 function monitorMount(){
- clearInterval(monitorTimer)
  const epoch=++monitorEpoch
- if(model.account!=='north'||model.role!=='engineer')return
+ if(model.monitorEnabled===false||model.account!=='north'||model.role!=='engineer')return
  const bell=document.createElement('button'),dialog=document.createElement('dialog')
  bell.id='alertsBell';bell.textContent='🔔 通知'
  $('logout').before(bell)
@@ -54,6 +52,7 @@ function monitorMount(){
  function show(){
   dialog.innerHTML='<div class="space"><b>全局通知 · north</b><button id="closeAlerts">关闭</button></div>'
   dialog.querySelector('button').onclick=()=>dialog.close()
+  if(!root)dialog.append(noticeBar)
   for(const scope of ['live','drill']){
    const section=document.createElement('section'),list=db[scope].notices
    section.innerHTML='<h3>'+(scope==='live'?'实时告警':'离线演练')+' · '+list.filter(n=>!n.read).length+' 未读</h3><button>标记已读</button>'
@@ -81,8 +80,8 @@ function monitorMount(){
  // Notification controls must never fall through to workspace actions.
  dialog.addEventListener('click',e=>e.stopPropagation())
  bell.onclick=e=>{e.stopPropagation();if(db)show()}
- async function update(payload,scope=monitorScope){
-  if(pending&&!payload)return
+ async function update(payload,scope=monitorScope,signal){
+  if(pending&&!payload)return false
   const token=++historyAt
   pending=true
   try{
@@ -104,7 +103,7 @@ function monitorMount(){
     }
     stepError=data[scope].revision===body.revision?'未查到变更，请核对后重试。':'已重新同步，请按当前状态继续。'
    }
-   if(epoch!==monitorEpoch||token!==historyAt)return
+   if(signal?.aborted||epoch!==monitorEpoch||token!==historyAt)return
    db=data
    bell.textContent='🔔 实时 '+db.live.notices.filter(x=>!x.read).length+' · 演练 '+db.drill.notices.filter(x=>!x.read).length
    const menu=document.querySelector('nav [data-tab=alertCenter]')
@@ -117,24 +116,26 @@ function monitorMount(){
     }:null
     if(count)menu.insertAdjacentHTML('beforeend','<b class="alertCount" style="background:#ffda94;color:#713400;border-radius:12px;padding:1px 6px;margin-left:4px">待办 '+count+'</b>')
    }
-   if(dialog.open)show()
+   if(dialog.open){const y=dialog.scrollTop;show();dialog.scrollTop=y}
    if(!root||(!payload&&redraw&&([2,3].includes(monitorPage)||root.activeElement?.matches('input,select'))))return
    if(redraw&&(payload||monitorPage!==0)){redraw();return}
    const perf=await api('performance/3600')
-   if(epoch!==monitorEpoch||token!==historyAt)return
+   if(signal?.aborted||epoch!==monitorEpoch||token!==historyAt)return
    const last=perf.samples.at(-1)
    const o=db.live.ops
    const D={samples:perf.samples.map(r=>[r.t,r.cpu,r.mem,r.disk,r.db[1],r.wait,r.free]),events:perf.events.map(e=>e[0]).filter(t=>t<=last.t),at:o?.at,cpu:o?.cpu,disk:o?.disk,nodes:o?.nodes||[],tmp:last.tmp,ram:last.memAvailable,rows:last.rows}
    if(!redraw||monitorPage===0)mount(D);else redraw()
   }catch(e){
+   if(signal)throw e
    if(epoch!==monitorEpoch)return
    if(payload?.op==='step'){stepError=e instanceof TypeError||e.name==='TimeoutError'?'连接仍不稳定，操作结果待核实。请先查看活动告警。':e.message}
    else if(payload)notify(e instanceof TypeError||e.name==='TimeoutError'?'连接中断，请刷新核对操作记录。':e.message)
    else {bell.textContent='通知暂不可用';if(root&&!redraw)root.textContent=e instanceof TypeError||e.name==='TimeoutError'?'连接暂时中断，正在自动重试。':e.message}
   }finally{if(token===historyAt)pending=false}
  }
+ const noticeBar=root?null:liveBar('notifications','通知',15,signal=>update(null,monitorScope,signal))
+ if(el)el.liveRead=signal=>update(null,monitorScope,signal)
  update()
- monitorTimer=setInterval(()=>{if(!document.hidden)update()},15000)
  let sendingStep=false,stepError=""
  function mount(D){
  root.innerHTML=`<style>*{box-sizing:border-box}:host{display:block;margin:0;background:#f3f6fa;color:#172f4b;font:14px/1.6 system-ui,"PingFang SC"}aside{background:#10253d;color:#bed0e4;width:200px;position:fixed;inset:0 auto 0 0;padding:25px 15px}aside strong{display:block;font-size:22px;color:white;padding:0 12px 38px;letter-spacing:2px}aside span{display:block;margin:10px 12px;color:#8faac8;font-size:12px}aside button{width:100%;text-align:left;background:transparent;border:0;color:inherit;padding:13px}aside footer{position:absolute;bottom:25px;left:25px}main{margin:0}header,.row,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{background:white;border-bottom:1px solid #dee6f2;padding:14px 3%}article{max-width:1450px;margin:auto;padding:24px 3%}h1,h2,h3,p{margin:0}h1{font-size:27px}h2{font-size:17px;margin-bottom:14px}small,summary{color:#617894;font-size:13px}button,input,select{font:600 14px system-ui;padding:9px 13px;border-radius:8px;border:1px solid #ccd9eb;background:white;color:#183751;max-width:100%}button{cursor:pointer}button:hover{border-color:#185cd6;color:#165bce}button.on{background:#155bd8;color:white;border-color:#155bd8}nav{justify-content:flex-start;margin:17px 0;border-bottom:1px solid #d5e0ef}nav button{border:0;background:none;padding:12px 5px;margin-right:10px;border-radius:0}nav button.on{background:none;color:#145bd7;border:0;border-bottom:3px solid}section,.card{background:white;border:1px solid #dce5f1;border-radius:15px;padding:20px;min-width:0}section{margin-bottom:16px}.cards,.grid,.form{display:grid;gap:15px;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:16px}.grid{grid-template-columns:minmax(0,1.85fr) minmax(300px,1fr)}.card strong{display:block;font-size:29px;margin:4px 0}.card:first-child{background:linear-gradient(120deg,#102e54,#086575);color:white}.card:first-child small{color:#d6f6ff}.line{padding:13px 0;border-bottom:1px solid #e7edf5}.line:last-child{border:0}i{display:inline-block;font:600 12px system-ui;font-style:normal;padding:5px 9px;border-radius:6px;background:#e0f6ef;color:#007460}.amber{background:#fff2dd;color:#995500}.red{background:#ffebe8;color:#b63232}.blue{background:#e8f1ff;color:#1655b8}.note{padding:12px 15px;border-radius:9px;margin:13px 0;font-size:13px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:12px 10px;border-bottom:1px solid #e6edf6}th{background:#f5f8fc;color:#526985}label{display:grid;gap:6px;font-size:13px;color:#526984}.form{margin-bottom:16px}svg{display:block;width:100%;margin:14px 0}svg text{font:12px system-ui;fill:#607897}.track{background:#ebf0f8;height:7px;border-radius:4px;overflow:hidden;margin:6px 0 13px}.track div{height:100%;background:#168b8b}dialog{width:500px;max-width:96%;border:1px solid #d5e2f2;border-radius:15px;color:inherit;padding:22px}dialog::backdrop{background:#10253d55}.tag{border-left:3px solid #2468db;padding-left:12px;margin:17px 0}summary{cursor:pointer}button:disabled{opacity:.48;cursor:default}

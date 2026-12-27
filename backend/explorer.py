@@ -109,7 +109,7 @@ def records(space, fleet, actor, role, server, security, *, scope=""):
             import ops_alerts
             live=ops_alerts.process()["live"]
             if engineer:
-                from server import mac_status
+                from server import repository_view
                 from pathlib import Path
                 status=Path("/tmp/ops09.json")
                 if status.is_file():
@@ -122,8 +122,12 @@ def records(space, fleet, actor, role, server, security, *, scope=""):
                         t=sample["t"]
                         add("performanceCenter",t,"节点采样","15 分钟窗口","历史样本" if time.time()-t>45 else "近期样本",t,
                             detail=f"CPU {sample.get('cpu')}% · 内存 {sample.get('mem')}%")
-                for ref,item in mac_status().items():
-                    add("repository",ref,ref,"Mac 拉取",item["phase"],item.get("at"))
+                if space.account=="north":
+                    snapshot=repository_view(space,role)
+                    for store,target in snapshot["stores"].items():
+                        for ref,item in target["items"].items():
+                            add("repository",store+"-"+ref,ref,store+" 归档",
+                                item.get("state","待归档") if snapshot["fresh"] and target["online"] else "待更新",item.get("at"))
                 for i,event in enumerate(live["logs"]):
                     add("alertCenter",str(event["t"])+"-"+str(i),live["rules"][event["i"]][0],"告警",event["type"],event["t"])
             else:

@@ -229,6 +229,7 @@ async function mountAcceptance(d){
      if(zip)zip.disabled=false
    }catch(e){if(id===seq)result.textContent=e.message}
  }
+ host.liveRead=()=>pick.value?loadBatch():false
  pick.onchange=loadBatch
  root.addEventListener('click',async e=>{
    e.stopPropagation()

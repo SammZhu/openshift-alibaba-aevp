@@ -7,7 +7,7 @@ import tarfile
 import time
 from pathlib import Path
 
-root = Path(__file__).resolve().parent
+root = Path.home()/'aevp-archive/dr-center'
 pod = (root/'source').read_text().strip()
 
 state = json.loads((root/'state.json').read_text())
@@ -16,6 +16,8 @@ if not re.fullmatch('dr-[a-f0-9]{24}', batch) or not re.fullmatch('aevp-[a-z0-9-
     raise ValueError('identity')
 store = root.parent/batch/pod
 clone=next(r['clone'] for r in json.loads((root/'catalog.json').read_text())['rows'] if r['batch']==batch)
+if clone not in ('verify-'+pod[5:],'verify-'+batch):
+    raise ValueError('clone')
 sha = lambda b: hashlib.sha256(b).hexdigest()
 out = dict(batch=batch, digest=state['digest'], at=time.time(), checks=[], errors=[])
 
@@ -104,25 +106,22 @@ def databases():
         out['tables'][label]=dict(count=len(b),before=len(a),changed=sorted(k for k in a.keys()|b.keys() if a.get(k)!=b.get(k)))
 
 
-if state['status']!='已验证' or sha((store/'SHA256SUMS').read_bytes())!=state['digest']:
-    raise ValueError('batch not verified')
-for probe in (code,git,images,databases):
-    try:
-        probe()
-    except Exception as exc:
-        out['errors'].append(probe.__name__)
-        print(probe.__name__,type(exc).__name__)
-if json.loads((root/'state.json').read_text())['batch']!=batch:
-    raise ValueError('batch changed')
-baseline=root/(batch+'.baseline')
-if not baseline.exists() and not out['errors'] and len(out['checks'])==13:
-    tmp=baseline.with_suffix('.staging')
-    tmp.write_text(json.dumps(out['checks']))
-    tmp.replace(baseline)
-print([(x['name'],x['old']==x['live']) for x in out['checks']])
-subprocess.run(['podman','exec','-i',pod+'-portal','python','-c',"""import pathlib,sys,os
-os.umask(0o077)
-p=pathlib.Path('/tmp/dr-observed.json')
-t=p.with_suffix('.next')
-t.write_bytes(sys.stdin.buffer.read())
-t.replace(p)"""],input=json.dumps(out).encode(),timeout=15,check=True)
+
+def verified():
+    if state['status']!='已验证' or sha((store/'SHA256SUMS').read_bytes())!=state['digest']:
+        raise ValueError('batch not verified')
+    subprocess.run(['sha256sum','--strict','-c','SHA256SUMS'],cwd=store,
+                   check=True,stdout=subprocess.DEVNULL,timeout=120)
+    return batch
+
+def finish(publish):
+    current=json.loads((root/'state.json').read_text())
+    if any(current.get(k)!=state.get(k) for k in ('batch','digest','status','copy')):
+        raise ValueError('batch changed')
+    if publish:
+        baseline=root/(batch+'.baseline')
+        if not baseline.exists() and not out['errors'] and len(out['checks'])==13:
+            tmp=baseline.with_suffix('.staging')
+            tmp.write_text(json.dumps(out['checks']))
+            tmp.replace(baseline)
+    return out

@@ -135,28 +135,12 @@ function deploy(){
   const mode='<section class="panel space"><div class="row">'+depButton('simulation','离线演练','',!siteMode)+
     depButton('site','实机安装','',siteMode)+'</div>'+badge('云端写入已锁定',false)+'</section>'
   if(siteMode){
-    if(p.site.targets.some(t=>['Queued','Running'].includes(t.run?.state))){
-      setTimeout(function pollSite(){
-        if(model?.planning!==p||!siteMode||tab!=='deploy')return
-        if(busy||$('siteFile')?.files?.length||$('agentFile')?.files?.length||document.querySelector('article details[open]'))return setTimeout(pollSite,1700)
-        request()
-      },1700)
-    }
-    const ends=p.site.targets.filter(t=>['Authorized','Running','Renewed'].includes(t.state)).map(t=>Math.min(t.expires,t.agent?.expires??Infinity)*1000)
-    if(ends.length)setTimeout(()=>{
-      if(model?.planning===p&&siteMode&&tab==='deploy'&&!busy)request()
-    },Math.max(10000,Math.min(...ends)-Date.now()+500))
     return mode+'<div class="siteView">'+sitePanel(p)+'</div>'
   }
   const pending=p.reviews.filter(r=>r.manifest.result.deployment&&!r.job)
   const plans=p.history.filter(h=>h.deployment)
   const selected=plans.find(h=>h.digest===submitted)
   const active=p.deployments.some(d=>['Queued','Running','Cancelling'].includes(d.phase))
-  if(active&&!editing)setTimeout(function poll(){
-    if(model?.planning!==p||tab!=='deploy'||editing)return
-    if(busy||document.querySelector('article details[open]'))return setTimeout(poll,2000)
-    request()
-  },2000)
   const status=editing?step:active?7:pending.some(r=>r.current&&r.state!=='Rejected')?6:p.deployments.length?8:0
   const header='<section class="panel deployHero"><div class="space"><div><small>OPENSHIFT　/　离线演练</small>'+
     '<h2>从环境规划到集群交付</h2><p>不会连接真实云或 AAP。新集群无需预先纳管。</p></div>'+
@@ -519,7 +503,6 @@ function mediaReason(w,v,arch,domain){
   }
   return ''
 }
-let mediaPoll
 function poolPanel(p){
   const size=n=>n<1048576?n.toLocaleString()+' B':(n/1048576).toLocaleString(undefined,{maximumFractionDigits:1})+' MiB'
   const button=(key,name,value)=>model.permissions.includes(key)?
@@ -632,7 +615,6 @@ function poolPanel(p){
 }
 
 function batchPanel(batch){
-  clearTimeout(mediaPoll)
   const stage={Review:'申请复核',Dispatch:'调度检查',Validate:'归档校验',Validated:'归档已校验',Restore:'还原入库',Restored:'内容已入库',Verify:'库存对账',Complete:'目录已生成'}
   const phase={Requested:'待复核',Rejected:'已驳回',Queued:'已预留 · 排队中',Running:'正在还原',Succeeded:'入库完成',Failed:'失败 · 需重新申请',Expired:'授权过期',Cancelling:'取消中',Cancelled:'已取消'}
   const size=n=>n<1048576?n.toLocaleString()+' B':Math.ceil(n/1048576).toLocaleString()+' MiB'
@@ -640,8 +622,6 @@ function batchPanel(batch){
     '<button data-action="'+key+'" data-value="'+esc(value)+'">'+name+'</button>':''
   const list=s=>s.targets.map(t=>esc(t.name)+' · '+esc(t.domain)+' · '+esc(t.version)+' / '+esc(t.arch)+' · 工具 '+esc(t.executionArch)).join('<br>')
   const running=batch.tasks.some(t=>['Running','Queued','Cancelling'].includes(t.phase))
-  const hashing=Object.values(model.planning.mediaStorage.pool.service.checks).some(j=>['Queued','Verifying','Committing'].includes(j.state))
-  if(running||hashing)mediaPoll=setTimeout(()=>{if(model&&tab==='media'&&!busy)request()},3000)
   const current=batch.status==='Ready', s=batch.summary,n=batch.need
   const blocked=running||batch.tasks.some(t=>t.phase==='Requested'&&t.revision===batch.revision)
   return '<section class="panel" id="media-batches"><div class="space"><h2>离线同步任务</h2><button data-refresh>刷新进度</button></div>'+
@@ -658,7 +638,7 @@ function batchPanel(batch){
       (t.phase==='Requested'?((current&&t.revision===batch.revision&&!running&&!n.shortfall?action('approve-media','批准并预留',t.id):'')+
       action('reject-media','驳回',t.id)):'')+
       (t.mine&&['Requested','Queued','Running'].includes(t.phase)?action('cancel-media','取消任务',t.id):'')+'</div></div>').join('')+
-      '<small>审批与申请须由不同身份完成。显示最近 12 条，运行时每 3 秒刷新。入库结果不授予安装权限。</small></section>'
+      '<small>审批与申请须由不同身份完成。显示最近 12 条，刷新间隔由本页设置。入库结果不授予安装权限。</small></section>'
 }
 function storagePanel(){
   const s=model.planning.mediaStorage,v=s.volume

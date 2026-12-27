@@ -1,4 +1,0 @@
-- import_playbook: pull.yml
-  vars:
-    repository: "{{ lookup('env','HOME') }}/.aevp-mac-vault/packages"
-    trusted_pin: "{{ lookup('file', lookup('env','HOME') + '/.aevp-mac-vault/trusted-pin') | trim }}"

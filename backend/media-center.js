@@ -2,7 +2,8 @@ const mediaLabStyle='\n*{box-sizing:border-box}:host{display:block;background:#f
 async function mountMediaLab(){
  const host=document.querySelector('#mediaV2,#media06')
  if(!host)return
- const root=host.attachShadow({mode:'open'}),wizard=host.id==='media06',p=model.planning,storage=p.mediaStorage,w=p.wizard
+ const root=host.attachShadow({mode:'open'}),wizard=host.id==='media06'
+ let p=model.planning,storage=p.mediaStorage,w=p.wizard
  const edit=model.role==='engineer',D=['public','apsara'],names=['public-lab','apsara-lab']
  let s,page=!wizard&&document.getElementById("rawMedia")?.open?6:0,scene=0,mode='manual',locked=false
  const q=x=>root.querySelector(x),btn=(t,a,primary=false,off=false)=>'<button data-c="'+a+'" class="'+(primary?'primary':'')+'" '+(off?'disabled':'')+'>'+esc(t)+'</button>'
@@ -91,6 +92,15 @@ async function mountMediaLab(){
    if(host.isConnected)paint()
   }catch(err){notify(err.message)}finally{locked=false}
  })
+ host.liveRead=async signal=>{
+  if(locked)return false
+  const before=JSON.stringify(s)
+  await call()
+  if(signal.aborted||locked||!host.isConnected)return false
+  const changed=JSON.stringify(p)!==JSON.stringify(model.planning)
+  p=model.planning;storage=p.mediaStorage;w=p.wizard
+  if(changed||before!==JSON.stringify(s))paint()
+ }
  await call()
  if(host.isConnected)paint()
 }

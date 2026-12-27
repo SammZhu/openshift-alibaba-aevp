@@ -54,6 +54,16 @@ def existing_package(batch, result):
 
 def read():
     return json.loads(state.read_text()) if state.exists() else dict(batch='',status='就绪',events=[],copy=False)
+def post_verify():
+    if read()['status'] != '已验证':
+        raise ValueError('unverified batch')
+    result = subprocess.run(['systemctl','--user','start','aevp-observe.service'])
+    batches.cache()
+    return result.returncode
+
+
+if sys.argv[1:] == ['post-verify']:
+    sys.exit(post_verify())
 if len(sys.argv)>1:
     s=read()
     phase=sys.argv[1]
@@ -95,7 +105,7 @@ while True:
                 batches.write(c)
             elif not r['locked']:
                 batches.verify(r)
-                subprocess.run(['ansible-playbook','-i','localhost,','manage.yml','-e','action='+op,'-e','batch='+b],check=True)
+                subprocess.run([sys.executable,str(root/'ee.py'),op,b],check=True)
             continue
         if op=='pack' and ((root/'exports'/b/'portable.zip').exists() or any(x['locked'] for x in c['rows'] if x['batch']==b)):continue
         if op in ('scan','pack') and s['status']=='已验证' and b==s['batch']:
@@ -103,7 +113,7 @@ while True:
             save(s)
             mirror(s)
             with open('portable.log','a') as log:
-                rc=subprocess.call(['ansible-playbook','-i','localhost,','portable.yml','-e','operation='+op,'-e','batch='+b],stdout=log,stderr=subprocess.STDOUT)
+                rc=subprocess.call([sys.executable,str(root/'ee.py'),op,b],stdout=log,stderr=subprocess.STDOUT)
             result={'phase':'检查或归档失败' if rc else '已检查' if op=='scan' else '已签名'}
             if pathlib.Path('scan.json').exists():
                 meta=json.loads(pathlib.Path('scan.json').read_text())
@@ -124,7 +134,7 @@ while True:
     except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError): continue
     save(dict(s,status='运行中',op=op))
     with open(b+'.log','a') as log:
-        result=subprocess.run(['ansible-playbook','-i','localhost,','job.yml','-e','op='+op,'-e','batch='+b],stdout=log,stderr=subprocess.STDOUT)
+        result=subprocess.run([sys.executable,str(root/'ee.py'),op,b],stdout=log,stderr=subprocess.STDOUT)
     s=read()
     if result.returncode:
         save(dict(s,status='失败待检查'))
@@ -134,5 +144,5 @@ while True:
                   size=sum(p.stat().st_size for p in folder.glob('*.gz')))
 )
 
-        subprocess.run(['ansible-playbook','-i','localhost,','observe.yml'])
-        batches.cache()
+        if post_verify():
+            print('Observation callback failed', file=sys.stderr, flush=True)
