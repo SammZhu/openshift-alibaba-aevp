@@ -16,7 +16,7 @@ function classicMount(){
  const windows={900:'15 分钟',3600:'1 小时',21600:'6 小时',86400:'24 小时',604800:'7 天',2592000:'30 天',15552000:'180 天'}
  let payload,samples=[],paused=false,epoch=0
  const old=[{t:1798132949,cpu:10.1,mem:9.6,free:44.15,disk:35.8,load:.62},{t:1798133869,cpu:.9,mem:24.4,free:44.08,disk:35.9,load:.47}]
-const titles=['性能总览','主机资源','Podman','PostgreSQL','Ansible','Mac 传输','性能对比','容量预测']
+const titles=['性能总览','主机资源','Podman','PostgreSQL','Ansible','历史传输','性能对比','容量预测']
 const fields={cpu:['CPU 使用率','%'],mem:['内存使用率','%'],load:['1 分钟负载',''],free:['磁盘可用',' GiB'],disk:['磁盘使用率','%'],wait:['I/O 等待','%'],mac:['批次 B',' MiB'],db0:['客户端连接',''],db1:['阻塞连接',''],db3:['事务速率',' 次/s'],cc:['容器 CPU','%'],cm:['容器内存',' MB'],run:['执行耗时',' s'],queue:['排队耗时',' s']}
 const faults=['手动检查','Worker 未就绪','Operator 降级','重启循环','镜像拉取失败','PVC 等待绑定','DNS 异常','读取权限不足','身份冲突']
 let tab=0,key='cpu',end=samples.length,playing=false,timer,container='主实例 / portal',range=900,selected=-1,growth=1,reserve=15,left=0,right=1
@@ -74,7 +74,7 @@ function events(jobs){
 function mac(a){
  if(a.at(-1).mac==null)return note('暂无 Mac 回报')
  let s=a.at(-1),dt=s.mt-a[0].mt,delta=s.mac-(a[0].mac??s.mac),p=round(s.mac/1085.301236*100)
- return spread('批次 B · Mac 主动拉取','<span class="pill">'+(s.phase==='verified'?(s.cached?'上次已验签':'已验签'):s.phase==='pull'?'传输中':'检查回报')+'</span>')+'<div class="big">'+p+'%</div>'+meter(p)+row('已落盘',s.mac+' / 1085.3 MiB')+row('窗口增量',delta+' MiB')+row('平均推进速度',dt?round(delta*1024/dt)+' KiB/s':'—')+row('按窗口速度估算剩余',s.phase==='verified'?'已完成':dt&&delta>0?'约 '+Math.ceil((1085.3-s.mac)*dt/delta/60)+' 分钟':'样本不足')+note('最近回报 '+(s.reported?clock(s.reported):'未知')+'。速度按服务器收到的进度变化估算。')
+ return spread('批次 B · 历史 Mac 回报','<span class="pill">'+(s.phase==='verified'?(s.cached?'上次已验签':'已验签'):s.phase==='pull'?'传输中':'检查回报')+'</span>')+'<div class="big">'+p+'%</div>'+meter(p)+row('已落盘',s.mac+' / 1085.3 MiB')+row('窗口增量',delta+' MiB')+row('平均推进速度',dt?round(delta*1024/dt)+' KiB/s':'—')+row('按窗口速度估算剩余',s.phase==='verified'?'已完成':dt&&delta>0?'约 '+Math.ceil((1085.3-s.mac)*dt/delta/60)+' 分钟':'样本不足')+note('最近回报 '+(s.reported?clock(s.reported):'未知')+'。速度按服务器收到的进度变化估算。')
 }
 function compare(s){
  const a=old.concat(samples.slice(0,end)),option=i=>a.map((v,n)=>'<option value="'+n+'" '+(i===n?'selected':'')+'>'+clock(v.t)+(n<2?' · 平台巡检':' · 短时采集')+'</option>').join('')
@@ -170,10 +170,10 @@ root.addEventListener('change',e=>{
  if(k==='right')right=+v
  render()
 })
-async function load(){
+async function load(signal){
  const id=++epoch
  try{
-  const response=await fetch('/api/v1/performance/'+range,{cache:'no-store',headers:sso?{}:{Authorization:'Bearer '+windowKey()}})
+  const response=await fetch('/api/v1/performance/'+range,{signal,cache:'no-store',headers:sso?{}:{Authorization:'Bearer '+windowKey()}})
   if(!response.ok)throw Error('HTTP '+response.status)
   const data=await response.json()
   if(id!==epoch||!el.isConnected||playing||paused)return
@@ -182,11 +182,12 @@ async function load(){
   prepare()
   render()
  }catch(e){
+  if(signal)throw e
   if(id===epoch)app.textContent='历史数据暂不可用，请刷新或重新登录。'+e.message
  }
 }
-const poll=setInterval(()=>{if(!document.hidden&&!playing&&!paused&&el.isConnected&&!root.activeElement?.matches('input'))load()},15000)
-perfDispose=()=>{clearInterval(poll);clearInterval(timer);epoch++;perfState={tab,key,range,container}}
+el.liveRead=signal=>playing||paused?false:load(signal)
+perfDispose=()=>{clearInterval(timer);epoch++;perfState={tab,key,range,container}}
 if(perfState.key)({tab,key,range,container}=perfState)
 load()
 }
@@ -209,13 +210,13 @@ function perfMount(){
  const root=el.attachShadow({mode:'open'})
  root.innerHTML=`<style>
 *{box-sizing:border-box}:host{display:block;background:#f3f6fa;color:#152e49;margin:0;font:15px/1.65 system-ui,"PingFang SC"}main{max-width:1460px;margin:auto;padding:26px 3%}h1,h2,p{margin:0}h1{font-size:28px}h2{font-size:18px}small,summary{color:#536f90;font-size:14px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}button,select,input{font:inherit;color:inherit;border:1px solid #ccd9e9;border-radius:8px;background:white;padding:7px 14px;max-width:100%}button,select{cursor:pointer}button:hover{border-color:#1964dd}.on{background:#145ad2;color:white}nav{justify-content:flex-start;margin:20px 0;gap:8px}section,.cards button{border-radius:15px;border:1px solid #d6e1ee;background:white;padding:20px;min-width:0;text-align:left}.cards,.pair{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:20px}.cards button:first-child{background:linear-gradient(120deg,#102e52,#11677b);color:white}.cards button:first-child small{color:#daecff}strong{display:block;font-size:26px;letter-spacing:-.6px;margin:6px 0}.pair{grid-template-columns:1.75fr 1fr;margin:0 0 15px}aside{background:#e9f3ff;color:#255687;padding:13px 16px;border-radius:10px;margin:15px 0}i{font-style:normal;font-size:13px;background:#dcf6ed;color:#00735b;padding:4px 10px;border-radius:6px}.warn{color:#945311;background:#fff0d8}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{text-align:right;padding:11px 9px;border-bottom:1px solid #e4ebf4}td:first-child,th:first-child{text-align:left}th{background:#f3f7fd;color:#526983;font-size:14px}.scroll{overflow:auto;margin-top:12px}svg{width:100%;display:block;margin:16px 0}svg text{font-size:13px;fill:#59728e}label{display:block;margin:14px 0}input[type=number]{width:95px}input{accent-color:#145ad2}input[type=range]{width:100%;padding:0}.bar{display:flex;overflow:hidden;height:17px;border-radius:6px;background:#eef3fa;margin:18px 0}.item{padding:12px 0;border-bottom:1px solid #e1e9f1}.active{background:#ecf4ff}footer{margin-top:16px;color:#657d97;font-size:13px} @media(max-width:980px){.cards{grid-template-columns:repeat(2,1fr)}.pair{grid-template-columns:1fr}section,.cards button{padding:12px}strong{font-size:21px}}
-</style><main><header><button data-action="classic">历史回放 · Ansible · Mac →</button><button data-action="alerts">告警阈值与趋势 ↗</button><button id="freeze" data-action="freeze">暂停刷新</button><div><strong>节点采样</strong><small>north　/　RHEL 9.7　/　8 vCPU　·　教学节点</small></div><div><i>持续采集 · 15 秒</i>　<button data-action="save()">导出采样 JSON ↓</button></div></header><div id="cards" class="cards"></div><nav id="tabs"></nav><div id="body"></div><footer id="foot"></footer></main>`
+</style><main><header><button data-action="classic">历史回放 · Ansible · Mac →</button><button data-action="alerts">告警阈值与趋势 ↗</button><button id="freeze" data-action="freeze">锁定图表</button><div><strong>节点采样</strong><small>north　/　RHEL 9.7　/　8 vCPU　·　教学节点</small></div><div><i>持续采集 · 15 秒</i>　<button data-action="save()">导出采样 JSON ↓</button></div></header><div id="cards" class="cards"></div><nav id="tabs"></nav><div id="body"></div><footer id="foot"></footer></main>`
  let paused=false,busy=false,state,stopped=false
- async function update(){
+ async function update(signal){
  if(busy||paused||stopped)return
  busy=true
  try{
- const res=await fetch('/api/v1/performance/3600',{cache:'no-store',headers:sso?{}:{Authorization:'Bearer '+windowKey()}})
+ const res=await fetch('/api/v1/performance/3600',{signal,cache:'no-store',headers:sso?{}:{Authorization:'Bearer '+windowKey()}})
  if(!res.ok)throw Error('请刷新或重新登录')
  const payload=await res.json()
  if(stopped||paused)return
@@ -232,11 +233,11 @@ function perfMount(){
  h:history.map(x=>[x.t,x.cpu,x.wait,x.mem,x.free,x.load,...x.db]),ev:payload.events.map(x=>[x[0],x[3]]),
  top:Object.fromEntries(points.map(x=>[x.t,[...x.containers].sort((a,b)=>b[1]-a[1]).slice(0,3).map(y=>y[0]+' '+(y[1]/8).toFixed(3)+'%').join(' · ')]))}
  mount(D,payload.now-tail.t)
- }catch(e){root.querySelector('footer').textContent='未更新 · '+e.message}
+ }catch(e){if(signal)throw e;root.querySelector('footer').textContent='未更新 · '+e.message}
  finally{busy=false}
  }
- const timer=setInterval(()=>{if(el.isConnected&&!document.hidden&&!root.activeElement?.matches('input,select'))update()},15000)
- perfDispose=()=>{stopped=true;clearInterval(timer)}
+ el.liveRead=signal=>paused||busy?false:update(signal)
+ perfDispose=()=>{stopped=true}
  function mount(D,age){
 const $=x=>root.getElementById(x),tm=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}),f=x=>x==null?"—":+x.toFixed(2),avg=a=>f(a.reduce((x,y)=>x+y,0)/a.length),sum=a=>a.reduce((x,y)=>x+y,0),gb=x=>x/2**30,H=D.h.map((s,i)=>s.concat(i&&s[9]!=null&&D.h[i-1][9]!=null&&s[9]>=D.h[i-1][9]?(s[9]-D.h[i-1][9])/(s[0]-D.h[i-1][0]):null)),last=H.at(-1),R=D.rows,host=D.data,colors=['#1966e3','#009689','#dc902d','#9274db'],idx=R.findIndex(x=>x[0]=='主实例 / portal'),names=['主机趋势','容器与内存','PostgreSQL','峰值追溯','区间对比','恢复包缓存','容量规划']
 const sizes=D.tmp.slice(1),present=sizes.filter(x=>x>0)
@@ -287,8 +288,8 @@ function save(){let e=document.createElement('a');e.href=URL.createObjectURL(new
 
 function freeze(value){
  paused=value
- $('freeze').textContent=paused?'恢复刷新':'暂停刷新'
- if(!paused)update()
+ $('freeze').textContent=paused?'解除锁定':'锁定图表'
+
 }
 root.querySelector('main').onclick=e=>{
  const cmd=e.target.closest('[data-action]')?.dataset.action

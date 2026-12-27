@@ -38,6 +38,23 @@ jobs:
       - name: Build the isolated UBI execution environment and rehearse both clouds
         run: ansible-playbook -i localhost, execution-environment.yml -e ee_action=build
       - run: ansible-playbook -i localhost, standalone.yml -e standalone_action=build -e expected_arch=${{ matrix.arch }}
+      - name: Verify offline node EE plays and stage service definitions
+        run: |
+          image=$(podman image inspect localhost/aevp-lite:ubi10-dev --format '{{.Id}}')
+          stage=$(mktemp -d)
+          run_ee() {
+            podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+              --userns=keep-id -e HOME=/tmp -v "$PWD/ansible:/plays:ro,z" \
+              -v "$PWD/ansible/operations:/job:ro,z" -v "$stage:/units:rw,Z" \
+              --entrypoint /opt/venv/bin/ansible-playbook "$image" -i localhost, "$@"
+          }
+          run_ee --syntax-check /plays/dr/{job,manage,portable,recover,observe,vault}.yml /plays/operations/inspect.yml
+          run_ee /plays/node-ee/units.yml /job/performance.yml /plays/dr/vault-install.yml \
+            -e "probe_image=$image probe_root=/opt/portal probe_publish=true vault_image=$image vault_home=/opt/vault"
+          grep -F 'inspect --publish' "$stage/aevp-ops.service"
+          grep -F 'observe --publish' "$stage/aevp-observe.service"
+          grep -F "$image" "$stage/dr-ee.conf" "$stage/aevp-vault.service"
+          cmp ansible/operations/performance.py "$stage/performance.py"
       - name: Exercise OCI transfer and reject a mismatched digest
         run: |
           ansible-playbook -i localhost, standalone.yml -e standalone_action=export-portal
@@ -350,6 +367,8 @@ jobs:
           python tests/test_automation_view.py
           python -m unittest discover -s tests -p test_reviewer_desk.py -v
           python tests/test_ops_alerts.py
+          python tests/mac_copy_guard.py
+          node --test tests/transfer-evidence.test.cjs
       - name: Verify offline FreeOTP role isolation and recovery
         run: python -m unittest discover -s tests -p test_portal_otp.py -v
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows

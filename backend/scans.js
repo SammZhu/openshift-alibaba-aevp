@@ -10,7 +10,6 @@ const scanFaults=[
 [6,'只读权限不足','读取 Node 返回 403','检查 nodes 的 list 授权，保留最小权限。','403 拒绝'],
 [7,'集群身份冲突','kube-system UID 与登记值不符','停止后续采集，核对连接别名和重装记录，禁止自动覆盖。','UID 冲突']]
 const scanUI={scope:'all',name:'apsara-lab',row:1,section:0,drill:null,utc:false}
-let scanTimer
 const scanTargets=()=>scanUI.scope==='all'?scanNames:[scanUI.scope]
 const scBtn=(id,text,on=false)=>'<button data-sc="'+id+'" class="'+(on?'primary':'')+'">'+esc(text)+'</button>'
 const scTime=t=>t?new Date(t*1000).toLocaleString('zh-CN',{hour12:false,timeZone:scanUI.utc?'UTC':undefined}):'—'
@@ -21,16 +20,6 @@ function scanLineTime(line,date){
  let t=Date.parse(new Date(date).toISOString().slice(0,10)+'T'+match[1]+'Z')
  if(t+1000<Date.parse(date))t+=86400000
  return scTime(t/1000)
-}
-function scanRefresh(){
- clearTimeout(scanTimer)
- if(!['queue','scanCenter'].includes(tab))return
- const active=model.scans?.jobs.some(scLive)||opsActive(model.queue).length
- if(active||model.scans?.interval)scanTimer=setTimeout(()=>{
-   if(!model||!['queue','scanCenter'].includes(tab))return
-   if(busy||document.hidden)return scanRefresh()
-   request()
- },active?2200:30000)
 }
 function scJob(n){
  const d=model.scans

@@ -26,3 +26,9 @@ node_modules/
 # Local teaching identities and browser sessions
 .login/
 sessions.json
+/ansible/dr/.vault.lock
+/ansible/dr/spool/
+/ansible/dr/state/
+/ansible/dr/lab/
+/ansible/dr/mounts/
+/ansible/node-ee/.*.lock

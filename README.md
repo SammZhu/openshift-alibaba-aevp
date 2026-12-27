@@ -1,5 +1,9 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+[节点巡检与观察 EE](docs/OPERATIONS.md#节点巡检与观察-ee) · 隔离预览及剩余宿主机依赖。
+
+[桌面访问与节点归档](docs/OPERATIONS.md#桌面访问与节点归档) · FreeOTP 角色书签、教学转发与内网访问前提。
+
 [单集群安装 Pipeline 与参数调试](docs/AUTOMATION.md) · 一次选择一个云环境和一个集群。应用交付可保留多个目标。
 
 [全局搜索与数据列表](docs/OPERATIONS.md#全局搜索与数据列表) · 按业务类型打开列表，支持自适应分页、密度、全屏与双角色检索。
@@ -323,7 +327,7 @@ CI 分别验证临时 Kubernetes API Server，以及租户服务、数据库重�
 
 ## 平台灾备演练
 
-教学节点的「备份与恢复」提供租户级与平台级视图。平台操作范围见 [操作指南](docs/OPERATIONS.md)。
+教学节点的「备份与恢复」提供租户级与平台级视图。节点灾备、巡检、观察和独立预检使用预载容器 EE。见 [节点暂存与切换](docs/OPERATIONS.md#节点巡检与观察-ee) 和 [预检](docs/OPERATIONS.md#独立预检)。
 
 ### 教学节点异机灾备
 在备份与恢复选择平台级备份，执行实时检查和归档镜像并签名。参阅 [独立预检](docs/OPERATIONS.md#独立预检)。仅覆盖已部署专用节点，不代表通用安装包已配置此服务。
@@ -343,9 +347,9 @@ RHEL 9 教学节点已支持[多批次整机保护](docs/OPERATIONS.md#多批次
 ### 平台级备份与传输
 教学 Node 的 north 工程师进入「备份与恢复 → 平台级备份 → 异地备份仓库」。[操作与限制](docs/OPERATIONS.md#异地备份仓库)。同机验证目录不计入异地保护。
 
-Mac 主动拉取已接入 58769 教学环境。参见[安装与运行条件](docs/OPERATIONS.md#mac-主动拉取仓库)。
+[节点归档](docs/OPERATIONS.md#异地备份仓库) 由 RHEL 9 的容器化 EE 执行。桌面端仅需浏览器。
 
-[全局下载任务](docs/OPERATIONS.md#全局下载任务) 支持在 58769 教学 Portal 跨菜单管理浏览器下载和 Mac 拉取。
+[全局下载任务](docs/OPERATIONS.md#全局下载任务) 将浏览器另存与后台归档分开管理。
 
 ### 教学节点性能分析
 
@@ -367,6 +371,8 @@ ansible-playbook -i localhost, verify.yml
 
 The first playbook rebuilds the standalone page, checks the embedded offline recovery tool against its source, and runs isolated regression tests. The second includes both simulated Operator lifecycles. For the UBI runtime use the standalone build instructions above. Existing teaching-node monitoring and recovery services require separate local configuration described in [Operations](docs/OPERATIONS.md#性能分析). Never copy live credentials or backup archives into the build context.
 
-工程师可在顶部下载任务中移除已结束条目，或从实时通知定位待确认告警。详见[下载任务与实时通知](docs/OPERATIONS.md#下载任务与实时通知)。
+工程师可从顶部「下载与副本」查看仓库、归档及回读结果，或从实时通知定位待办。详见[下载任务与实时通知](docs/OPERATIONS.md#下载任务与实时通知)。
 
 [安装状态与自动化集成](docs/AUTOMATION.md)提供离线执行树、受控参数、教学状态快照、双版本比较及回环 AAP 检查。
+
+双角色控制台支持按页设置局部刷新，下载和通知可单独控制。操作与隔离测试见[局部刷新与操作现场](docs/OPERATIONS.md#局部刷新与操作现场)。

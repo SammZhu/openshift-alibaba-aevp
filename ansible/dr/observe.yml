@@ -1,24 +1,11 @@
 - hosts: localhost
   connection: local
   gather_facts: false
-  vars:
-    store: "{{ playbook_dir }}/../{{ ctx.batch }}/{{ lookup('file',playbook_dir + '/source') }}"
-    ctx: "{{ lookup('file',playbook_dir + '/state.json') | from_json }}"
   tasks:
-    - assert:
-        that:
-          - ctx.batch is match('^dr-[0-9a-f]{24}$')
-          - ctx.status == '已验证'
-    - name: Verify archived inputs before reading
-      command: sha256sum -c SHA256SUMS
-      args:
-        chdir: "{{ store }}"
+    - name: Require current verified batch and check all archive digests
+      ansible.builtin.command: "{{ ansible_playbook_python }} /job/probe.py verify"
       changed_when: false
-    - name: Compare archived metadata and retained replica with running platform
-      command: python3 observe.py
-      args:
-        chdir: "{{ playbook_dir }}"
+    - name: Compare code, Git and custody, images and read-only database snapshots
+      ansible.builtin.command: "{{ ansible_playbook_python }} /job/probe.py {{ item }}"
+      loop: [code, git, images, databases]
       changed_when: false
-      register: result
-    - debug:
-        var: result.stdout_lines

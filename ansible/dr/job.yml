@@ -1,62 +1,19 @@
 - hosts: localhost
   connection: local
   gather_facts: false
-  vars:
-    pod: "{{ lookup('file', playbook_dir + '/source') }}"
-    store: "{{ playbook_dir }}/../{{ batch }}/{{ pod }}"
-    catalog: "{{ lookup('file', playbook_dir + '/catalog.json') | from_json }}"
-    row: "{{ catalog.rows | selectattr('batch','equalto',batch) | first }}"
-    clone: "{{ row.clone }}"
   tasks:
-    - assert:
-        that:
-          - batch is match('^dr-[a-f0-9]{24}$')
-          - op == 'backup'
-          - not row.locked
-          - not row.pinned
-          - clone == 'verify-' + batch
-    - command: "podman pod exists {{ clone }}"
-      register: exists
-      changed_when: false
-      failed_when: exists.rc != 1
-    - copy:
-        src: "{{ playbook_dir }}/../unit"
-        dest: "{{ playbook_dir }}/{{ batch }}.unit"
-        mode: '0700'
-    - lineinfile:
-        path: "{{ playbook_dir }}/{{ batch }}.unit"
-        regexp: '^clone='
-        line: "clone={{ clone }}"
-    - lineinfile:
-        path: "{{ playbook_dir }}/{{ batch }}.unit"
-        regexp: '^portno='
-        line: "portno={{ row.port }}"
-    - name: Keep local FreeOTP identities out of portable volumes and clones
-      ansible.builtin.replace:
-        path: "{{ playbook_dir }}/{{ batch }}.unit"
-        regexp: '--exclude=[.]/web/sessions[.]json(?! --exclude=[.]/web/[.]login)'
-        replace: '--exclude=./web/sessions.json --exclude=./web/.login'
-    - name: Require the exclusion on the data archive command before stopping services
-      ansible.builtin.assert:
-        that:
-          - "'--exclude=./web/sessions.json --exclude=./web/.login -cf - .' in lookup('file', playbook_dir + '/' + batch + '.unit')"
-        quiet: true
-      no_log: true
-    - command: "bash -n {{ batch }}.unit"
-    - include_tasks: step.yml
-      loop: [check, stage]
+    - name: Validate exclusions, check idle databases and stage immutable assets
+      ansible.builtin.include_tasks: step.yml
+      loop: [prepare, check, stage]
     - block:
-        - include_tasks: step.yml
+        - name: Cold snapshot
+          ansible.builtin.include_tasks: step.yml
           loop: [stop, save]
       always:
-        - include_tasks: step.yml
+        - name: Bring the original instance back
+          ansible.builtin.include_tasks: step.yml
           vars:
             item: start
-    - uri:
-        url: http://127.0.0.1:58769/auth-mode
-      register: health
-      retries: 25
-      delay: 2
-      until: health.status == 200
-    - include_tasks: step.yml
-      loop: [recover, test]
+    - name: Require readiness before restoring into new volumes and comparing
+      ansible.builtin.include_tasks: step.yml
+      loop: [health, recover, test]

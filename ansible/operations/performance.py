@@ -109,11 +109,6 @@ def sample():
         s['pg']={x[0]:list(map(int,x[1:])) for x in map(lambda l:l.split('|'),lines[1:])}
     except Exception:
         print('database sample unavailable',flush=True)
-    try:
-        mac=read('/tmp/mac-progress.json')[B]
-        s.update(mac=round(mac['done']/1048576,3),phase=mac['phase'],reported=mac['at'])
-    except Exception:
-        print('Mac report unavailable',flush=True)
     return s
 
 def setup(db):
@@ -202,12 +197,6 @@ def main():
         start=time.monotonic()
         try:
             s=sample()
-            if s['mac'] is None:
-                last=db.execute("select data from series where step=15 and data like '%verified%' order by t desc limit 1").fetchone()
-                if last:
-                    prev=json.loads(last[0])
-                    if prev['phase']=='verified':
-                        s.update(mac=prev['mac'],reported=prev['reported'],phase='verified',cached=True)
             try:jobs=read('artifacts/web/north/cluster-scans.json')['jobs']
             except Exception:jobs=[]
             with db:put(db,s,jobs)

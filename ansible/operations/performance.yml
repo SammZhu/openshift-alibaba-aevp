@@ -1,49 +1,26 @@
-- name: Enable local performance capture on existing teaching node
+- name: Stage performance sampler for the existing RHEL user service
   hosts: localhost
   connection: local
   gather_facts: false
-  vars:
-    base: "{{ lookup('env','HOME') }}/aevp-performance"
   tasks:
-    - name: Protect metric directory
-      ansible.builtin.file:
-        path: "{{ base }}"
-        state: directory
-        mode: '0700'
-    - name: Install read-only sampler
+    - name: Stage read-only sampler
       ansible.builtin.copy:
-        src: performance.py
-        dest: "{{ base }}/performance.py"
+        src: /job/performance.py
+        dest: /units/performance.py
         mode: '0600'
-      notify: Restart sampler
-    - name: Install independent service
+    - name: Stage service without access to the host service manager
       ansible.builtin.copy:
-        dest: "{{ lookup('env','HOME') }}/.config/systemd/user/aevp-performance.service"
+        dest: /units/aevp-performance.service
         mode: '0600'
         content: |
           [Unit]
           Description=AEVP teaching performance sampling
           After=aevp-current.service
           [Service]
-          ExecStart=/usr/bin/python3 {{ base }}/performance.py
+          ExecStart=/usr/bin/python3 %h/aevp-performance/performance.py
           Restart=on-failure
           RestartSec=10
           UMask=0077
           Nice=10
           [Install]
           WantedBy=default.target
-      notify: Restart sampler
-    - meta: flush_handlers
-    - name: Enable at login and boot with existing linger
-      ansible.builtin.systemd:
-        name: aevp-performance.service
-        scope: user
-        state: started
-        enabled: true
-  handlers:
-    - name: Restart sampler
-      ansible.builtin.systemd:
-        name: aevp-performance.service
-        scope: user
-        daemon_reload: true
-        state: restarted

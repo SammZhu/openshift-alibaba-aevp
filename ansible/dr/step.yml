@@ -1,3 +1,3 @@
-- command: "python3 dispatch.py {{ item }}"
-- command: "./{{ batch }}.unit {{ item }} {{ pod }} {{ store }}"
-- command: python3 dispatch.py done
+- name: "Request {{ item }} on the bound batch"
+  ansible.builtin.command: "{{ ansible_playbook_python }} /job/probe.py {{ item }}"
+  changed_when: item not in ['check', 'health', 'test', 'identity', 'verify', 'validate']

@@ -34,7 +34,7 @@ openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in SHA256SUMS -sigfile 
 sha256sum -c SHA256SUMS
 ```
 
-确认 payload.gpg、scan.json、recover.yml、README.txt 四项均通过，再按包内说明预检。
+确认 payload.gpg、scan.json、recover.yml、README.txt 四项均通过，再按[可信工程 EE 入口](../docs/OPERATIONS.md#独立预检)预检。旧包中的宿主机命令仅供历史参考。
 
 ### 离线图形预检
 从可信 Portal 的平台级备份下载本批次 HTML。断网后用 Chrome 打开，先从独立渠道比对公钥指纹。选择原始 portable.zip，签名、四项摘要、批次通过后，仅在可信离线页面输入口令。工具读取解密流并检查 12 个必需目录项，不执行包内代码。检查结束清空会话并关闭窗口。教学样包不计入真实验证。自查记录为未签名人工声明，不证明异地保管或实际接管。

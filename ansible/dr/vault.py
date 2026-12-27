@@ -3,15 +3,14 @@ import os, sys, json, time, hashlib, re, zipfile, tempfile, subprocess, shutil, 
 from pathlib import Path
 
 os.umask(0o077)
-root=Path(__file__).resolve().parent
-os.chdir(root)
-pod=Path('source').read_text().strip()+'-portal'
+root=Path('/state')
+exchange=Path('/exchange')
 state=root/'vault-state.json'
-cfg=json.loads(Path('vault-config.json').read_text())
+cfg=json.loads(Path('/input/vault-config.json').read_text())
 if not re.fullmatch('[a-f0-9]{64}',cfg['pin']):
     raise ValueError('Configure the independent signer fingerprint first')
 data=json.loads(state.read_text()) if state.exists() else {}
-rows=json.loads(Path('catalog.json').read_text())['rows']
+rows=json.loads(Path('/input/catalog.json').read_text())['rows']
 sha=lambda b:hashlib.sha256(b).hexdigest()
 size=4*1024*1024
 
@@ -22,12 +21,15 @@ def save():
 
 def publish():
     save()
-    subprocess.run(['podman','exec','-i',pod,'python','-c',"""import pathlib,sys,os
-os.umask(0o077)
-p=pathlib.Path('/tmp/vault.json')
-t=p.with_suffix('.tmp')
-t.write_bytes(sys.stdin.buffer.read())
-t.replace(p)"""],input=json.dumps(dict(at=time.time(),stores=data)).encode(),check=True,timeout=12)
+    sizes={}
+    for row in rows:
+        b=row['batch']
+        if re.fullmatch('dr-[a-f0-9]{24}',b):
+            f=Path('/exports')/b/'portable.zip'
+            if f.is_file():sizes[b]=f.stat().st_size
+    tmp=exchange/'status.tmp'
+    tmp.write_text(json.dumps(dict(protocol=1,at=time.time(),stores=data,sizes=sizes)))
+    tmp.replace(exchange/'vault.json')
 
 def readhash(f):
     d=hashlib.sha256()
@@ -54,18 +56,13 @@ def verify(f,batch):
         if json.loads(z.read('scan.json'))['batch']!=batch:raise ValueError('batch')
 
 def mount(key):
-    cfgrow=cfg['stores'][key]
-    if key=='lab':return root/'vault-lab'
-    identity=cfgrow.get('identity')
-    if not identity:return None
-    path=root/'mounts'/key
-    got=json.loads(subprocess.check_output(['findmnt','-J','-M',str(path),'-o','SOURCE,FSTYPE,UUID']))['filesystems'][0]
-    if got['fstype'] not in dict(nas=['nfs','nfs4','cifs'],usb=['ext4','xfs','exfat'],linux=['fuse.sshfs'])[key]:return None
-    if got['uuid' if key=='usb' else 'source']!=identity:return None
+    if key not in ('lab','nas','usb','linux'):return None
+    path=Path('/targets')/key
+    if not any(line.split()[4]==str(path) for line in Path('/proc/self/mountinfo').read_text().splitlines()):return None
     return path
 
 def status(key):
-    st=data.setdefault(key,dict(auto=key=='lab',keep=2,days=30,items={},paused=False))
+    st=data.setdefault(key,dict(auto=False,keep=2,days=30,items={},paused=False))
     st.update(configured=key=='lab' or bool(cfg['stores'][key].get('identity')),online=False)
     try:
         p=mount(key)
@@ -75,13 +72,13 @@ def status(key):
     except (OSError,ValueError,subprocess.SubprocessError):pass
 
 def command():
-    raw=subprocess.check_output(['podman','exec',pod,'python','-c',"""from pathlib import Path
-p=Path('/tmp/vault-request')
-if p.exists():
- print(p.read_text())
- p.unlink()"""],timeout=12)
-    if not raw:return
-    q=json.loads(raw)
+    active=exchange/'active'
+    pending=exchange/'vault-request'
+    if not active.exists():
+        if not pending.exists():return
+        pending.rename(active)
+    q=json.loads(active.read_text())
+    if q.get('protocol')!=1:raise ValueError('protocol')
     k=q['store']
     if k not in cfg['stores']:return
     st=data[k]
@@ -94,17 +91,21 @@ if p.exists():
         if b not in [x['batch'] for x in rows]:return
         job=st['items'].setdefault(b,{})
         job.update(op=op,state={'pause':'已暂停','cancel':'已取消'}.get(op,'排队中'))
+    st['request']=q['id']
     publish()
+    active.unlink()
 
 def process(k):
     dest=status(k)
     st=data[k]
-    if not dest:return
+    if not dest:
+        publish()
+        return
     os.chdir(dest)
     for row in rows:
         b=row['batch']
         if not re.fullmatch('dr-[a-f0-9]{24}',b):continue
-        f=root/'exports'/b/'portable.zip'
+        f=Path('/exports')/b/'portable.zip'
         if not f.is_file():continue
         j=st['items'].setdefault(b,{})
         if j.get('op')=='cancel' and not Path(b+'.partial').is_symlink():
@@ -164,4 +165,4 @@ if __name__=='__main__':
         for k in cfg['stores']:status(k)
         command()
         publish()
-    else:process(sys.argv[1])
+    elif sys.argv[1] in cfg['stores']:process(sys.argv[1])

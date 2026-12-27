@@ -71,5 +71,3 @@ print(json.dumps(results))"""
         check('probe',lambda:run('portal','/opt/venv/bin/python','-B','-c',
             "import sys;sys.path.insert(0,'backend');import appliance,ansible;appliance.probe();print(ansible.__version__)"))
     return r
-
-print(json.dumps(host() if sys.argv[1]=='host' else instance(sys.argv[1],int(sys.argv[2]))))

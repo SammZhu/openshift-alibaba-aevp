@@ -57,6 +57,9 @@ def exercise(server, keys, request, out):
         def snap(name):
             page.screenshot(path=str(out/(name+".png")))
         snap("overview")
+        page.locator('article .liveBar [data-toggle]').click()
+        assert page.locator('article .liveBar').get_attribute('data-mode')=='paused'
+        snap('review-paused')
         page.click("[data-case='0']")
         assert "public-lab" in page.inner_text("dialog")
         page.fill("textarea","双域授权及预算已核对，仅批准离线演练。")
@@ -98,16 +101,18 @@ def exercise(server, keys, request, out):
         import time
         import ops_alerts
         server.monitor_enabled=True
+        engineer.evaluate("model.monitorEnabled=true")
         ops_alerts.PATH=server.spaces["north"].folder/"test-desk-alerts.json"
         live=ops_alerts.fresh()
         now=int(time.time())
         live.update(heartbeat=now,opsStale=False)
         def refresh(expected):
             ops_alerts.PATH.write_text(json.dumps(dict(live=live,drill=ops_alerts.fresh())))
-            with page.expect_response("**/api/v1/workspace") as res:
-                page.click("article [data-refresh]")
+            with page.expect_response("**/api/v1/live/overview") as res:
+                page.click("article .liveBar [data-now]")
             assert res.value.ok
             page.locator("#console[aria-busy=false]").wait_for()
+            page.locator("article .liveBar [data-now]:enabled").wait_for()
             assert expected in page.inner_text("article")
         for offset in (120,105,90):
             ops_alerts.feed(live,3,2,now-offset)
@@ -125,10 +130,16 @@ def exercise(server, keys, request, out):
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert not errors,errors
         engineer.route("**/api/v1/performance/3600",lambda r:r.fulfill(json=dict(samples=[dict(t=now,db=[0,0])],events=[])))
-        fixtures=dict(now=now,sizes=dict(A=100,B=100),rules={},records=dict(
-            A=dict(phase='verified',done=100,at=now,digest='a'*64,rev='1'),
-            B=dict(phase='pull',done=40,at=now,rev='2')))
-        engineer.route("**/api/v1/transfer",lambda r:r.fulfill(json=fixtures))
+        total=12582912
+        import os
+        from unittest.mock import patch
+        spool=server.spaces['north'].folder/'test-spool'
+        spool.mkdir(exist_ok=True)
+        env=patch.dict(os.environ,AEVP_VAULT_DIR=str(spool))
+        env.start()
+        target=dict(online=True,configured=True,free=45,items={})
+        (spool/'vault.json').write_text(json.dumps(dict(protocol=1,at=time.time(),stores=dict(lab=target),sizes=dict(A=total))))
+        request("transfer","reviewer",dict(batch="A",op="copy",store="lab"),403)
         live=ops_alerts.fresh()
         for offset in (30,15,0):
             ops_alerts.feed(live,3,2,now-offset)
@@ -137,17 +148,15 @@ def exercise(server, keys, request, out):
         engineer.evaluate("render()")
         engineer.locator("nav .alertCount").wait_for()
         engineer.click("#globalDownloads")
-        remove=engineer.locator("#transferPanel [data-cmd=remove]")
-        remove.wait_for()
-        assert remove.count()==1 and remove.get_attribute("data-batch")=="A"
-        engineer.screenshot(path=str(out/"downloads.png"))
-        remove.click()
-        with engineer.expect_response("**/api/v1/transfer"):
-            engineer.click("#transferPanel [data-cmd=refresh]")
-        assert not remove.count()
-        engineer.screenshot(path=str(out/"removed.png"))
-        engineer.click("#transferPanel [data-cmd=restore]")
-        remove.wait_for()
+        panel=engineer.locator('#transferPanel')
+        panel.locator('[data-op=copy]').wait_for()
+        panel.locator('[data-toggle]').click()
+        with engineer.expect_response(lambda r:r.url.endswith('/transfer') and r.request.method=='POST') as response:
+            panel.locator('[data-op=copy]').click()
+        assert response.value.status==202
+        assert json.loads((spool/'vault-request').read_text())['op']=='copy'
+        panel.screenshot(path=str(out/"downloads.png"))
+        env.stop()
         engineer.click("#globalDownloads")
         engineer.click("#alertsBell")
         engineer.screenshot(path=str(out/"notice.png"))

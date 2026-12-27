@@ -177,6 +177,17 @@ window.portalLists=(()=>{
  }
  function clearFilters(){for(const k of [...levels,'ref'])delete query[k]}
  function message(t){get('.xlMsg').textContent=t}
+ async function refresh(signal){
+   if(!dialog||dialog.hidden)return
+   if(pending||!get('section').hidden||selected.size)return false
+   const id=++serial
+   const result=local()?localPage():await api({...query,inline})
+   if(signal?.aborted||id!==serial||selected.size||!get('section').hidden)return false
+   if(JSON.stringify(result)===JSON.stringify(data))return
+   const top=get('.xlScroll')?.scrollTop||0
+   data=result;query.page=data.page;paint()
+   if(get('.xlScroll'))get('.xlScroll').scrollTop=top
+ }
  async function load(){
    clearTimeout(timer);hide()
    const id=++serial
@@ -302,7 +313,7 @@ window.portalLists=(()=>{
    if(a==='hide'){++serial;return hide()}
    if(a==='reset'){back=[];return switchTo({...fresh(query.module),size:query.size})}
    if(a==='full')return toggleFull()
-   if(a==='refresh'){selected.clear();return load()}
+   if(a==='refresh')return refresh().then(ok=>message(ok===false?'请先结束选择或收起详情，再刷新。':'')).catch(e=>message(e.message))
    if(pending)return
    const panel=get('section'),r=panel.row
    try{
@@ -343,7 +354,8 @@ window.portalLists=(()=>{
  if(!inline)document.addEventListener('keydown',e=>{
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')&&rolesOK()&&!$('console').hidden){e.preventDefault();open('',true)}
  })
- return {reset,mount,embed,reopen,escape,resize}
+ function holding(){return !!(dialog&&!dialog.hidden&&(selected.size||!get('section').hidden))}
+ return {holding,refresh,reset,mount,embed,reopen,escape,resize}
  }
  const globalView=create()
  function reset(){
@@ -416,5 +428,5 @@ window.portalLists=(()=>{
    show(isList||!!dest?.inline||viewMode)
 
  }
- return {reset,mount}
+ return {reset,mount,holding:()=>inlineView?.holding(),refresh:signal=>inlineView?.refresh(signal)}
 })()

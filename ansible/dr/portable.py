@@ -27,10 +27,11 @@ elif op=='images':
         row['archived']=p.stat().st_size
     Path(sys.argv[3]).write_text(json.dumps(data))
 elif op=='publish':
-    dest=root.parent/'portable.zip'
+    dest=Path('exports')/json.loads((root/'scan.json').read_text())['batch']/'portable.zip'
     with zipfile.ZipFile(root/'bundle','w') as z:
         for name in ['payload.gpg','scan.json','recover.yml','README.txt','public.pem','SHA256SUMS','manifest.sig']:
             z.write(root/name,name)
+    if dest.exists(): raise FileExistsError(dest)
     (root/'bundle').replace(dest)
     with dest.open('rb') as f:
         sp.run(['podman','exec','-i',sys.argv[3],'sh','-ec','umask 077; cat >/tmp/portable.next; mv /tmp/portable.next /tmp/portable.zip'],stdin=f,check=True)

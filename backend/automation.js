@@ -46,7 +46,7 @@ async function automationMount(){
  const p=model.planning,plans=p.history.filter(x=>x.deployment?.items.length===1&&x.wizard).flatMap(x=>x.deployment.items.map(item=>({plan:x.digest,item,form:x.wizard.clusters[0]})))
  const localLabel=p.wizard.gate.environment?.appliance?'Lite · 隔离 EE':p.wizard.gate.environment?.image?'独立 EE':'固定 probe.yml'
  const pages=['Pipeline','节点参数','state.yml','版本对比','参数表单与调试','运行记录','单集群维护']
- let data,view=tab==='automation'?3:0,stage=0,book=0,choice=0,provider='Local',version='base',fault=false,selected='',snapshot=-1,busy=false,error='',timer
+ let data,view=tab==='automation'?3:0,stage=0,book=0,choice=0,provider='Local',version='base',fault=false,selected='',snapshot=-1,busy=false,error=''
  const btn=(id,t,cls='',off=false)=>'<button data-au="'+id+'" class="'+cls+'" '+(off?'disabled':'')+'>'+t+'</button>'
  const tag=(t,c='')=>'<span class="tag '+c+'">'+esc(t)+'</span>'
  const select=(id,opts,val)=>'<select aria-label="'+id+'" data-field="'+id+'">'+opts.map(([k,v])=>'<option value="'+esc(k)+'" '+(String(k)===String(val)?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>'
@@ -215,17 +215,18 @@ async function automationMount(){
    draw()
   }
  }
- async function load(){
-  clearTimeout(timer)
+ host.liveRead=signal=>busy||[2,4,6].includes(view)?false:load(signal)
+ async function load(signal){
   if(!host.isConnected)return
   try{
-   data=await api()
-   if(!host.isConnected)return
+   const latest=await api()
+   if(!host.isConnected||signal?.aborted||signal&&(busy||[2,4,6].includes(view)))return false
+   if(signal&&JSON.stringify(data)===JSON.stringify(latest))return
+   data=latest
    const run=data.records.find(r=>r.id===selected)||(!selected&&tab==='automation'&&data.records[0])
    if(run?.status==='Failed'&&view===0&&stage===0&&run.snapshots.length>1)stage=run.snapshots.length-1
    draw()
-   if(data.records.some(r=>r.status==='Running')||Object.values(data.progress).flat().some(t=>['Running','Queued','Reconciling'].includes(t.state)))timer=setTimeout(load,1500)
-  }catch(ex){root.textContent=ex.message}
+  }catch(ex){if(signal)throw ex;root.textContent=ex.message}
  }
  await load()
 }

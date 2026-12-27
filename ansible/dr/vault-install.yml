@@ -2,18 +2,15 @@
   connection: local
   gather_facts: false
   tasks:
-    - file:
-        path: "{{ playbook_dir }}/{{ item }}"
-        state: directory
-        mode: '0700'
-      loop: [vault-lab, mounts]
-    - name: Create user service directory
-      file:
-        path: ~/.config/systemd/user
-        state: directory
-    - name: Install read-only teaching node collector
-      copy:
-        dest: ~/.config/systemd/user/aevp-vault.service
+    - name: Validate immutable image and absolute RHEL work directory
+      ansible.builtin.assert:
+        that:
+          - vault_image is match('^([a-f0-9]{64}|[a-z0-9./_-]+@sha256:[a-f0-9]{64})$')
+          - vault_home is match('^/[A-Za-z0-9._/-]+$')
+          - "'..' not in vault_home"
+    - name: Render node EE service into isolated staging
+      ansible.builtin.copy:
+        dest: /units/aevp-vault.service
         mode: '0600'
         content: |
           [Unit]
@@ -22,12 +19,13 @@
           [Service]
           Type=oneshot
           UMask=0077
-          WorkingDirectory={{ playbook_dir }}
-          ExecStart={{ ansible_playbook_python | dirname }}/ansible-playbook -i localhost, vault.yml
+          WorkingDirectory={{ vault_home }}
+          Environment=AEVP_VAULT_IMAGE={{ vault_image }}
+          ExecStart=/usr/bin/python3 {{ vault_home }}/vault-ee.py
           TimeoutStartSec=3600
-    - name: Install local schedule
-      copy:
-        dest: ~/.config/systemd/user/aevp-vault.timer
+    - name: Render node schedule
+      ansible.builtin.copy:
+        dest: /units/aevp-vault.timer
         mode: '0600'
         content: |
           [Unit]
@@ -38,9 +36,3 @@
           AccuracySec=5s
           [Install]
           WantedBy=timers.target
-    - systemd_service:
-        name: aevp-vault.timer
-        scope: user
-        state: restarted
-        enabled: true
-        daemon_reload: true
