@@ -270,3 +270,28 @@ details[open]>summary.acrow span:last-child:after{content:'−'}
  #console aside .cap{display:block;grid-column:1/-1;margin:8px 9px 2px}
  #console aside nav button{width:100%;padding:7px;gap:6px}
 }
+
+#signin .panel{width:min(500px,100%)}
+#rolePicker{display:flex;gap:12px}
+#rolePicker button{flex:1;padding:14px 4px;text-align:center}
+#rolePicker span{display:block;font-size:13px;font-weight:400;margin-top:4px}
+#signin [data-login-role][aria-pressed=true]{color:#114eaa;background:#edf5ff;border-color:#2267cc}
+#signin #autoRole{font-size:14px;padding:8px}
+#bearer summary{cursor:pointer;color:#1354a9;margin-top:18px;font-size:14px}
+#methods{display:flex;gap:4px;background:#eef3fa;padding:4px;border-radius:10px;margin:20px 0}
+#signin #methods button{margin:0;border:0;background:transparent;color:#486380;padding:10px 3px}
+#signin #methods [aria-pressed=true]{color:#1055bb;background:white;box-shadow:0 2px 5px #1237581a}
+#signin #rolePicker{margin-bottom:20px}
+.sixCode{font:600 24px monospace;letter-spacing:.38em;text-align:center;padding:12px;width:100%;display:block;margin:10px 0 16px}
+.sixCode::placeholder{color:#bac8db}
+#signin #otpError,#bindResult{color:#ad332e}
+#otpError:empty,#bindResult:empty{display:none}
+.authBox{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}
+.authBox h2{margin:0}
+.authNote{background:#eef5ff;color:#234f81;padding:15px;border-radius:10px;margin:18px 0}
+.authEvent{border-top:1px solid #dae4ef;padding:14px 0;flex-wrap:wrap}
+.pair{display:flex;align-items:center;margin:12px 0;gap:15px;flex-wrap:wrap}
+.pair div{flex:1;min-width:150px}
+#pairQR{max-width:100%;image-rendering:pixelated}
+@media(max-width:1080px){.authBox{grid-template-columns:1fr}}
+@media(max-width:520px){#signin .panel{padding:20px}#rolePicker span{font-size:12px}}

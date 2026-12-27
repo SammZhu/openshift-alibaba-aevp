@@ -11,9 +11,24 @@
 <h1>进入项目控制台</h1>
 <div id="sso" hidden><p>通过本机模拟身份源登录 north 工程师账号。</p>
 <button class="primary" id="authorize">企业 SSO 登录演练 →</button></div>
-<div id="bearer"><p>使用本机临时令牌或 OIDC 演练模式下的合成访问令牌。请勿输入生产凭据。</p>
+<div id="bearer">
+<div id="methods" hidden>
+<button id="useOtp" type="button">FreeOTP 动态码</button><button id="useToken" type="button">应急令牌</button></div>
+<p id="loginHint">选择本次身份，再粘贴对应令牌。权限由令牌决定。</p>
+<div id="rolePicker" role="group" aria-label="登录身份">
+<button type="button" data-login-role="engineer" aria-pressed="false">工程师<span>配置、送审与执行</span></button>
+<button type="button" data-login-role="reviewer" aria-pressed="false">复核员<span>授权、预算与审批</span></button>
+</div>
+<div id="otpForm" hidden>
+<label>六位动态验证码<input id="otpCode" class="sixCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></label>
+<p>打开 FreeOTP，输入对应角色的验证码，每 30 秒更新。</p>
+<button class="primary" id="otpEnter" disabled>登录</button>
+<p id="otpError" role="alert"></p>
+<details><summary>首次绑定或更换手机</summary><p>使用对应角色的应急令牌登录，进入「平台管理中心 → 身份安全」，用 FreeOTP 扫码并输入验证码。两个角色分别绑定。</p></details></div>
+<div id="tokenForm"><button type="button" id="autoRole" data-login-role="" aria-pressed="true">按令牌自动识别（含其他角色）</button>
+<details><summary>如何获取令牌？</summary><p>已配置 Mac 快捷方式的教学环境中，打开「Portal登录」文件夹，双击工程师或复核员对应的 .command 文件。复制成功后按 ⌘V 粘贴。</p><p>其他环境请向本机管理员获取对应项目和角色的临时令牌。请勿输入生产凭据。</p></details>
 <label>访问令牌<input id="key" type="password" autocomplete="off" maxlength="8192"></label>
-<button class="primary" id="login" disabled>正在加载，若长时间无响应请刷新</button></div>
+<button class="primary" id="login" disabled>正在加载，若长时间无响应请刷新</button></div></div>
 <small>本地 PostgreSQL · 离线 GitOps · 仅模拟验收</small></div></section>
 <div id="console" hidden></div><div id="notice" role="status"></div>
 </body></html>

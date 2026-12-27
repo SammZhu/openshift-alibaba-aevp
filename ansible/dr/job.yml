@@ -31,6 +31,17 @@
         path: "{{ playbook_dir }}/{{ batch }}.unit"
         regexp: '^portno='
         line: "portno={{ row.port }}"
+    - name: Keep local FreeOTP identities out of portable volumes and clones
+      ansible.builtin.replace:
+        path: "{{ playbook_dir }}/{{ batch }}.unit"
+        regexp: '--exclude=[.]/web/sessions[.]json(?! --exclude=[.]/web/[.]login)'
+        replace: '--exclude=./web/sessions.json --exclude=./web/.login'
+    - name: Require the exclusion on the data archive command before stopping services
+      ansible.builtin.assert:
+        that:
+          - "'--exclude=./web/sessions.json --exclude=./web/.login -cf - .' in lookup('file', playbook_dir + '/' + batch + '.unit')"
+        quiet: true
+      no_log: true
     - command: "bash -n {{ batch }}.unit"
     - include_tasks: step.yml
       loop: [check, stage]

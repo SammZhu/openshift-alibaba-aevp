@@ -22,3 +22,7 @@ node_modules/
 /ansible/dr/passphrase
 /ansible/dr/catalog.json
 /ansible/dr/exports/
+
+# Local teaching identities and browser sessions
+.login/
+sessions.json
