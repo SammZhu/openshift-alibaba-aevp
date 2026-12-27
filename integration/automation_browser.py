@@ -42,6 +42,18 @@ def check(engineer, reviewer, out, request):
         click('export')
     assert 'worker_target: 3' in dl.value.path().read_text()
     snap('state')
+    click('p6')
+    choose('快照','6')
+    choose('副本数','4')
+    choose('维护取值','renew')
+    click('saveCopy')
+    e.get_by_text('独立副本已保存',exact=False).first.wait_for()
+    click('checkCopy')
+    e.get_by_text('离线参数已核对',exact=False).first.wait_for()
+    snap('maintenance')
+    saved=request('automation','engineer')
+    assert saved['branches'][0]['data']['worker_target']==4 and saved['records'][0]['snapshots'][6]['data']['worker_target']==3
+    assert saved['branches'][0]['variables']=={'worker_client_action':'renew'}
     click('p4')
     choose('计划','1')
     choose('执行器','AAP')

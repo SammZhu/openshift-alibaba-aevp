@@ -249,7 +249,8 @@ with sync_playwright() as pw:
     click('[data-review-filter="-1"]')
     nav("fleet")
     assert page.locator("[data-config]").is_disabled()
-    page.locator("[data-pick]:checked").last.uncheck()
+    click('[data-pick="demo-hub-main-apsara-lab"]')
+    assert page.locator('[data-pick]:checked').count()==1
     click("[data-config]")
     send("collect-inventory")
     click("[data-deploy=next]")
@@ -285,5 +286,5 @@ with sync_playwright() as pw:
         nav(name)
         assert page.locator("article h1").count()==1
     assert not errors, errors
-    print("PASS dual-domain simulation, signed receipt and navigation")
+    print("PASS single-cluster simulation, signed receipt and navigation")
     browser.close()

@@ -4,8 +4,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import shutil
-import subprocess
 import tempfile
 import threading
 import time
@@ -18,6 +16,7 @@ import deploy_plan
 import install_guard as guard
 import task_graph
 import pipeline_fields
+import maintenance_lab
 import workflow
 
 ROOT = Path(__file__).resolve().parent/'automation'
@@ -96,19 +95,10 @@ def local(run, gate, update, stopped):
     with tempfile.TemporaryDirectory(prefix='portal-check-') as tmp:
         home=Path(tmp)
         environment=gate['environment']
-        if 'appliance' in environment or environment.get('image'):
-            # Never bypass the appliance execution boundary.
-            raise Conflict()
-        else:
+        import check_protocol
+        command=None
+        if 'appliance' not in environment and not environment.get('image'):
             command=guard.isolated_command(home,environment)
-        (home/'callbacks').mkdir()
-        shutil.copy(ROOT/'events.py',home/'callbacks/portal_events.py')
-        shutil.copy(ROOT/'probe.yml',home/'probe.yml')
-        (home/'ansible.cfg').write_text('[defaults]\ncallbacks_enabled=portal_events\ncallback_plugins=./callbacks\n')
-        env=dict(HOME=tmp,TMPDIR=tmp,PATH='/usr/bin:/bin',ANSIBLE_CONFIG=tmp+'/ansible.cfg',
-                 LANG='en_US.UTF-8' if os.uname().sysname=='Darwin' else 'C.UTF-8',
-                 ANSIBLE_LIBRARY=tmp+'/lib',ANSIBLE_COLLECTIONS_PATH=tmp+'/collections',
-                 ANSIBLE_PYTHON_INTERPRETER=os.sys.executable,ANSIBLE_LOCAL_TEMP=tmp+'/tmp',ANSIBLE_REMOTE_TEMP=tmp+'/remote')
         for i in range(len(run['snapshots'])-1,6):
             if stopped():
                 return 'Cancelled'
@@ -118,19 +108,14 @@ def local(run, gate, update, stopped):
             values=dict(simulation=True,target=run['target'],domain=run['domain'],stage=i,
                         pipeline_inputs=run['params'],workers=run['params']['workers'],fault=run['fault'],
                         operations=[n for n in run['nodes'] if n['stage']==i],
-                        state_before=yaml.safe_load(prior['text']),state_after=state(run,i+1),
-                        allowed=['ansible/playbooks/'+b+'.yml' for b in deploy_plan.CATALOG['books']])
-            path=home/'events.jsonl'
-            path.write_text('')
-            result=subprocess.run([*command,'-i','localhost,','probe.yml','-e',json.dumps(values)],
-                                  cwd=tmp,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL,timeout=60)
-            events=[dict(event,stage=i) for event in map(json.loads,path.read_text().splitlines())]
+                        state_before=yaml.safe_load(prior['text']),state_after=state(run,i+1))
+            result=check_protocol.dispatch(values,environment,stopped,command)
+            events=[dict(event,stage=i) for event in result['events']]
             run['events'].extend(events)
             expected={n['identifier'] for n in values['operations']}
-            if result.returncode or {e['node'] for e in events if 'node' in e}!=expected:
+            if not result["passed"] or {e['node'] for e in events if 'node' in e}!=expected:
                 return 'Failed'
-            actual=yaml.safe_load((home/'state.yml').read_text())
+            actual=result['state']
             checkpoint(run,i+1,actual)
             update(None,i+1,'Running')
     return 'Passed'
@@ -179,6 +164,10 @@ def api(space,role,actor,body):
         records=history(folder)
         data=dict(versions=VERSIONS,records=records,stages=deploy_plan.STAGES)
         if body is None:
+            data['books']=maintenance_lab.BOOKS
+            data['branches']=history(folder/'branches')
+            for b in data['branches']:
+                b['editable']=b.pop('owner',None)==digest(actor) and role=='engineer'
             data['schema']={d:pipeline_fields.schema(d=='apsara') for d in ['public','apsara']}
             previews={}
             with connect(space.database) as db:
@@ -214,6 +203,10 @@ def api(space,role,actor,body):
             return data
         if role!='engineer':
             raise PermissionError()
+        if 'action' in body:
+            if folder in RUNNING or (space.folder/'.maintenance').exists():
+                raise Conflict()
+            return maintenance_lab.branch(body,records,actor,guard.baseline(),folder/'branches',save)
         overrides=body.get('inputs')
         if ('inputs' in body and type(overrides) is not dict) or set(body)-{'inputs'}!={'plan','target','provider','fault','version','retry','workers'}:
             raise ValueError()
@@ -238,8 +231,6 @@ def api(space,role,actor,body):
             raise Conflict()
         gate=plan['gate']
         guard.admit('Simulation',gate)
-        if provider=='Local' and ('appliance' in gate['environment'] or gate['environment'].get('image')):
-            raise Conflict()
         baseline=item['workers']
         if overrides is not None:
             item['inputs']=pipeline_fields.project(item,overrides)

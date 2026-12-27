@@ -31,7 +31,7 @@ def races(request, space, limit, wait_for, finished):
 
     def assess(rows):
         data = dict(plan=dict(multi, targets=rows), inventory=view["inventory"]["digest"])
-        return request("assess-plan", "engineer", data)["planning"]["history"][0]
+        return next(r for r in request("assess-plan", "engineer", data)["planning"]["history"] if [t["name"] for t in r["targets"]]==[t["name"] for t in rows])
 
     def approve(row):
         frozen = request("freeze-install", "engineer", dict(digest=row["digest"]))["planning"]["reviews"][0]
@@ -90,7 +90,8 @@ def races(request, space, limit, wait_for, finished):
     full = assess(targets)
     assert not full["blocked"] and full["monthlyFen"] <= 8000000
     limit(8000000)
-    key = approve(full)
+    request("freeze-install","engineer",dict(digest=full["digest"]),409)
+    key = approve(assess(targets[3:4]))
     with patch.object(execution, "run_play", return_value="Timed out"):
         request("run-install", "engineer", key)
         failed = wait_for("north", finished)["planning"]

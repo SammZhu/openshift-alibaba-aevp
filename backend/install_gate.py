@@ -36,7 +36,7 @@ def manifest(db, space, key, now):
     inventory = p.latest(db)
     row = db.execute("SELECT inventory,request,result FROM assessments WHERE digest=%s", (key,)).fetchone()
     check(row and inventory and inventory[3] and inventory[0] == row[0] == digest(inventory[2]))
-    check(len(row[2]["targets"]) == 1)
+    check(len(row[2].get("targets", [])) == 1)
     p.check_inventory(inventory[2], space.account, now)
     fresh = cloud_read.collect(cloud_read.Catalog(space.account), space.account, now)
     p.check_inventory(fresh, space.account, now)

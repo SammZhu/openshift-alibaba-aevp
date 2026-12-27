@@ -110,6 +110,16 @@ def handle(conn, request):
             checked_tools()
             return releases()
         return api.exchange(api.EE, request, timeout=40)
+    if request.get("op")=="pipeline-check-v1":
+        import check_protocol
+        check_protocol.verify(request["fields"])
+        if IS_EE:
+            checked_tools()
+            api.require(set(request)=={"op","fields"})
+            return execute(conn,request["fields"])
+        api.require(set(request)=={"op","binding","fields"} and request["binding"]==handle(conn,{"op":"probe"}))
+        return api.exchange(api.EE,dict(op=request["op"],fields=request["fields"]),timeout=70,
+                            stopped=lambda:bool(select.select([conn],[],[],0)[0]))
     check = request == {"op": "probe"}
     if not check:
         fields = request["fields"]

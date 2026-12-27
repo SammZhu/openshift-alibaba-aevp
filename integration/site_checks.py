@@ -204,11 +204,16 @@ def exercise_site(space,page,login,request,body,private_body):
         request("site-review","reviewer",dict(report,approval=report["signature"]),409)
         request("site-review","reviewer",report,409,account="south")
         login("reviewer")
-        page.locator('[data-deploy=site]').click()
+        page.locator("nav [data-tab=planning]").click()
+        page.get_by_text("现场授权与双签验收",exact=True).click()
         page.locator("#siteFile").set_input_files(dict(name="review.json",mimeType="application/json",buffer=json.dumps(report).encode()))
         with page.expect_response("**/site-review") as response:
             page.locator('[data-deploy=siteReview]').click()
         assert response.value.ok
+        page.locator('#console[aria-busy="false"]').wait_for()
+        closed=page.locator('details:not([open]) > summary').filter(has_text="现场授权与双签验收")
+        if closed.count():
+            closed.click()
         page.get_by_text("已复核 9 项双签证据",exact=False).first.wait_for()
         page.locator("#logout").click()
         request("site-review","reviewer",report,409)

@@ -53,6 +53,46 @@ class TestAutomation(unittest.TestCase):
             self.assertIn('site-apsara.yml' if private else '07-install-cluster-agent.yml',jobs)
             self.assertNotIn('01-prepare-iso.yml',jobs)
 
+    def test_protocol_boundary(self):
+        import check_protocol as protocol
+        s=dict(target='public-lab',domain='public',completed=5,provider='Local',simulation=True)
+        op=dict(identifier='s5-00',stage=5,playbook='ansible/playbooks/platform-health.yml',variables={})
+        v=dict(simulation=True,target='public-lab',domain='public',stage=5,workers=2,fault=False,
+               pipeline_inputs=dict(cluster_name='public-lab',workers=2),operations=[op],
+               state_before=s,state_after=dict(s,completed=6))
+        packet=protocol.envelope(v)
+        protocol.verify(packet)
+        with self.assertRaises(ValueError):
+            protocol.verify(dict(packet,signature='0'*64))
+        for change in [dict(simulation=False),dict(workers=True),dict(command='id'),
+                       dict(state_after=dict(s,completed=6,target='other')),
+                       dict(operations=[dict(op,playbook='ansible/playbooks/99-teardown.yml')]),
+                       dict(pipeline_inputs=dict(region='{{ name }}'))]:
+            with self.assertRaises(ValueError):
+                protocol.verify(protocol.envelope(dict(v,**change)))
+
+    def test_immutable_copy(self):
+        from maintenance_lab import branch,digest
+        data=dict(target='public-lab',worker_target=2,ccm=True)
+        sha=digest(data)
+        record=dict(target=data['target'],owner=digest('me'),id='abc',snapshots=[dict(data=data,sha=sha)])
+        body=dict(action='save',source='abc',index=0,sha=sha,replicas=4,ccm=False,
+                  book='platform-worker-client',option='renew')
+        with TemporaryDirectory() as path:
+            def submit(actor='me',**override):
+                branch(dict(body,**override),[record],actor,{},Path(path),save)
+            for change in [dict(actor='other'),dict(sha=''),dict(action='check')]:
+                with self.assertRaises(Conflict):
+                    submit(**change)
+            for change in [dict(replicas=0),dict(option='destroy'),dict(target='other')]:
+                with self.assertRaises(ValueError):
+                    submit(**change)
+            submit()
+            copy=history(Path(path))[0]
+            self.assertEqual(copy['variables'],dict(worker_client_action='renew'))
+            self.assertEqual(copy['data']['worker_target'],4)
+            self.assertEqual(digest(data),sha)
+
     def test_compiler_projection(self):
         wizard=deploy_plan.capabilities()['defaults'][:2]
         for t in wizard:

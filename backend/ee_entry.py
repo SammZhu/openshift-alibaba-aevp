@@ -15,6 +15,11 @@ def run():
     if not data or len(data)>65536 or os.getuid()!=1001:
         raise ValueError()
     fields = json.loads(data)
+    if fields.get("op")=="pipeline-check-v1":
+        sys.path.insert(0,"/opt/check")
+        import check_protocol
+        print(json.dumps(check_protocol.execute(fields,["/opt/ee/bin/ansible-playbook"])),flush=True)
+        return 0
     single = fields.pop("lite_step",False)
     if type(single) is not bool:
         raise ValueError()

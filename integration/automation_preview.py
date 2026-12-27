@@ -12,7 +12,7 @@ def render(out,data):
       return replay
     }
 """+script[b:]
-    data={k:data[k] for k in ['schema','records','versions','mappings','stages']}
+    data={k:data[k] for k in ['schema','books','branches','records','versions','mappings','stages']}
     data['previews']={}
     data['progress']={}
     data['executionEvents']={}

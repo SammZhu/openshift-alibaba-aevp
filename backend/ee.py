@@ -47,6 +47,9 @@ def run(image, arch, fields, stopped, update):
                     if stopped() or time.monotonic() >= deadline:
                         return "Cancelled" if stopped() else "Timed out"
             result = json.loads(output)
+            if fields.get("op")=="pipeline-check-v1":
+                check(child.returncode==0 and not stopped() and result["op"]==fields["op"])
+                return result
             n = result["completed"]
             check(type(n) is int and fields["checkpoint"] <= n <= 6 and result["simulation"] is True
                   and result["intent"] == fields["intent"])

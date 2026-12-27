@@ -45,8 +45,12 @@ AEVP_DESK_TEST="$PWD/.ansible/preview" ansible-playbook -i localhost, portal.yml
 
 ### 运行边界
 
-Standalone 直连模式支持固定 Local 调试脚本。独立 EE 和 Lite Appliance 缺少该脚本的专用执行协议，页面禁用 Local 调试，服务端拒绝请求。现有部署继续走各自的执行边界。不得改用宿主机命令绕过 EE。调试状态不会回填安装批次。模拟 AAP 使用项目自己的 mock_workflows 表，教学目标引用已复算的计划，不更新安装预算与审批。运行中断后保留最后一份已写入快照。只允许针对指定模拟故障创建续检副本。
+Local 直连、独立 EE 和 Lite Appliance 均使用 pipeline-check-v1。独立 EE 通过标准输入收包，Lite 由引擎经本地套接字转交 EE。升级时同步更新三端代码与 automation 下的 probe.yml、events.py、versions.json。协议对比文件摘要，仅接受模拟请求与白名单操作。摘要用于检查版本一致性，不能证明发行身份。缺少匹配的执行端时检查失败，禁止回退宿主机。调试状态不会回填安装批次。模拟 AAP 使用项目自己的 mock_workflows 表，教学目标引用已复算的计划，不更新安装预算与审批。运行中断后保留最后一份已写入快照。只允许针对指定模拟故障创建续检副本。
 
 浏览器回放文件只从隔离测试中产生，内嵌教学记录，不保存令牌或真实访问地址。可切换记录、角色视图、阶段、参数及快照。写入及重试入口在回放模式中不发起请求。
 
 公有云模板中 ccm_enabled 是注释示例，worker_instance_type 的覆盖顺序见 playbooks/12-capa-machinedeployment.yml。表单展示 Portal 选定值，不推断现场默认值。上游若新增输入，需重新核对变量及约束后扩展白名单。
+
+### 单集群维护
+
+工程师在运行记录选取本人隔离检查，在 state.yml 查看 R0–R6，再到单集群维护选择来源快照。可调整 worker_target（1–9）和 ccm 开关，保存为独立副本。检查需要通过的 R6。platform-health 只读，platform-worker-client 的 worker_client_action 支持 inspect、create、renew、rotate，platform-regression 的 regression_mode 支持 inspect、live、recover。即使选择 live，也只用固定 Local 探针检查输入，不执行上游变更。复核员只读，安装批次和原快照保留。历史列表最多显示最近 24 条。

@@ -353,7 +353,7 @@ async function deploymentAction(b){
     const raw=await file.text()
     const reviewer=model?.role==='reviewer'
     const action=cmd==='siteReview'?'site-review':cmd==='usage'?(reviewer?'site-release':'site-usage'):(reviewer?'site-authorization':'site-progress')
-    if(model===before&&siteMode&&tab==='deploy')return request(action,raw)
+    if(model===before&&((siteMode&&tab==='deploy')||(reviewer&&tab==='planning'&&p.site.trusted)))return request(action,raw)
     return
   }
   if(cmd==='new'){
