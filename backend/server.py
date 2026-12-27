@@ -1,5 +1,6 @@
 """Loopback-only AEVP demo API. Explicit static paths, local sessions, bearer verification or synthetic SSO."""
 import portal_otp
+import review_log
 import multi_delivery
 import acm_review
 import identity_review
@@ -307,7 +308,7 @@ class Workspace:
                 plan = bootstrap.execute(db, self.account, action, data, validators)
                 if self.mirror:
                     self.mirror.reconcile(bootstrap.documents(self.account, plan))
-            return
+            return plan
         repo = self.repository
         if action == "delivery-lab":
             check(set(data) == {"sample","op","version","head"} and data["sample"] in TARGETS and data["op"] != "merge")
@@ -831,9 +832,10 @@ class Handler(BaseHTTPRequestHandler):
                         with connect(workspace.database) as db:
                             maintenance.authorize(db, workspace, action)
                     if action=="multi":
-                        workspace.multi.handle(role,actor,data)
+                        review_log.decide(workspace,action,data,actor,lambda: workspace.multi.handle(role,actor,data),write)
                     else:
-                        submitted = workspace.handle(action, data, server.validators, actor)
+                        submitted = review_log.decide(workspace, action, data, actor,
+                            lambda: workspace.handle(action, data, server.validators, actor), write)
             if action != "task-drill":
                 workspace.worker.wake.set()
         elif self.path == "/api/v1/transfer":
@@ -898,6 +900,19 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
         result = workspace.snapshot(role, actor)
+        if role == "reviewer":
+            index = review_log.read(workspace)
+            for item in index["open"].values():
+                item["self"] = item["author"] == actor
+                item["author"] = item["author"][:12]
+            result["reviewIndex"] = index
+            if account == "north" and getattr(server, "monitor_enabled", False):
+                live = ops_alerts.process()["live"]
+                result["reviewAlerts"] = review_log.alert_summary(live, time.time())
+            for item in result["planning"]["reviews"]:
+                item["self"] = item["author"] == actor
+            if result["repository"]["proposal"]:
+                result["repository"]["proposed"] = workspace.repository.counts("proposal")
         if self.path == "/api/v1/review-cluster" and self.command == "POST":
             result["reviewTaskId"] = submitted
         if role == 'engineer':

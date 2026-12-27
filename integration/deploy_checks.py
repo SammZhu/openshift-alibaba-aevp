@@ -34,7 +34,7 @@ def exercise(page, server, request, keys, wait_for, finished):
     def login(role):
         page.locator("#key").fill(keys["north"][role])
         page.locator("#login").click()
-        page.locator("nav [data-tab=deploy]").click()
+        page.locator("nav [data-tab=inbox]" if role=="reviewer" else "nav [data-tab=deploy]").click()
 
     def send(action, selector=None):
         with page.expect_response("**/"+action) as result:
@@ -89,7 +89,8 @@ def exercise(page, server, request, keys, wait_for, finished):
     request("approve-install","engineer",payload,403)
     page.locator("#logout").click()
     login("reviewer")
-    send("approve-install", f'[data-action=approve-install][data-value="{frozen}"]')
+    page.locator(f'[data-ref="{frozen}"]').click()
+    send("approve-install","dialog [data-yes]")
     request("run-install","engineer",payload,409)
     request("run-deployment","reviewer",payload,403)
     request("run-deployment","engineer",payload,409,"south")

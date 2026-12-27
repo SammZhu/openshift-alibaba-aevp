@@ -295,3 +295,34 @@ details[open]>summary.acrow span:last-child:after{content:'−'}
 #pairQR{max-width:100%;image-rendering:pixelated}
 @media(max-width:1080px){.authBox{grid-template-columns:1fr}}
 @media(max-width:520px){#signin .panel{padding:20px}#rolePicker span{font-size:12px}}
+
+/* Reviewer-only management surface */
+.reviewShell .rvTiles,.reviewShell .rvGrid{display:grid;gap:16px;margin-bottom:18px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.reviewShell .rvGrid{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}
+.reviewShell .rvTiles button{text-align:left;white-space:normal;padding:20px 16px;border-radius:14px;background:white;overflow-wrap:anywhere}
+.reviewShell .rvTiles span{display:flex;align-items:center;gap:8px;font-size:14px}
+.reviewShell .rvTiles strong{display:block;font-size:clamp(18px,1.8vw,30px);margin:12px 0 6px;letter-spacing:-.6px}
+.reviewShell .rvTiles button:first-child{background:linear-gradient(130deg,#113760,#036978);color:white}
+.reviewShell .rvTiles button:first-child small{color:#d4f1ff}
+.reviewShell .rvTiles button:hover{border-color:#1775cc;box-shadow:0 3px 12px #23497513}
+.reviewShell .rvPanel{margin:0;min-width:0;padding:22px;overflow-wrap:anywhere}
+.reviewShell .rvPanel h2{font-size:18px;margin:0 0 8px}
+.reviewShell .rvLine{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #e3ebf5;padding:16px 0}
+.reviewShell .rvLine button{flex:none;color:#125cba}
+.reviewShell .rvLine p,.reviewShell .rvPanel>p{font-size:14px;color:#496582;margin:5px 0 9px}
+.reviewShell .rvLinks{padding-top:14px;border-top:1px solid #e3ebf5}
+.reviewDialog{border:0;border-radius:18px;padding:28px;width:min(720px,94vw);color:#143151;max-height:90vh;overflow:auto;overflow-wrap:anywhere}
+.reviewDialog::backdrop{background:#0e274877}
+.reviewDialog h1{margin:18px 0 8px}
+.reviewDialog textarea{width:100%;display:block;padding:12px;font:inherit;border:1px solid #bed1e5;border-radius:8px;margin:8px 0 16px}
+.reviewDialog label{display:block;margin-top:20px}
+.reviewDialog .row{justify-content:flex-end}
+.reviewDialog .rvWarning{background:#fff5e5;color:#875018;padding:12px;border-radius:9px;margin:16px 0}
+.reviewDialog pre{white-space:pre-wrap;word-break:break-word}
+@media(max-width:1150px){.reviewShell .rvTiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:750px){.reviewShell .rvTiles{grid-template-columns:repeat(2,minmax(0,1fr))}.reviewShell .rvGrid{grid-template-columns:1fr}}
+#console .reviewShell .rvTiles button{display:block;min-width:0}
+#console .reviewShell .rvTiles strong{white-space:nowrap;font-size:clamp(17px,1.55vw,27px)}
+#console .reviewShell .rvTiles small{display:block}
+#console .reviewShell aside nav button{padding-block:7px}
+#console .reviewShell aside .cap{margin-top:9px}

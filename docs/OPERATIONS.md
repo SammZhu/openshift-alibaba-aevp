@@ -834,3 +834,15 @@ AEVP_OTP_TEST="$PWD/.ansible/otp-preview" ansible-playbook -i localhost, portal.
 二维码生成使用随源码附带的 Project Nayuki qrcodegen 1.8.0，MIT 许可见 backend/qrcodegen.py。运行时不访问外部二维码服务。
 
 现有教学节点的 ansible/dr/job.yml 在生成新批次时要求归档命令排除 ./web/sessions.json 和 ./web/.login。若节点模板不匹配，先检查模板，禁止跳过断言。业务归档不恢复手机绑定，重建实例请通过本机应急身份重新绑定。历史副本不随主实例升级。
+
+### 复核员管理工作台
+
+使用原登录入口。工程师进入运维总览，复核员进入管理总览。待我审批汇总有效安装计划、平台计划、应用副本、批量发布及租户恢复验证。介质、环境、保管与退役仍从对应入口复核，单独计数。监控只展示主实例已触发的严重、紧急告警摘要。离线样例、监控未接入或过期均有标记。
+
+点「复核」检查目标、摘要、影响和可用的技术明细。批准安装计划后仍须工程师确认。副本审批会合并 Git 变更，批准恢复验证会启动隔离验证。可填 200 字以内单行意见，勿填凭据。关闭不提交。审批历史显示项目本机最近 100 条工作台决策，不补录升级前的历史，专项流程以原记录为准。决策与索引分步写入，如响应异常先刷新核对原记录，不要直接重试。
+
+按本章 FreeOTP 隔离测试说明准备 PostgreSQL、Chrome 和项目测试依赖。仅使用独立测试库，避免与其他测试共用截图目录。
+
+```sh
+AEVP_DESK_TEST="$PWD/.ansible/preview" ansible-playbook -i localhost, portal.yml -e portal_action=test
+```

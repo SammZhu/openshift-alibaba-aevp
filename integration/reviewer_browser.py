@@ -1,0 +1,91 @@
+"""Review isolated tenant snapshots using two separate Chrome contexts."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+
+def exercise(server, keys, request, out):
+    out=Path(out)
+    out.mkdir(parents=True,exist_ok=True)
+    budget=request()["planning"]["budget"]
+    request("set-budget","engineer",dict(version=budget["version"],monthlyFen=8000000),403)
+    request("set-budget","reviewer",dict(version=budget["version"],monthlyFen=8000000))
+    p=request("collect-inventory","engineer",{})["planning"]
+    for slot in ("public-lab/lab","apsara-lab/lab"):
+        r=next(x for x in p["references"] if x["slot"]==slot)
+        request("issue-reference","reviewer",dict(slot=slot,version=r["version"]))
+    wizard=dict(hubMode="isolated",clusters=p["wizard"]["defaults"][:2])
+    for target in wizard["clusters"]:
+        target["version"]="4.20.50"
+    h=request("plan-deployment","engineer",dict(inventory=p["inventory"]["digest"],wizard=wizard))["planning"]["history"][0]
+    r=request("freeze-install","engineer",dict(digest=h["digest"]))["planning"]["reviews"][0]
+    ref=dict(digest=r["digest"])
+    request("approve-install","engineer",ref,403)
+    request("run-deployment","reviewer",ref,403)
+    request("backup","reviewer",{},403)
+    request("register","reviewer",dict(name="public-lab"),403)
+    components={"fleet":"OCM","delivery":"ArgoCD","automation":"AWX"}
+    plan=request("discover","engineer",dict(scenario="ready",selection={
+        k:dict(provider=v,strategy="Existing") for k,v in components.items()}))["platform"]["plan"]
+    assert plan["phase"]=="AwaitingApproval",plan["blockers"]
+    request("accept-plan","engineer",dict(digest=plan["digest"]),403)
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(channel="chrome")
+        errors=[]
+        def login(role):
+            page=browser.new_page(viewport={"width":1440,"height":980})
+            page.set_default_timeout(5000)
+            page.on("pageerror",lambda e:errors.append(str(e)[:120]))
+            page.goto(server.origin)
+            page.click("#useToken")
+            page.click("[data-login-role="+role+"]")
+            page.fill("#key",keys["north"][role])
+            page.click("#login")
+            page.wait_for_selector("nav",timeout=6000)
+            assert page.evaluate("model.role")==role
+            return page
+        engineer=login("engineer")
+        assert engineer.locator("nav [data-tab=deploy]").count()==1 and not engineer.locator(".reviewShell").count()
+        engineer.screenshot(path=str(out/"engineer.png"))
+        page=login("reviewer")
+        assert not page.locator("nav [data-tab=deploy],nav [data-tab=quick]").count()
+        def snap(name):
+            page.screenshot(path=str(out/(name+".png")))
+        snap("overview")
+        page.click("[data-case='0']")
+        assert "public-lab" in page.inner_text("dialog")
+        page.fill("textarea","双域授权及预算已核对，仅批准离线演练。")
+        snap("detail")
+        page.click("[data-close]")
+        assert request()["planning"]["reviews"][0]["state"]=="Pending"
+        def decide(i,action,note,which):
+            page.click("[data-case='"+str(i)+"']")
+            page.fill("textarea",note)
+            with page.expect_response("**/"+action) as res:
+                page.click("[data-"+which+"]")
+            assert res.value.ok,(action,res.value.status)
+            page.get_by_text(note,exact=True).first.wait_for()
+        decide(0,"approve-install","双域授权及预算已核对，仅批准离线演练。","yes")
+        assert request()["planning"]["reviews"][0]["state"]=="Approved"
+        page.click("nav [data-tab=inbox]")
+        decide(0,"reject-plan","请补充组件变更说明后重新送审。","no")
+        assert request()["platform"]["plan"]["phase"]=="Rejected"
+        snap("history")
+        page.reload()
+        page.wait_for_selector("#key",state="attached")
+        history=request(role="reviewer")["reviewIndex"]["history"]
+        assert [x["action"] for x in history[:2]]==["reject-plan","approve-install"]
+        assert "reviewIndex" not in request(role="engineer")
+        page.close()
+        page=login("reviewer")
+        page.click("nav [data-tab=decisions]")
+        page.get_by_text("请补充组件变更说明后重新送审。",exact=True).wait_for()
+        page.click("nav [data-tab=capacity]")
+        snap("budget")
+        for name in page.locator("nav button").evaluate_all("bs=>bs.map(b=>b.dataset.tab)"):
+            page.click('nav [data-tab="'+name+'"]')
+            assert page.evaluate("tab")==name and not errors,(name,errors)
+        page.click("nav [data-tab=overview]")
+        page.set_viewport_size({"width":390,"height":844})
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        assert not errors,errors
+        browser.close()

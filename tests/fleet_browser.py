@@ -263,8 +263,9 @@ with sync_playwright() as pw:
     send("plan-deployment","[data-deploy=assess]")
     review=send("freeze-install","[data-deploy=freeze]")["reviews"][0]
     login("reviewer")
-    nav("deploy")
-    send("approve-install",'[data-action=approve-install][data-value="'+review["digest"]+'"]')
+    nav("inbox")
+    click('[data-ref="'+review["digest"]+'"]')
+    send("approve-install","dialog [data-yes]")
     login("engineer")
     nav("deploy")
     send("confirm-deployment")
