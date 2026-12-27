@@ -1,5 +1,7 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+[全局搜索与数据列表](docs/OPERATIONS.md#全局搜索与数据列表) · 双角色共用查询入口。
+
 [复核员管理工作台与隔离验收](docs/OPERATIONS.md#复核员管理工作台) · 工程师沿用运维总览。
 
 [FreeOTP 离线教学登录与应急恢复](docs/OPERATIONS.md#freeotp-离线教学登录) · 仅适用于主教学实例的 north 工程师和复核员。

@@ -131,6 +131,7 @@ async function logout(){
   clearLogin()
 }
 function clearLogin(){
+  window.portalLists?.reset()
   custodyView=false;cuRecords=[];cuSelected='';cuStep=0
   identityPage=0;identityName='';identityScene=null;reviewFocus='';tvPage=tvScene=0;tvQuery=tvTarget=tvId=''
   sessionSequence++;renewal=null;checking=false;activityDue=false
@@ -1515,6 +1516,7 @@ function render(){
     '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+title+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
     '<button data-refresh>刷新数据</button></div>')+(reviewing&&deskPages[tab]?deskPages[tab]():({security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())+'</article></main></div>'
+  window.portalLists?.mount()
   mountMediaLab().catch(e=>notify(e.message))
   mountIdentity()
   mountGroupCenter().catch(e=>notify(e.message))

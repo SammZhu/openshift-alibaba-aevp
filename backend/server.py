@@ -551,6 +551,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/media-center.js": ("backend/media-center.js","text/javascript; charset=utf-8"),
                   "/deploy.js": ("backend/deploy.js", "text/javascript; charset=utf-8"),
                   "/wizard.js": ("backend/wizard.js", "text/javascript; charset=utf-8"),
+                  "/explorer.js": ("backend/explorer.js","text/javascript; charset=utf-8"),
                   "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
                   "/theme.css": ("src/theme.css", "text/css; charset=utf-8"),
                   "/console.css": ("backend/console.css", "text/css; charset=utf-8")}
@@ -664,6 +665,15 @@ class Handler(BaseHTTPRequestHandler):
                         leases.otp.discard(other)
             return self.reply(status, result)
         workspace = server.spaces[account]
+        if self.path == "/api/v1/explorer":
+            import explorer
+            if role not in ("engineer","reviewer") or self.command != "POST":
+                raise PermissionError()
+            size=int(self.headers.get("Content-Length","0"))
+            check(0<size<=131072 and self.headers.get_content_type()=="application/json")
+            body=json.loads(self.rfile.read(size),object_pairs_hook=planning.unique)
+            security=otp.view(role, token not in leases.otp) if enabled and leased else None
+            return self.reply(200,explorer.query(body,check,workspace,DEMO_FLEET,actor,role,server,security))
         if self.path in ("/api/v1/media-lab","/api/v1/media-lab.zip","/api/v1/media-manifest.zip"):
             export=self.path.endswith(".zip")
             cmd=None

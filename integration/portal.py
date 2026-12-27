@@ -787,7 +787,13 @@ def tests():
 
 
 try:
-    if os.getenv("AEVP_DESK_TEST"):
+    if os.getenv("AEVP_LIST_TEST"):
+        from list_browser import exercise
+        from server import BrowserSessions, portal_otp
+        server.leases = BrowserSessions()
+        server.otp = portal_otp.TeachingOTP(lab)
+        exercise(server,keys,request,os.environ["AEVP_LIST_TEST"])
+    elif os.getenv("AEVP_DESK_TEST"):
         from reviewer_browser import exercise
         from server import BrowserSessions, portal_otp
         server.leases = BrowserSessions()

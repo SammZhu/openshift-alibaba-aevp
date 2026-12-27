@@ -846,3 +846,15 @@ AEVP_OTP_TEST="$PWD/.ansible/otp-preview" ansible-playbook -i localhost, portal.
 ```sh
 AEVP_DESK_TEST="$PWD/.ansible/preview" ansible-playbook -i localhost, portal.yml -e portal_action=test
 ```
+
+## 全局搜索与数据列表
+
+工程师、复核员登录后，从页头进入「数据列表」查看当前模块，或用「全局搜索」及 Ctrl/⌘ K 搜索授权范围内的摘要。空格分隔多个关键词，需全部命中。点击表头排序，可选每页 10、20、50、100 条并输入页码。云域、地域、集群、命名空间、应用、状态逐级缩小选项。部分记录没有地域或命名空间，筛选后会排除这些记录。时间按 UTC 显示。
+
+点击对象查看编号与说明，按同一集群或编号下钻，再返回原查询。当前网页内按模块记忆最近成功查询，重置可清除当前条件。退出、重载浏览器后清空。翻页保留勾选，切换范围或刷新会清空选择。勾选最多 500 条批量核对或导出 JSON，未选时只导出本页。导出仅含列表摘要，不含原始日志、凭据或签名证据。工程师可在集群分组中预览并提交批量调整，沿用原有版本冲突检查。复核员可从匹配当前待办编号的详情进入逐项复核。
+
+原有专业页面保留，统一列表是独立查询视图。任务审计读全表，巡检取现有接口的最近 40 条，监控摘要仅在启用监控的主实例展示。服务端按请求读取并排序，适用范围需结合数据规模实测。参照 FreeOTP 隔离测试准备 Chrome、PostgreSQL 及测试依赖，仅在临时测试环境执行。
+
+```sh
+AEVP_LIST_TEST="$PWD/.ansible/preview" ansible-playbook -i localhost, portal.yml -e portal_action=test
+```
