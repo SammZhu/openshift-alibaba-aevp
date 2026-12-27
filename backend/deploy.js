@@ -669,7 +669,7 @@ function media(){
       '<small>预警 '+stamp(r.warnAt)+'　退役 '+stamp(r.retireAt)+'<br>仓库摘要 '+(mirror?esc(mirror.digest.slice(0,23))+'…':'未提供')+'</small></section>'
   }).join('')
   const candidates=m.discoveries.filter(x=>x.arch===mediaArch)
-  return '<div id=mediaV2></div><details id=rawMedia><summary>正式介质库存、共享容量与清理、兼容性矩阵及更新说明</summary><section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入安装向导 →</button></div>'+
+  return '<div id=mediaV2></div><details id=rawMedia'+(document.getElementById('rawMedia')?.open?' open':'')+'><summary>正式介质库存、共享容量与清理、兼容性矩阵及更新说明</summary><section class="panel"><div class="space"><h2>'+state[m.status]+'</h2><button data-tab="deploy">进入安装向导 →</button></div>'+
     '<p>目录到期 '+stamp(m.expires)+' · 工具运行架构 '+esc(w.gate.environment?.arch||'待核对')+' · 仅离线演练</p>'+
     '<small>签名报告　镜像 '+esc(w.gate.reports.images.status)+'　完整载荷 '+esc(w.gate.reports.payload.status)+'　·　仓库检查仅覆盖清单与平台配置。</small></section>'+
     storagePanel()+poolPanel(model.planning.mediaStorage.pool)+batchPanel(model.planning.mediaStorage.batch)+'<section class="panel"><h2>兼容性矩阵</h2><p>本地准入策略 · CAPI '+esc(p.capa.tag)+' · CSI '+esc(p.csi.tag)+' · CCM '+esc(p.ccm)+'</p>'+

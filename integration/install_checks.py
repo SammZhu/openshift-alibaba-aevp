@@ -111,6 +111,7 @@ def exercise(request, server, plan, imported, wait_for, finished):
     done = wait_for("north", finished)
     assert done["queue"][0]["phase"] == "Succeeded", done["queue"][0]
     assert request("run-install", "engineer", key)["queue"] == done["queue"]
+    assert request()["planning"]["reserved"]["active"] == 0
     limit(cost+1)
     request("run-install", "engineer", key, 409)
     from reservation_checks import races

@@ -55,6 +55,7 @@ with sync_playwright() as pw:
         p=send("workspace","#login")
         assert not p["external"] and p["wizard"]["releases"]["4.20.50"]==("CatalogOnly" if args.lab_port else "Ready")
         assert not errors, errors
+        nav("fleet")
         assert page.locator(".cluster").count()==6
         return p
     def shot(name):
@@ -206,6 +207,7 @@ with sync_playwright() as pw:
     click("[data-axis='4']")
     assert "demo" in page.inner_text(".board")
     nav("snapshot")
+    click("#acmCenter + details > summary")
     def capture_review(name):
         if args.screenshots:
             page.locator("article").screenshot(path=str(args.screenshots/(name+".png")))
@@ -214,7 +216,7 @@ with sync_playwright() as pw:
     assert page.locator(".dimensionList span",has_text="未评估").count()==4
     click('[data-dimension="4"]')
     assert "CPU" in page.inner_text(".assessment")
-    page.get_by_role("button",name="apsara-dev",exact=True).click()
+    page.locator(".acmReview").get_by_role("button",name="apsara-dev",exact=True).click()
     assert "apsara-dev" in page.inner_text(".assessment")
     assert "未评估" in page.locator("[data-dimension='0']").inner_text()
     page.select_option('[data-compare="1"]',label="public-lab")

@@ -44,7 +44,8 @@ def enqueue(db, kind, target, key, payload):
     if old:
         if (kind, target, payload) != old[1:]:
             raise Conflict()
-        return old[0]
+        # Only review callers need the existing ID. Replays must not reserve capacity again.
+        return old[0] if kind == "Review" else None
     if db.execute("SELECT count(*) FROM executions WHERE phase IN ('Queued','Running','Cancelling')").fetchone()[0] >= 20:
         raise Conflict()
     ident = secrets.token_hex(12)

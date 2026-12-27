@@ -4,7 +4,7 @@ async function mountMediaLab(){
  if(!host)return
  const root=host.attachShadow({mode:'open'}),wizard=host.id==='media06',p=model.planning,storage=p.mediaStorage,w=p.wizard
  const edit=model.role==='engineer',D=['public','apsara'],names=['public-lab','apsara-lab']
- let s,page=0,scene=0,mode='manual',locked=false
+ let s,page=!wizard&&document.getElementById("rawMedia")?.open?6:0,scene=0,mode='manual',locked=false
  const q=x=>root.querySelector(x),btn=(t,a,primary=false,off=false)=>'<button data-c="'+a+'" class="'+(primary?'primary':'')+'" '+(off?'disabled':'')+'>'+esc(t)+'</button>'
  const line=(a,b)=>'<div class=line><span>'+esc(a)+'</span><strong>'+esc(String(b))+'</strong></div>'
  const tag=(t,c='')=>'<span class="pill '+c+'">'+esc(t)+'</span>'
