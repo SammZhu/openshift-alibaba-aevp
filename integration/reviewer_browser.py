@@ -85,6 +85,34 @@ def exercise(server, keys, request, out):
             page.click('nav [data-tab="'+name+'"]')
             assert page.evaluate("tab")==name and not errors,(name,errors)
         page.click("nav [data-tab=overview]")
+        # Feed a private alert file under the ephemeral test database directory.
+        import json
+        import time
+        import ops_alerts
+        server.monitor_enabled=True
+        ops_alerts.PATH=server.spaces["north"].folder/"test-desk-alerts.json"
+        live=ops_alerts.fresh()
+        now=int(time.time())
+        live.update(heartbeat=now,opsStale=False)
+        def refresh(expected):
+            ops_alerts.PATH.write_text(json.dumps(dict(live=live,drill=ops_alerts.fresh())))
+            with page.expect_response("**/api/v1/workspace") as res:
+                page.click("article [data-refresh]")
+            assert res.value.ok
+            page.locator("#console[aria-busy=false]").wait_for()
+            assert expected in page.inner_text("article")
+        for offset in (120,105,90):
+            ops_alerts.feed(live,3,2,now-offset)
+        refresh("重大告警 · 告警中")
+        assert "PG 阻塞" in page.inner_text("article")
+        ops_alerts.feed(live,3,0,now-60)
+        refresh("重大告警 · 恢复观察")
+        for offset in (30,0):
+            ops_alerts.feed(live,3,0,now-offset)
+        refresh("监控心跳正常")
+        assert "PG 阻塞" not in page.inner_text("article")
+        live["heartbeat"]=now-120
+        refresh("监控心跳过期")
         page.set_viewport_size({"width":390,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert not errors,errors
