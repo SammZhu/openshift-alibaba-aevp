@@ -2,7 +2,28 @@
 window.portalLists=(()=>{
  const history=[]
  const memories={}
- const visited=new Set()
+ let lastTab,viewMode,previousScroll=0,fullTab
+ const listFirst=new Set(['queue','jobs','runs','inbox','decisions','risks','scanCenter'])
+ const visual=new Set(['overview','health','performanceCenter','alertCenter','fleet','snapshot','deploy','security','reports','quick'])
+ const densities=['紧凑','标准','舒适']
+ const sizes=[0,10,20,50,100]
+ function preferences(){
+   const key='portal.layout.1.'+JSON.stringify([model.account,model.role,model.identity?.subjectHash||'',tab])
+   let saved
+   try{saved=JSON.parse(localStorage.getItem(key))}catch{}
+   const prefs={size:sizes.includes(saved?.size)?saved.size:0,density:densities.includes(saved?.density)?saved.density:'标准'}
+   return {...prefs,save(){
+     try{localStorage.setItem(key,JSON.stringify({size:this.size,density:this.density,hidden:[...hiddenColumns[tab]||[]]}))}catch{}
+   },hidden:Array.isArray(saved?.hidden)?saved.hidden:[]}
+ }
+ let resizeTimer
+ window.addEventListener('resize',()=>{
+   clearTimeout(resizeTimer)
+   resizeTimer=setTimeout(()=>inlineView?.resize(),180)
+ })
+ document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&!document.querySelector('dialog[open]'))inlineView?.escape()
+ })
  const route=m=>{
    if(m==='reports')return 'multi'
    if(m==='repository')return 'backups'
@@ -14,6 +35,42 @@ window.portalLists=(()=>{
  const allowed=m=>Array.from(document.querySelectorAll('#console aside nav [data-tab]')).some(b=>b.dataset.tab===route(m))
  let inlineView, destination
  function create(inline=false){
+ const prefs=inline?preferences():null
+ let fitting=false
+ if(inline)hiddenColumns[tab]??=new Set(prefs.hidden.filter(k=>k!=='name'))
+ function escape(){
+   if(!dialog||dialog.hidden)return
+   if(!get('section').hidden)return hide()
+   if(dialog.classList.contains('focusList'))toggleFull()
+ }
+ function toggleFull(){
+   const on=dialog.classList.toggle('focusList')
+   fullTab=on?tab:null
+   if(on)previousScroll=scrollY
+   get('[data-do=full]').textContent=on?'退出全屏':'⛶ 全屏'
+   window.scrollTo(0,on?0:previousScroll)
+   if(!on&&visual.has(tab)){dialog.hidden=true;viewMode=false;window.scrollTo(0,previousScroll);return}
+   resize()
+ }
+ function fit(){
+   const row=get('tbody tr')
+   if(!row||!dialog.offsetWidth)return query.size
+   const footer=get('.xlFoot')
+   const offset=row.getBoundingClientRect().top+scrollY
+   return Math.max(1,Math.min(100,Math.floor((innerHeight-offset-footer.offsetHeight-25)/row.getBoundingClientRect().height)))
+ }
+ function alignHeader(){
+   dialog.style.setProperty('--head-height',get('.xlHead').offsetHeight+'px')
+ }
+ function resize(){
+   if(!inline||!dialog||pending||dialog.hidden||!data)return
+   alignHeader()
+   const n=prefs.size||fit()
+   if(n!==query.size){
+     query.page=Math.floor((query.page-1)*query.size/n)+1
+     query.size=n;load()
+   }
+ }
  const names={platform:'集成组件',health:'实例容器',deploy:'部署目标',capacity:'并发预留',management:'环境修复',performanceCenter:'性能采样',fleet:'集群分组',clusters:'注册身份',multi:'应用实例',jobs:'发布任务',queue:'任务审计',planning:'冻结计划',media:'介质库存',backups:'备份保管',reports:'发布计划',runs:'执行事件',scanCenter:'巡检记录',alertCenter:'监控告警',repository:'主动拉取',inbox:'复核请求',decisions:'审批历史',risks:'风险摘要',security:'本人登录'}
  const columns={name:'对象名称',type:'类型',cloud:'云域',region:'地域',cluster:'集群',namespace:'命名空间',app:'应用',state:'状态',time:'时间 UTC',ref:'关联编号',detail:'说明'}
  const levels=['cloud','region','cluster','namespace','app','state']
@@ -43,7 +100,7 @@ window.portalLists=(()=>{
    return {rows:rows.slice((page-1)*query.size,page*query.size),states,counts:{},options:{state:Object.keys(states)},page,total}
  }
  function remember(){
-   return {tab,inline,query:{...query},top:get('.xlScroll')?.scrollTop||0,y:scrollY,chosen:[...selected]}
+   return {tab,inline,full:dialog.classList.contains('focusList'),query:{...query},top:get('.xlScroll')?.scrollTop||0,y:scrollY,chosen:[...selected]}
  }
  function jump(m,filters){
    if(!allowed(m))return
@@ -62,6 +119,7 @@ window.portalLists=(()=>{
  function reopen(old){resume=old;open(old.query.module,false,old.query)}
  function embed(root,initial){
    resume=initial
+   initial.query={...initial.query,size:prefs.size||initial.query.size}
    open(initial.query.module,false,initial.query,root)
  }
  function reset(){
@@ -88,7 +146,11 @@ window.portalLists=(()=>{
      if(!inline)document.body.append(dialog)
      dialog.innerHTML='<div class="xlHead"><strong>数据列表</strong><span>'+esc(model.account)+'　/　'+esc(roles[model.role])+'</span><input type=search maxlength=128 placeholder="搜索名称、集群、编号或状态" aria-label="检索">'+button('refresh','刷新')+button('reset','重置')+button('close','关闭')+'</div><div class="xlMsg" role=status></div><div class="xlBody"></div><section class="xlSide" hidden></section>'
      if(inline){
+       dialog.dataset.density=prefs.density
+       const full=visual.has(tab)||resume?.full||fullTab===tab
+       dialog.classList.toggle('focusList',!!full)
        get('.xlHead strong').textContent=title(module)
+       get('.xlHead').insertAdjacentHTML('beforeend','<select aria-label="显示密度" class="density">'+opts(densities,prefs.density)+'</select>'+button('full',full?'退出全屏':'⛶ 全屏'))
        get('.xlHead span').remove()
        get('.xlHead').insertAdjacentHTML('beforeend',button('columns','显示列'))
        get('[data-do=close]').remove()
@@ -96,7 +158,7 @@ window.portalLists=(()=>{
      }
      dialog.onclick=e=>{e.stopPropagation();click(e)}
      dialog.onchange=change
-     dialog.onkeydown=e=>{if(inline&&e.key==='Escape')hide()}
+
      dialog.oninput=e=>{
        if(e.target.type!=='search')return
        query.q=e.target.value;query.page=1;if(!inline)clearFilters();else delete query.ref;selected.clear()
@@ -126,6 +188,14 @@ window.portalLists=(()=>{
      if(inline)memories[tab]={...query}
      if(resume?.chosen)selected=new Map(resume.chosen)
      message('');pending=false;paint()
+     if(inline&&!prefs.size&&!fitting&&fit()!==query.size){
+       const n=fit()
+       fitting=true
+       query.page=Math.floor((query.page-1)*query.size/n)+1
+       query.size=n
+       return load()
+     }
+     fitting=false
      if(resume){
        get('.xlScroll').scrollTop=resume.top||0
        if(resume.y!=null)window.scrollTo(0,resume.y)
@@ -149,7 +219,15 @@ window.portalLists=(()=>{
    const cards=inline?'<div class="xlStats">'+[['',Object.values(data.states).reduce((a,b)=>a+b,0)],...Object.entries(data.states)].map(([k,n])=>button('state','<span>'+esc(k||'全部记录')+'</span><b>'+n.toLocaleString()+'</b>','aria-pressed="'+((query.state||'')===k)+'" data-v="'+esc(k)+'"')).join('')+'</div>':''
    const move=module==='fleet'&&model.role==='engineer'
    get('.xlBody').innerHTML=(inline?'':'<div class="xlNav">'+nav+'</div>')+'<div class="xlMain">'+cards+'<div class="xlTools">'+(history.length?button('restore','← 返回上页'):'')+(back.length?button('back','← 返回'):'')+'<strong>'+title(module)+' · '+total.toLocaleString()+'</strong><span>已选 '+selected.size+'</span>'+button('compare','批量核对',selected.size?'':'disabled')+(move?button('move','调整分组',selected.size?'':'disabled'):'')+button('export',selected.size?'导出所选':'导出本页',rows.length?'':'disabled')+(selected.size?button('clear','取消选择'):'')+'</div><div class="xlFilters">'+filters+'</div><div class="xlScroll"><table><thead><tr><th>'+check(-1,rows.length&&rows.every(r=>selected.has(r.id)))+'</th>'+head+'<th>操作</th></tr></thead><tbody>'+lines+'</tbody></table>'+(!total?'<p>没有符合条件的记录，试试重置筛选。</p>':'')+'</div><div class="xlFoot">每页 <select aria-label="每页">'+opts([10,20,50,100],size)+'</select> 条　'+button('prev','上一页',page===1?'disabled':'')+'<input type=number min=1 max="'+max+'" aria-label="页码" value="'+page+'"> / '+max+button('next','下一页',page>=max?'disabled':'')+'</div></div>'
-   if(inline)get('.xlHead [data-do=columns]').fields=available
+   if(inline){
+     alignHeader()
+     get('.xlHead [data-do=columns]').fields=available
+     get('.xlFoot select').innerHTML=sizes.map(n=>'<option value="'+n+'" '+(n===prefs.size?'selected':'')+'>'+(n||'自动 · '+size)+'</option>').join('')
+     const tools=get('.xlTools')
+     tools.querySelector('strong').textContent='共 '+total.toLocaleString()+' 条'
+     if(!selected.size)tools.querySelectorAll('span,[data-do=compare],[data-do=move]').forEach(el=>el.remove())
+     if(prefs.size>=20)tools.insertAdjacentHTML('beforeend',button('prev','‹','aria-label="顶部上一页" '+(page===1?'disabled':''))+'<small>'+page+' / '+max+'</small>'+button('next','›','aria-label="顶部下一页" '+(page===max?'disabled':'')))
+   }
    const box=get('[data-i="-1"]')
    box.indeterminate=!box.checked&&rows.some(r=>selected.has(r.id))
  }
@@ -157,10 +235,14 @@ window.portalLists=(()=>{
    const el=e.target
    if(pending)return
    ++serial
+   if(el.classList.contains('density')){
+     dialog.dataset.density=prefs.density=el.value
+     prefs.save();resize();return
+   }
    if(el.dataset.column){
      const set=hiddenColumns[tab]??=new Set()
      if(el.checked)set.delete(el.dataset.column);else set.add(el.dataset.column)
-     paint();return
+     prefs.save();paint();return
    }
    if(el.type==='checkbox'){
      hide()
@@ -174,7 +256,11 @@ window.portalLists=(()=>{
      const k=el.dataset.k
      query[k]=el.value;query.page=1;selected.clear()
      for(const child of levels.slice(levels.indexOf(k)+1))if(child!=='state')delete query[child]
-   }else if(el.tagName==='SELECT'){query.size=+el.value;query.page=1}
+   }else if(el.tagName==='SELECT'){
+     if(inline){prefs.size=+el.value;prefs.save();query.size=prefs.size||fit()}
+     else query.size=+el.value
+     query.page=1
+   }
    else return
    load()
  }
@@ -214,7 +300,8 @@ window.portalLists=(()=>{
    const {do:a,k,m,i}=b.dataset
    if(a==='close')return dialog.close()
    if(a==='hide'){++serial;return hide()}
-   if(a==='reset'){if(inline)delete hiddenColumns[tab];back=[];return switchTo(fresh(query.module))}
+   if(a==='reset'){back=[];return switchTo({...fresh(query.module),size:query.size})}
+   if(a==='full')return toggleFull()
    if(a==='refresh'){selected.clear();return load()}
    if(pending)return
    const panel=get('section'),r=panel.row
@@ -249,31 +336,31 @@ window.portalLists=(()=>{
        return
      }
      if(a==='sort'){query.desc=query.sort===k?!query.desc:false;query.sort=k;query.page=1}
-     else query.page+=a==='prev'?-1:1
+     else {query.page+=a==='prev'?-1:1;if(inline&&dialog.getBoundingClientRect().top<0)dialog.scrollIntoView()}
      load()
    }catch(err){if(dialog?.isConnected)message(err.message)}
  }
  if(!inline)document.addEventListener('keydown',e=>{
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')&&rolesOK()&&!$('console').hidden){e.preventDefault();open('',true)}
  })
- return {reset,mount,embed,reopen}
+ return {reset,mount,embed,reopen,escape,resize}
  }
  const globalView=create()
  function reset(){
-   globalView.reset();inlineView?.reset();history.length=0;visited.clear();destination=null
+   globalView.reset();inlineView?.reset();history.length=0;lastTab=fullTab=null;destination=null
    for(const k of Object.keys(memories))delete memories[k]
    for(const k of Object.keys(hiddenColumns))delete hiddenColumns[k]
  }
  function mount(){
    globalView.mount()
-   inlineView?.reset()
+   inlineView?.reset();inlineView=null
    if(!['engineer','reviewer'].includes(model.role))return
    const article=document.querySelector('#console main article')
    const dest=destination;destination=null
    const map={overview:model.role==='reviewer'?'inbox':'queue',groups:'fleet',snapshot:'fleet',quick:'platform',reports:'deploy',runs:'deploy'}
    const module=map[tab]||tab
    const start=dest?.inline?{...dest,jump:true}:{query:(memories[tab]?.module===module&&memories[tab])||{module,page:1,size:10,q:'',sort:'time',desc:true}}
-   const host=document.createElement('div')
+   const host=document.createElement('div');host.className='listHost'
    const title=article.querySelector(':scope > .title')
    if(title)title.after(host);else article.prepend(host)
    const menu=document.querySelector('#console aside nav')
@@ -285,23 +372,49 @@ window.portalLists=(()=>{
      toggle.onclick=e=>{e.stopPropagation();toggle.setAttribute('aria-expanded',String(menu.classList.toggle('expanded')))}
      menu.before(toggle)
    }
-   const primary=['queue','groups','clusters','multi','jobs','runs','inbox','decisions','risks','scanCenter','media','backups','planning','management','platform','capacity']
+   if(lastTab!==tab){viewMode=false;fullTab=null}
+   lastTab=tab
+   const isList=listFirst.has(tab),isVisual=visual.has(tab)
    if(['inbox','decisions','risks'].includes(tab)){
      const original=article.querySelector('.rvPanel')
      original?.querySelectorAll('.rvLine').forEach(el=>el.remove())
      if(tab==='decisions')original?.remove()
      else original?.querySelector('h2')?.remove()
    }
-   const show=()=>{
-     visited.add(tab)
-     inlineView=create(true)
-     inlineView.embed(host,start)
+   const controls=document.createElement('div')
+   const show=on=>{
+     if(!on)fullTab=null
+     if(isVisual&&on)previousScroll=scrollY
+     viewMode=on
+     host.hidden=!on
+     article.classList.toggle('viewRecords',on&&!isList&&!isVisual)
+     controls.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===Number(on))))
+     if(!on)return
+     if(!inlineView){
+       inlineView=create(true)
+       inlineView.embed(host,start)
+     }else{
+       if(isVisual)host.classList.add('focusList')
+       inlineView.resize()
+     }
+     if(isVisual){
+       window.scrollTo(0,0)
+       host.querySelector('[data-do=full]').textContent='退出全屏'
+     }
    }
-   if(primary.includes(tab)||dest?.inline||visited.has(tab))show()
-   else {
-     host.innerHTML='<button class="pageToggle">展开关联记录 ↓</button>'
-     host.firstChild.onclick=e=>{e.stopPropagation();show()}
+   if(isVisual){
+     const b=document.createElement('button')
+     b.className='pageToggle';b.textContent='关联记录'
+     b.onclick=e=>{e.stopPropagation();show(true)}
+     ;(title||document.querySelector('.xlLaunch')).append(b)
+   }else if(!isList){
+     controls.className='modeTabs'
+     controls.innerHTML='<button>业务总览</button><button class="pageToggle">数据列表</button>'
+     controls.onclick=e=>{e.stopPropagation();if(e.target.tagName==='BUTTON')show(e.target===controls.lastChild)}
+     host.before(controls)
    }
+   show(isList||!!dest?.inline||viewMode)
+
  }
  return {reset,mount}
 })()

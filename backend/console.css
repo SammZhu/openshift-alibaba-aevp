@@ -381,7 +381,7 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
 .pageList .xlHead strong{margin-right:auto;font-size:18px}
 .pageList .xlHead input[type=search]{background:#f6f9fd;width:min(34vw,345px)}
 .pageList .xlMain{padding:14px 20px}
-.pageList .xlScroll{max-height:410px}
+
 .pageList .xlFilters{display:flex;flex-wrap:wrap;margin:10px 0}
 .pageList .xlFilters select{max-width:210px;flex:1}
 .pageList .xlTools strong{font-size:14px}
@@ -409,4 +409,55 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
  #console aside{height:auto;position:static;padding:8px}
  .pageList .xlTools{gap:5px}.pageList .xlStats b{font-size:18px}
  .pageList .xlFilters select{padding:5px}
+}
+
+/* Business views retain their mounted editors while browsing records. */
+#console .modeTabs{display:flex;gap:14px;border-bottom:1px solid #d4e0ec;margin:4px 0 16px}
+#console .modeTabs button{margin:0;padding:12px 16px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:#496580}
+#console .modeTabs [aria-pressed=true]{color:#135bc5;border-color:#135bc5}
+#console article.viewRecords>:not(.pageList,.modeTabs,.title,.note){display:none!important}
+#console .title .pageToggle{margin:0 0 0 10px}
+#console .title>div:first-child{margin-right:auto}
+#console .pageList{overflow:visible;--row:43px}
+#console .pageList[data-density="紧凑"]{--row:34px}
+#console .pageList[data-density="舒适"]{--row:55px}
+#console .pageList .xlScroll{overflow:visible;max-height:none;flex:none}
+.pageList .xlScroll table{border-collapse:separate;border-spacing:0;table-layout:fixed}
+.pageList .xlScroll th{position:sticky;top:0;z-index:4;background:#eaf2fb;overflow:hidden}
+.pageList .xlScroll :is(th,td):first-child{width:42px}
+.pageList .xlScroll :is(th,td):nth-child(2){width:20%}
+.pageList .xlScroll :is(th,td):last-child{width:90px;right:0}
+.pageList .xlScroll td{height:var(--row);padding:0 8px;box-sizing:border-box}
+.pageList .xlScroll td small{display:none}
+.pageList .xlScroll button[data-do=detail]{max-width:100%;text-overflow:ellipsis;overflow:hidden}
+.pageList .xlStats{margin:0 0 8px}
+.pageList .xlStats button{flex:0 0 auto;min-width:106px;padding:5px 12px;gap:12px}
+.pageList .xlStats b{font-size:16px}
+.pageList .xlMain{padding:10px 16px}
+.pageList .xlHead{padding:12px 16px 0}
+.pageList .xlFilters{margin:6px 0}
+.pageList .xlTools{gap:6px;min-height:36px}
+.pageList .xlTools button{padding:5px 10px}
+.pageList .xlFoot{padding-top:8px}
+#console:has(.focusList:not([hidden])) :is(aside,main>header){display:none!important}
+#console:has(.focusList:not([hidden])) .shell{display:block}
+#console:has(.focusList:not([hidden])) :is(main,article){padding:0;margin:0;max-width:none;width:100%}
+#console article:has(.focusList:not([hidden]))>:not(.focusList){display:none!important}
+#console .pageList.focusList{margin:0;border:0;border-radius:0;min-height:100dvh}
+#console .focusList .xlHead{position:sticky;top:0;z-index:6;background:#123557;color:white;padding:10px 16px}
+#console .focusList th{top:var(--head-height,64px)}
+@media(max-width:900px){
+ .pageList table tr>:nth-child(n+4):nth-last-child(n+3){display:none}
+ .pageList .xlScroll :is(th,td):nth-child(2){width:30%}
+ #console .focusList .xlHead{position:static}
+ #console .focusList th{top:0}
+}
+@media(max-width:600px){
+ .pageList table tr>:nth-child(3):nth-last-child(n+3){display:none}
+ .pageList .xlScroll :is(th,td):last-child{width:65px}
+ #console .pageList .xlHead{gap:4px}
+ #console .pageList .xlHead strong{font-size:15px}
+ #console .pageList .xlHead :is(select,button){font-size:12px;padding:5px}
+ #console .pageList .xlMain{padding:8px}
+ #console .pageList .xlFoot{font-size:12px}
 }

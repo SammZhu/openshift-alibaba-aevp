@@ -150,7 +150,7 @@ def query(body, check, *args):
     page=body.get("page",1)
     sort=body.get("sort","time")
     ids=body.get("ids",[])
-    check(type(size) is int and size in (10,20,50,100) and type(page) is int and page>0)
+    check(type(size) is int and 1 <= size <= 100 and type(page) is int and page>0)
     check(sort in COLUMNS and type(body.get("desc",True)) is bool)
     check(isinstance(ids,list) and len(ids)<=500 and all(isinstance(x,str) for x in ids))
     check(all(isinstance(body.get(k,""),str) and len(body.get(k,""))<=256 for k in FACETS+["module","q","ref"]))

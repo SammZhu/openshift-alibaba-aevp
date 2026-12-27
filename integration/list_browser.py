@@ -48,7 +48,11 @@ def exercise(server,keys,request,out):
         engineer=login("engineer")
         p=engineer
         def visit(page,name):
+            if page.locator('.focusList:visible').count():
+                page.keyboard.press('Escape')
             page.click('nav [data-tab='+name+']')
+            if name in ('multi','fleet','backups','deploy'):
+                page.screenshot(path=out/(page.evaluate('model.role')+'-'+name+'.png'))
             if page.locator('.pageToggle').count():
                 page.click('.pageToggle')
             page.wait_for_selector('.pageList .xlMsg:empty + .xlBody table',timeout=7000)
@@ -58,6 +62,62 @@ def exercise(server,keys,request,out):
             p.wait_for_selector('.pageList .xlMsg:empty + .xlBody tbody tr')
         visit(p,'queue')
         snap('tasks')
+        sel='.pageList .xlFoot select'
+        def count():
+            return p.locator('.pageList tbody tr').count()
+        def verify():
+            ready()
+            assert p.evaluate("document.querySelector('.pageList .xlFoot').getBoundingClientRect().bottom<=innerHeight"),count()
+        verify()
+        n=count()
+        counts=[n]
+        p.set_viewport_size(dict(width=1280,height=760))
+        p.wait_for_timeout(600)
+        verify()
+        assert count()<n
+        snap('small')
+        p.set_viewport_size(dict(width=1440,height=980))
+        p.wait_for_timeout(600)
+        verify()
+        assert count()==n
+        p.select_option('.density','紧凑')
+        verify()
+        assert count()>n
+        snap('compact')
+        counts.append(count())
+        p.select_option('.density','舒适')
+        verify()
+        assert count()<n
+        snap('comfort')
+        counts.append(count())
+        (out/'density.txt').write_text(str(counts))
+        p.select_option('.density','标准')
+        ready()
+        for size in (10,20,50,100):
+            p.select_option(sel,str(size))
+            ready()
+            assert count()==size
+            assert p.evaluate("document.querySelector('.pageList .xlScroll').scrollHeight<=document.querySelector('.pageList .xlScroll').clientHeight+1")
+        p.evaluate('window.scrollTo(0,1050)')
+        p.wait_for_timeout(200)
+        snap('sticky')
+        assert abs(p.locator('.pageList th').first.bounding_box()['y'])<2
+        p.evaluate('window.scrollTo(0,0)')
+        p.click('.pageList [data-do=full]')
+        ready()
+        snap('full')
+        p.evaluate('window.scrollTo(0,1000)')
+        p.wait_for_timeout(150)
+        assert abs(p.locator('.pageList th').first.bounding_box()['y']-p.locator('.pageList .xlHead').bounding_box()['height'])<=1
+        snap('fullsticky')
+        assert not p.locator('aside:visible').count()
+        p.keyboard.press('Escape')
+        assert p.locator('aside:visible').count()
+        visit(p,'jobs')
+        visit(p,'queue')
+        assert p.input_value(sel)=='100'
+        p.select_option(sel,'10')
+        ready()
         p.click('.pageList [data-do=columns]')
         p.uncheck('.pageList [data-column=type]')
         assert not p.locator('.pageList th [data-k=type]').count()
@@ -100,6 +160,15 @@ def exercise(server,keys,request,out):
         p.click('.pageList [data-do=sort][data-k=name]')
         ready()
         assert p.input_value('.pageList .xlFoot input')=='1'
+        visit(p,'multi')
+        p.fill('.pageList input[type=search]','public-lab')
+        ready()
+        p.click('.modeTabs button >> nth=0')
+        assert not p.locator('.pageList:visible').count()
+        p.click('.modeTabs .pageToggle')
+        assert p.input_value('.pageList input[type=search]')=='public-lab'
+        p.click('.pageList [data-do=reset]')
+        ready()
         visit(p,'groups')
         p.check('.pageList tbody input[data-i="0"]')
         p.check('.pageList tbody input[data-i="1"]')
@@ -135,6 +204,8 @@ def exercise(server,keys,request,out):
                 if name in ['multi','risks','platform','groups','decisions']:
                     snap(role+name)
             (out/(role+'.txt')).write_text(str(links))
+        if p.locator('.focusList:visible').count():
+            p.keyboard.press('Escape')
         p.set_viewport_size(dict(width=390,height=844))
         p.evaluate("tab='risks';render()")
         p.wait_for_selector('.pageList table')
