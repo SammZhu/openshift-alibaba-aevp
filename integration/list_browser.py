@@ -17,10 +17,16 @@ def exercise(server,keys,request,out):
     request("group-review","reviewer",dict(op="move"),403)
     request("explorer","reviewer",dict(ids=['forged']),403)
     assert request("explorer","engineer",dict(module="queue"),account="south")["total"]==0
+    request("explorer","reviewer",dict(inline=True,module="runs"),403)
+    assert request("explorer","reviewer",dict(inline=True,module="queue"),account="south")["total"]==0
+    for module in ("queue","jobs","runs"):
+        for sort in ("name","time"):
+            page=request("explorer","engineer",dict(module=module,inline=True,sort=sort,desc=False))
+            assert len(page["rows"])<=20
     times=[]
     for i in range(10):
         start=perf_counter()
-        result=request("explorer","engineer",dict(module="queue",page=i+1,q="lab"))
+        result=request("explorer","engineer",dict(inline=True,module="queue",page=i+1,q="lab"))
         times.append(round((perf_counter()-start)*1000))
         assert result["total"]>=6666 and len(result["rows"])==20
     (out/"timings.txt").write_text(str(times))
@@ -41,81 +47,103 @@ def exercise(server,keys,request,out):
             return page
         engineer=login("engineer")
         p=engineer
-        def wait(page):
-            page.wait_for_selector(".xl .xlMsg:empty + .xlBody tbody tr")
-        def shot(name):
-            wait(p)
+        def visit(page,name):
+            page.click('nav [data-tab='+name+']')
+            if page.locator('.pageToggle').count():
+                page.click('.pageToggle')
+            page.wait_for_selector('.pageList .xlMsg:empty + .xlBody table',timeout=7000)
+        def snap(name):
             p.screenshot(path=out/(name+'.png'))
-        p.keyboard.press("Control+k")
-        wait(p)
-        p.click('[data-m=queue]')
-        shot('overview')
-        p.fill('.xl input[type=search]','public-lab Failed')
-        wait(p)
-        assert p.locator('.xl tbody td span').all_text_contents()==['Failed']*10
-        p.select_option('.xlFoot select','50')
-        wait(p)
-        p.fill('.xlFoot input','3')
-        p.press('.xlFoot input','Enter')
-        p.locator('.xlFoot input').blur()
-        wait(p)
-        p.click('.xl [data-do=close]')
-        p.keyboard.press('Control+k')
-        wait(p)
-        p.click('[data-m=queue]')
-        wait(p)
-        assert p.input_value('.xlFoot input')=='3' and p.locator('.xl tbody tr').count()==50
-        p.click('.xl [data-do=reset]')
-        wait(p)
-        p.check('.xl tbody input[data-i="0"]')
-        p.click('.xl [data-do=next]')
-        wait(p)
-        p.check('.xl tbody input[data-i="1"]')
+        def ready():
+            p.wait_for_selector('.pageList .xlMsg:empty + .xlBody tbody tr')
+        visit(p,'queue')
+        snap('tasks')
+        p.click('.pageList [data-do=columns]')
+        p.uncheck('.pageList [data-column=type]')
+        assert not p.locator('.pageList th [data-k=type]').count()
+        p.check('.pageList [data-column=type]')
+        p.click('.pageList [data-do=hide]')
+        p.click('.pageList [data-v=Failed]')
+        ready()
+        assert p.locator('.pageList tbody td span').all_text_contents()==['Failed']*10
+        p.select_option('.pageList [data-k=cloud] >> nth=0','public')
+        ready()
+        p.select_option('.pageList select[data-k=region]','cn-wulanchabu')
+        ready()
+        p.click('.pageList [data-do=next]')
+        ready()
+        p.check('.pageList tbody input[data-i="0"]')
+        assert p.locator('.pageList tbody td span').all_text_contents()==['Failed']*10
+        snap('filter')
+        p.click('.pageList [data-do=detail] >> nth=0')
+        snap('drawer')
+        p.click('.pageList [data-do=jump][data-m=fleet]')
+        ready()
+        assert p.evaluate("tab")== 'fleet'
+        snap('linked')
+        p.click('.pageList [data-do=restore]')
+        ready()
+        assert p.input_value('.pageList .xlFoot input')=='2'
+        assert p.locator('.pageList tbody input:checked').count()==1
+        snap('return')
+        p.click('.pageList [data-do=next]')
+        ready()
+        p.check('.pageList tbody input[data-i="1"]')
         with p.expect_download() as dl:
-            p.click('.xl [data-do=export]')
+            p.click('.pageList [data-do=export]')
         import json
         assert len(json.loads(dl.value.path().read_text()))==2
-        p.click('.xl [data-do=compare]')
-        p.wait_for_selector('.xlSide h2')
-        shot('compare')
-        p.click('.xl [data-do=hide]')
-        p.select_option('.xl select[data-k=cloud]','public')
-        wait(p)
-        p.select_option('.xl select[data-k=region]','cn-wulanchabu')
-        wait(p)
-        p.select_option('.xl select[data-k=cluster]','public-lab')
-        wait(p)
-        p.click('.xl [data-do=sort][data-k=state]')
-        shot('cascade')
-        p.click('.xl [data-do=detail] >> nth=0')
-        p.click('.xl [data-do=related]')
-        shot('related')
-        p.click('.xl [data-do=back]')
-        wait(p)
-        p.click('[data-m=fleet]')
-        wait(p)
-        p.check('.xl tbody input[data-i="0"]')
-        p.check('.xl tbody input[data-i="1"]')
-        p.click('.xl [data-do=move]')
-        p.fill('.xlSide input','跨云零售')
-        p.click('.xl [data-do=preview]')
-        shot('move')
-        p.click('.xl [data-do=commit]')
-        p.wait_for_selector('.xl td span:text("跨云零售")')
-        p.click('.xl [data-do=close]')
-        p=login('reviewer')
-        p.click('.xlLaunch [data-do=find]')
-        wait(p)
-        p.click('[data-m=fleet]')
-        shot('reviewer')
-        assert not p.locator('[data-do=move],[data-m=runs]').count()
+        p.click('.pageList [data-do=compare]')
+        p.wait_for_selector('.pageList .xlSide h2')
+        snap('compare')
+        p.click('.pageList [data-do=hide]')
+        p.click('.pageList [data-do=sort][data-k=name]')
+        ready()
+        assert p.input_value('.pageList .xlFoot input')=='1'
+        visit(p,'groups')
+        p.check('.pageList tbody input[data-i="0"]')
+        p.check('.pageList tbody input[data-i="1"]')
+        p.click('.pageList [data-do=move]')
+        p.fill('.pageList .xlSide input','跨云零售')
+        p.click('.pageList [data-do=preview]')
+        snap('preview')
+        p.click('.pageList [data-do=commit]')
+        p.wait_for_selector('.pageList td span:text("跨云零售")')
+        p.wait_for_selector('#console[aria-busy=false]')
+        p.keyboard.press('Control+k')
+        p.wait_for_selector('dialog.xl tbody tr')
+        p.fill('dialog.xl input[type=search]','public-lab')
+        p.wait_for_selector('dialog.xl .xlMsg:empty + .xlBody tbody tr')
+        snap('global')
+        p.click('dialog.xl [data-do=goto] >> nth=0')
+        ready()
+        snap('match')
+        p.click('.pageList [data-do=restore]')
+        p.wait_for_selector('dialog.xl .xlMsg:empty + .xlBody tbody tr')
+        assert p.input_value('dialog.xl input[type=search]')=='public-lab'
+        p.click('dialog.xl [data-do=close]')
+        for role in ('engineer','reviewer'):
+            if role=='reviewer':
+                p=login(role)
+            links=p.locator('aside nav button[data-tab]').evaluate_all('els=>els.map(e=>e.dataset.tab)')
+            for name in links:
+                (out/'progress').write_text(role+' '+name)
+                visit(p,name)
+                assert not errors,errors
+                if role=='reviewer':
+                    assert not p.locator('.pageList [data-do=move]').count()
+                if name in ['multi','risks','platform','groups','decisions']:
+                    snap(role+name)
+            (out/(role+'.txt')).write_text(str(links))
         p.set_viewport_size(dict(width=390,height=844))
-        shot('phone')
-        assert p.evaluate("Array.from(document.querySelectorAll('.xlNav button')).every(b=>b.scrollWidth<=b.clientWidth+1)")
-        p.click('.xl [data-do=close]')
+        p.evaluate("tab='risks';render()")
+        p.wait_for_selector('.pageList table')
+        p.locator('.pageList').scroll_into_view_if_needed()
+        snap('phone')
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         p.set_viewport_size(dict(width=1440,height=980))
         p.click('#logout')
         p.wait_for_selector('#signin')
         assert not p.locator('.xl').count()
-        assert not errors, errors
+        assert not errors,errors
         browser.close()

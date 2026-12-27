@@ -1,6 +1,6 @@
 # OpenShift on Alibaba Cloud · AEVP
 
-[全局搜索与数据列表](docs/OPERATIONS.md#全局搜索与数据列表) · 双角色共用查询入口。
+[全局搜索与数据列表](docs/OPERATIONS.md#全局搜索与数据列表) · 各业务页面支持页内检索和关联跳转，保留双角色全局查询。
 
 [复核员管理工作台与隔离验收](docs/OPERATIONS.md#复核员管理工作台) · 工程师沿用运维总览。
 

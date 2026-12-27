@@ -376,3 +376,37 @@ dialog.xl{width:min(1380px,96vw);height:min(880px,94dvh);max-width:none;max-heig
 .xlSide{box-sizing:border-box}
 @media(max-width:850px){.xlNav{overflow-x:auto;overflow-y:hidden}.xlNav button{min-width:max-content}}
 dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=true] small{color:#fff}
+.pageList{position:relative;max-width:100%;min-width:0;background:white;border:1px solid #d8e3ef;border-radius:15px;margin:14px 0 22px;overflow:hidden;color:#183453;font:14px/1.5 system-ui;scroll-margin-top:8px}
+.pageList .xlHead{background:white;color:#15314e;padding:18px 20px 0}
+.pageList .xlHead strong{margin-right:auto;font-size:18px}
+.pageList .xlHead input[type=search]{background:#f6f9fd;width:min(34vw,345px)}
+.pageList .xlMain{padding:14px 20px}
+.pageList .xlScroll{max-height:410px}
+.pageList .xlFilters{display:flex;flex-wrap:wrap;margin:10px 0}
+.pageList .xlFilters select{max-width:210px;flex:1}
+.pageList .xlTools strong{font-size:14px}
+.xlStats{display:flex;gap:10px;overflow:auto;margin:0 0 14px}
+.pageList .xlStats button{display:flex;align-items:center;justify-content:space-between;flex:1 0 156px;gap:12px;background:#f5f8fc;border-color:#e5ecf5;padding:13px 16px;text-align:left}
+.pageList .xlStats b{font-size:23px}
+.pageList .xlStats [aria-pressed=true]{background:#114569;color:white;border-color:#114569}
+.pageList .xlStats button:hover{border-color:#1689cf}
+.pageList .xlStats span{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xl tr.xlMatch{background:#e8f6ff}
+.xl button[data-do=goto],.xl button[data-do=case],.xl td:last-child button{color:#135bbe;background:none;border:0;padding:2px}
+.pageList .xlSide{top:0;z-index:5}
+.pageList td{max-width:245px;overflow:hidden;text-overflow:ellipsis}
+.pageToggle{margin:6px 0 14px}
+@media(max-width:760px){.pageList .xlMain,.pageList .xlHead{padding:10px}.pageList .xlHead input[type=search]{width:100%}.pageList .xlFilters select{flex-basis:40%}.pageList .xlStats button{flex-basis:130px}.pageList .xlSide{width:100%}}
+#console .mobileNav{display:none}
+.pageList .xlSide p{margin:0;padding:7px 0}
+.pageList .xlSide{max-height:100%}
+.pageList .xlSide:not([hidden]){position:fixed;top:8vh;bottom:5vh;max-width:92vw;z-index:30;border:1px solid #d6e3ee;border-radius:16px 0 0 16px}
+.pageList .xlSide button:not([data-do=hide]){color:#1656ac;background:#eef6ff}
+@media(max-width:760px){
+ #console aside .mobileNav{display:block;background:#204568;color:#fff;border:0;padding:10px 16px}
+ #console aside nav:not(.expanded),#console aside .navend{display:none}
+ #console aside .brand{margin:0;padding:4px}
+ #console aside{height:auto;position:static;padding:8px}
+ .pageList .xlTools{gap:5px}.pageList .xlStats b{font-size:18px}
+ .pageList .xlFilters select{padding:5px}
+}

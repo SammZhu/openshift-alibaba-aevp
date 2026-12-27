@@ -3,12 +3,14 @@ import datetime as dt
 import json
 import time
 
+import page_query
+import bootstrap
 import group_review
 import deploy_plan
 import review_log
 from ledger import connect
 
-COMMON = "fleet clusters multi jobs queue planning media backups reports deploy management capacity".split()
+COMMON = "fleet clusters multi jobs queue planning media backups reports deploy management capacity platform".split()
 FACETS = "cloud region cluster namespace app state".split()
 COLUMNS = FACETS + ["name", "time", "type", "detail", "ref"]
 
@@ -19,9 +21,9 @@ def stamp(value):
     return str(value or "")[:19].replace("T", " ")
 
 
-def records(space, fleet, actor, role, server, security):
+def records(space, fleet, actor, role, server, security, *, scope=""):
     engineer = role == "engineer"
-    modules = COMMON + ("runs scanCenter alertCenter repository performanceCenter".split() if engineer else ["inbox","decisions","risks"])
+    modules = COMMON + ("health runs scanCenter alertCenter repository performanceCenter".split() if engineer else ["inbox","decisions","risks"])
     if security:
         modules.append("security")
     rows = []
@@ -37,6 +39,10 @@ def records(space, fleet, actor, role, server, security):
 
     with connect(space.database) as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        row=db.execute("SELECT record FROM bootstrap WHERE account=%s",(space.account,)).fetchone()
+        plan=(row[0].get("plan") if row else None) or {}
+        for key,item in (plan.get("selection") or bootstrap.native.defaults()).items():
+            add("platform",plan.get("digest",key),item["provider"],key,plan.get("phase","默认配置"),detail=item["strategy"])
         groups = group_review.process(db,fleet,actor)
         labels = groups["history"][-1]["labels"]
         for target in deploy_plan.SAMPLES["targets"]:
@@ -52,12 +58,14 @@ def records(space, fleet, actor, role, server, security):
                     add("fleet",meta["uid"],name,"共享分组",labels[meta["uid"]] or "未分组",cluster=name,detail=hub["id"])
         for name,uid,source,version,at in db.execute("SELECT name,uid,source,version,checked_at FROM registrations"):
             add("clusters",uid,name,"注册",source,at,name,detail=version)
-        for ident,kind,target,phase,created in db.execute("SELECT id,kind,target,phase,created_at FROM executions"):
-            add("queue",ident,target,kind,phase,created,target if target in locations else "")
-        for sample,namespace,job,phase in db.execute("""SELECT sample,namespace,job_id,j.phase FROM runs r
-            JOIN jobs j USING(tenant,namespace,run_uid) WHERE tenant='retail' AND namespace='retail-demo'"""):
-            add("jobs",job,sample,"发布任务",phase,namespace=namespace,app=sample)
-        if engineer:
+        if scope in ("","queue"):
+            for ident,kind,target,phase,created in db.execute("SELECT id,kind,target,phase,created_at FROM executions"):
+                add("queue",ident,target,kind,phase,created,target if target in locations else "")
+        if scope in ("","jobs"):
+            for sample,namespace,job,phase in db.execute("""SELECT sample,namespace,job_id,j.phase FROM runs r
+                JOIN jobs j USING(tenant,namespace,run_uid) WHERE tenant='retail' AND namespace='retail-demo'"""):
+                add("jobs",job,sample,"发布任务",phase,namespace=namespace,app=sample)
+        if engineer and scope in ("","runs"):
             for ident,event,phase,at,ns in db.execute("""SELECT id,event,phase,recorded_at,namespace FROM events
                     WHERE tenant='retail' AND namespace='retail-demo'"""):
                 add("runs",ident,event,"执行事件",phase,at,namespace=ns)
@@ -103,6 +111,11 @@ def records(space, fleet, actor, role, server, security):
             if engineer:
                 from server import mac_status
                 from pathlib import Path
+                status=Path("/tmp/ops09.json")
+                if status.is_file():
+                    for node in json.loads(status.read_text()).get("nodes",[]):
+                        for name,state,*_ in node.get("containers",[]):
+                            add("health",str(node["port"])+"-"+name,name,"实例 "+str(node["port"]),state)
                 path=Path("/tmp/ae-perf-900.json")
                 if path.is_file():
                     for sample in json.loads(path.read_text()).get("samples",[]):
@@ -132,7 +145,7 @@ def records(space, fleet, actor, role, server, security):
 
 
 def query(body, check, *args):
-    check(isinstance(body,dict) and set(body)<=set(FACETS+["module","q","sort","desc","page","size","ids","ref"]))
+    check(isinstance(body,dict) and set(body)<=set(FACETS+["module","q","sort","desc","page","size","ids","ref","inline"]))
     size=body.get("size",20)
     page=body.get("page",1)
     sort=body.get("sort","time")
@@ -141,7 +154,13 @@ def query(body, check, *args):
     check(sort in COLUMNS and type(body.get("desc",True)) is bool)
     check(isinstance(ids,list) and len(ids)<=500 and all(isinstance(x,str) for x in ids))
     check(all(isinstance(body.get(k,""),str) and len(body.get(k,""))<=256 for k in FACETS+["module","q","ref"]))
-    modules,rows=records(*args)
+    check(type(body.get("inline",False)) is bool)
+    if body.get("inline") and body.get("module") in page_query.SOURCES and not ids:
+        space,fleet,actor,role,server,security=args
+        if role!="engineer" and (role!="reviewer" or body["module"]=="runs"):
+            raise PermissionError()
+        return page_query.page(body,space,fleet,FACETS,COLUMNS)
+    modules,rows=records(*args,scope=body.get("module","") if body.get("inline") or ids else "")
     module=body.get("module")
     if module and module not in modules:
         raise PermissionError()
@@ -166,9 +185,12 @@ def query(body, check, *args):
         rows=[r for r in rows if r["module"]==module]
     options={}
     for k in FACETS:
+        if k=="state":
+            from collections import Counter
+            states=dict(Counter(r[k] for r in rows))
         options[k]=sorted({r[k] for r in rows if r[k]})
         if body.get(k):
             rows=[r for r in rows if r[k]==body[k]]
     rows.sort(key=lambda r:(r[sort].casefold(),r["id"]),reverse=body.get("desc",True))
     page=min(page,max(1,(len(rows)+size-1)//size))
-    return dict(counts=counts,options=options,total=len(rows),page=page,rows=rows[(page-1)*size:page*size])
+    return dict(states=states,counts=counts,options=options,total=len(rows),page=page,rows=rows[(page-1)*size:page*size])
