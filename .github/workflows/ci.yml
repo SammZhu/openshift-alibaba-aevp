@@ -348,7 +348,7 @@ jobs:
       - name: Check offline Pipeline, reviewer isolation and alert lifecycle
         run: |
           python tests/test_automation_view.py
-          python tests/test_reviewer_desk.py
+          python -m unittest discover -s tests -p test_reviewer_desk.py -v
           python tests/test_ops_alerts.py
       - name: Verify offline FreeOTP role isolation and recovery
         run: python -m unittest discover -s tests -p test_portal_otp.py -v
