@@ -694,6 +694,7 @@ ansible-playbook -i localhost, verify.yml -e "repository=$PWD/../alibaba-openshi
 
 在既有节点 dr-center 目录使用随节点提供的 Ansible 环境。将 ansible/dr 下的 observe.py、observe.yml、observe-install.yml 同步到该目录，单次核对与启用定时器分别执行以下命令。
 ```sh
+cd ~/aevp-archive/dr-center || exit 1
 ansible-playbook -i localhost, observe.yml
 ansible-playbook -i localhost, observe-install.yml
 ```
@@ -712,7 +713,7 @@ ansible-playbook -i localhost, observe-install.yml
 适用已有平台灾备服务的 RHEL 9 教学节点。以节点服务用户将 ansible/dr 下 vault.py、vault.yml、vault-install.yml 和从 vault-config.example.json 复制并填入可信指纹的 vault-config.json 放到现有 dr-center，保留原配置。先独立核实签名公钥指纹 pin，默认仅 lab 自动归档，预留足够磁盘。节点执行
 
 ```sh
-cd ~/aevp-archive/dr-center
+cd ~/aevp-archive/dr-center || exit 1
 ansible-playbook -i localhost, vault-install.yml
 systemctl --user status aevp-vault.timer
 ```
