@@ -36,6 +36,7 @@ def manifest(db, space, key, now):
     inventory = p.latest(db)
     row = db.execute("SELECT inventory,request,result FROM assessments WHERE digest=%s", (key,)).fetchone()
     check(row and inventory and inventory[3] and inventory[0] == row[0] == digest(inventory[2]))
+    check(len(row[2].get("targets", [])) == 1)
     p.check_inventory(inventory[2], space.account, now)
     fresh = cloud_read.collect(cloud_read.Catalog(space.account), space.account, now)
     p.check_inventory(fresh, space.account, now)
@@ -202,7 +203,7 @@ def decorate(db, space, view, actor=None):
             FROM frozen_plans f LEFT JOIN executions e ON e.request_key='install-' || f.digest
             ORDER BY submitted_at DESC LIMIT 20"""):
         deadline = submitted + timedelta(hours=1)
-        active = (not view["external"] and submitted <= now < deadline and cap == doc["budget"] and head == doc["revision"]
+        active = (len(doc["result"]["targets"])==1 and not view["external"] and submitted <= now < deadline and cap == doc["budget"] and head == doc["revision"]
                   and ("deployment" not in doc["result"] or doc["result"]["deployment"].get("gate") == view["wizard"]["gate"])
                   and any(r["digest"] == doc["assessment"] and r["current"] for r in view["history"]))
         if "deployment" in doc["result"]:

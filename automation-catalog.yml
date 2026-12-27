@@ -1,0 +1,21 @@
+---
+- name: Compare offline installation sources without checking out or running code
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Generate review metadata only
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - backend/automation/catalog.py
+          - --base
+          - "{{ baseline_repo }}"
+          - --candidate
+          - "{{ candidate_repo }}"
+          - --revision
+          - "{{ candidate_sha }}"
+          - --output
+          - backend/automation/versions.json
+      args:
+        chdir: "{{ playbook_dir }}"

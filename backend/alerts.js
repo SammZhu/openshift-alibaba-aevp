@@ -6,8 +6,8 @@ function monitorReset(){
  monitorPage=monitorFilter=monitorIndex=0
  monitorScope='live'
 }
-function monitorOpen(scope='live',id=0){
- monitorScope=scope;monitorPage=id?4:0;monitorFilter=id
+function monitorOpen(scope='live',id=0,actionable=false){
+ monitorScope=scope;monitorPage=actionable?1:id?4:0;monitorFilter=id
  tab='alertCenter';render()
 }
 function alertCenter(){return '<div id="monitorRoot"></div>'}
@@ -49,6 +49,8 @@ function monitorMount(){
   if(!response.ok)throw Error(response.status===401?'会话已过期':'请核对策略、当前状态和操作顺序，或刷新后重试')
   return response.json()
  }
+ const tasks=scope=>Object.values(db[scope].active).filter(a=>a.fired&&!a.ack)
+ let jump=monitorPage===1&&monitorFilter
  function show(){
   dialog.innerHTML='<div class="space"><b>全局通知 · north</b><button id="closeAlerts">关闭</button></div>'
   dialog.querySelector('button').onclick=()=>dialog.close()
@@ -56,12 +58,21 @@ function monitorMount(){
    const section=document.createElement('section'),list=db[scope].notices
    section.innerHTML='<h3>'+(scope==='live'?'实时告警':'离线演练')+' · '+list.filter(n=>!n.read).length+' 未读</h3><button>标记已读</button>'
    section.querySelector('button').onclick=()=>update({op:'read'},scope)
-   for(const n of list.slice(0,40)){
-    const b=document.createElement('button')
-    b.style='display:block;margin-top:6px;text-align:left'
-    b.textContent=(n.read?'':'● ')+new Date(n.t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' '+n.msg+' ↗'
-    b.onclick=()=>{dialog.close();monitorOpen(scope,n.id)}
-    section.append(b)
+   if(!list.length)section.append(' 暂无通知')
+   for(const n of list){
+    const row=document.createElement('div'),b=document.createElement('button'),remove=document.createElement('button')
+    const todo=tasks(scope).some(a=>a.id===n.id),ref={id:n.id,t:n.t}
+    row.style='display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #e1eaf4'
+    b.style='flex:1;text-align:left;white-space:normal;line-height:1.7;'+(todo?'background:#fff4de;color:#843d00;border-color:#f4c479':'')
+    b.textContent=(n.read?'':'● ')+new Date(n.t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' '+n.msg+(todo?' · 去确认 →':' · 追溯 →')
+    b.onclick=async()=>{
+     if(!n.read)await update({op:'read-one',...ref},scope)
+     if(epoch!==monitorEpoch||!dialog.open||db[scope].notices.some(x=>x.id===n.id&&x.t===n.t&&!x.read))return
+     dialog.close();monitorOpen(scope,n.id,tasks(scope).some(a=>a.id===n.id))
+    }
+    remove.textContent=n.read?'删除':'标为已读'
+    remove.onclick=()=>update({op:n.read?'dismiss':'read-one',...ref},scope)
+    row.append(b,remove);section.append(row)
    }
    dialog.append(section)
   }
@@ -83,7 +94,7 @@ function monitorMount(){
     if(!payload||!(error instanceof TypeError||error.name==='TimeoutError'))throw error
     if(epoch!==monitorEpoch)return
     stepError='连接中断，正在核对服务端记录…'
-    redraw()
+    redraw?.()
     data=await api('monitor-alerts')
     if(epoch!==monitorEpoch)return
     // The server checks revision under a lock. Never replay against a newer revision.
@@ -96,6 +107,16 @@ function monitorMount(){
    if(epoch!==monitorEpoch||token!==historyAt)return
    db=data
    bell.textContent='🔔 实时 '+db.live.notices.filter(x=>!x.read).length+' · 演练 '+db.drill.notices.filter(x=>!x.read).length
+   const menu=document.querySelector('nav [data-tab=alertCenter]')
+   if(menu){
+    menu.querySelector('.alertCount')?.remove()
+    const count=tasks('live').length
+    menu.onclick=count?event=>{
+     event.stopPropagation()
+     monitorOpen('live',tasks('live')[0].id,true)
+    }:null
+    if(count)menu.insertAdjacentHTML('beforeend','<b class="alertCount" style="background:#ffda94;color:#713400;border-radius:12px;padding:1px 6px;margin-left:4px">待办 '+count+'</b>')
+   }
    if(dialog.open)show()
    if(!root||(!payload&&redraw&&([2,3].includes(monitorPage)||root.activeElement?.matches('input,select'))))return
    if(redraw&&(payload||monitorPage!==0)){redraw();return}
@@ -155,7 +176,7 @@ function draw(){
  else if(tab===0&&db.live.clock-X[0]>60)top+=note('服务端采样正常，趋势图等待刷新','amber')
  const stale=stalled||!D.at||db.live.opsStale
  if(!D.at||db.live.opsStale)top+=note('巡检快照过期或缺失','amber')
- top+='<nav>'+tabs.map((x,i)=>btn(x,'go('+i+')',tab===i)).join('')+'</nav>'
+ top+='<nav>'+tabs.map((x,i)=>btn(i===1&&tasks(monitorScope).length?x+' · 待确认 '+tasks(monitorScope).length:x,'go('+i+')',tab===i)).join('')+'</nav>'
  let cards='<div class=cards>'+[['平台实例',stale?'待核实':D.nodes.filter(n=>n[0]===200).length+' / 3','巡检 '+(D.at?tm(D.at):'—')],['容器运行',stale?'待核实':(vals[7]==null?'—':12-vals[7])+' / 12','主实例与隔离副本'],['性能样本',H.length+' 点','截至 '+tm(X[0])],[drill?'活动演练':'活动告警',live.length+' 条','已恢复 '+logs.filter(e=>e.type==='已恢复').length+' · 未读 '+unread]].map(r=>'<div class=card>'+r[0]+'<strong>'+r[1]+'</strong><small>'+r[2]+'</small></div>').join('')+'</div>'
 
  let sim=drill?note('离线演练 · 独立虚拟时钟与策略，不改变实时判定。','amber'):note('服务端持续判定 · 静默与维护仅抑制站内通知。接口与容器按 Ansible 巡检周期取样。')
@@ -172,6 +193,17 @@ function draw(){
  body=sim+grid(panel('选择故障 · 仅注入模拟值','<div class=row>'+names.map((n,i)=>btn(n,'selectRule('+i+',5)',i===k)).join('')+'</div><br>'+row('<h2>'+q[0]+'</h2>'+badge(q[6]))+line('触发','≥ '+q[2]+q[1]+' · '+q[3]+' 秒')+line('恢复','≤ '+q[4]+q[1]+' · '+q[5]+' 秒')+note(stepError||(sendingStep?'正在提交演练，请等待服务端确认…':hint),stepError?'red':'blue')+row(['① 注入越限','② 持续至触发','③ 重复上报','④ 恢复并观察'].map(stepButton).join(''))),panel('告警状态 · '+tm(clock),line('当前',pill(a?.phase||'正常',a?'red':''))+line('模拟值',a?a.v+q[1]:'—')+line('合并次数',a?.hits||0)+line('通知策略',muted(k)?'抑制中':'站内通知')+stepButton('开始恢复观察',4)+' '+btn('查看活动告警','go(1)')+' '+btn('静默与维护','go(3)')))+historyView()
  }
  $('app').innerHTML=top+body
+ for(const item of tasks(monitorScope)){
+  const action=root.querySelector('[data-cmd="ack('+item.i+')"]')
+  if(!action)continue
+  action.style='color:white;background:#a44500;border-color:#a44500;font-weight:bold'
+  const target=action.closest('.line')
+  target.style='background:#fff6e6;padding:12px;border-left:4px solid #ed901d'
+  if(jump===item.id){
+   jump=0
+   requestAnimationFrame(()=>{action.focus({preventScroll:true});target.scrollIntoView({block:'center'})})
+  }
+ }
 }
 function go(i){if(i===5)monitorScope='drill';monitorPage=i;monitorFilter=0;draw()}
 function selectRule(i,t){monitorIndex=i;go(t)}

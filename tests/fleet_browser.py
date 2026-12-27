@@ -157,7 +157,7 @@ with sync_playwright() as pw:
         click("[data-act=page][data-i='1']")
         assert page.locator("[data-act=preview]").first.is_disabled()
         nav("runs")
-        assert page.locator(".depRun .done").count()==12
+        assert page.locator(".depRun .done").count()==6
         nav("reports")
         assert "NOT_TESTED" in page.inner_text("article")
         with page.expect_download() as download:
@@ -167,7 +167,7 @@ with sync_playwright() as pw:
         assert packet["receipt"]["mode"]=="Simulation" and packet["receipt"]["outcome"]=="Succeeded"
         assert not errors, errors
         browser.close()
-        print("PASS viewer and two completed targets")
+        print("PASS viewer and single completed target")
         sys.exit()
     def resume():
         import time
@@ -184,7 +184,7 @@ with sync_playwright() as pw:
         assert not page.locator("[data-action=retry]").count()
         send("confirm-deployment")
         send("retry")
-        page.locator(".depRun .done").nth(11).wait_for(timeout=180000)
+        page.locator(".depRun .done").nth(5).wait_for(timeout=180000)
         plan=send("workspace","[data-refresh]")
         assert job["id"]==plan["deployments"][0]["id"]
         for target in plan["deployments"][0]["targets"]:
@@ -248,14 +248,14 @@ with sync_playwright() as pw:
     assert "缺少有效绑定" in dev.inner_text()
     click('[data-review-filter="-1"]')
     nav("fleet")
+    assert page.locator("[data-config]").is_disabled()
+    click('[data-pick="demo-hub-main-apsara-lab"]')
+    assert page.locator('[data-pick]:checked').count()==1
     click("[data-config]")
     send("collect-inventory")
     click("[data-deploy=next]")
-    for i in range(2):
-        if i:
-            click('[data-deploy=target][data-id="1"]')
-        page.select_option("#dep-version","4.20.50")
-        page.select_option("#dep-executor","Local")
+    page.select_option("#dep-version","4.20.50")
+    page.select_option("#dep-executor","Local")
     shot("wizard")
     assert page.locator(".deployPath span").count()==9
     for _ in range(4):
@@ -263,8 +263,9 @@ with sync_playwright() as pw:
     send("plan-deployment","[data-deploy=assess]")
     review=send("freeze-install","[data-deploy=freeze]")["reviews"][0]
     login("reviewer")
-    nav("deploy")
-    send("approve-install",'[data-action=approve-install][data-value="'+review["digest"]+'"]')
+    nav("inbox")
+    click('[data-ref="'+review["digest"]+'"]')
+    send("approve-install","dialog [data-yes]")
     login("engineer")
     nav("deploy")
     send("confirm-deployment")
@@ -272,7 +273,7 @@ with sync_playwright() as pw:
     if args.recover:
         resume()
     nav("runs")
-    page.locator(".depRun .done").nth(11).wait_for(timeout=180000)
+    page.locator(".depRun .done").nth(5).wait_for(timeout=180000)
     page.locator(".depRun [data-download=receipt]").first.wait_for()
     shot("runs")
     nav("reports")
@@ -285,5 +286,5 @@ with sync_playwright() as pw:
         nav(name)
         assert page.locator("article h1").count()==1
     assert not errors, errors
-    print("PASS dual-domain simulation, signed receipt and navigation")
+    print("PASS single-cluster simulation, signed receipt and navigation")
     browser.close()

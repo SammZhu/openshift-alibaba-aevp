@@ -1,0 +1,35 @@
+---
+- name: Inspect the selected offline operation and hand over a sanitized checkpoint
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: 校验执行边界与安装参数
+      ansible.builtin.assert:
+        that:
+          - simulation is sameas true
+          - domain in ['public', 'apsara']
+          - stage >= 0 and stage < 6
+          - state_before.completed == stage
+          - state_before.target == target
+          - workers > 0
+          - pipeline_inputs.cluster_name == target
+          - pipeline_inputs.workers == workers
+          - pipeline_inputs.worker_zone_count is not defined or pipeline_inputs.worker_zone_count * pipeline_inputs.replicas_per_zone == workers
+    - name: 校验镜像域与计划匹配
+      ansible.builtin.assert:
+        that: not fault or stage != 1
+    - name: 逐项核对锁定 Playbook 与阶段参数
+      ansible.builtin.assert:
+        that:
+          - item.playbook in allowed
+          - item.stage == stage
+          - item.variables.keys() | difference(['apsara_from', 'apsara_to', 'apsara_skip', 'worker_client_action', 'regression_mode']) | length == 0
+      loop: "{{ operations }}"
+      loop_control:
+        label: "{{ item.playbook }}"
+    - name: 写出本阶段隔离状态
+      ansible.builtin.copy:
+        content: "{{ state_after | to_nice_yaml(indent=2) }}"
+        dest: "{{ lookup('env', 'HOME') }}/state.yml"
+        mode: '0600'

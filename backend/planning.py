@@ -222,6 +222,8 @@ def handle(db, account, action, data):
     check_inventory(current[2], account, now)
     db.execute("LOCK TABLE credential_versions IN SHARE MODE")
     result = calculate(data["plan"], current[2], store)
+    if action=="plan-deployment":
+        require(len(result["targets"]) == 1)
     key = digest([account, data, result])
     # Refresh the list position on repeat evaluation, without changing frozen content.
     db.execute("""INSERT INTO assessments(digest,inventory,request,result) VALUES (%s,%s,%s,%s)
@@ -251,6 +253,7 @@ def snapshot(db, account):
         if "deployment" in result:
             valid = valid and result["deployment"].get("gate") == wizard["gate"]
             valid = valid and all(deploy.guard.current(i, wizard["gate"]) for i in result["deployment"]["items"])
+            valid = valid and len(result["targets"]) == 1
             result["wizard"] = plan["wizard"]
         history.append(dict(digest=key, inventory=source, current=bool(valid), recorded=created.isoformat(), **result))
     return dict(wizard=wizard, external=bool(store.provider), inventory=inventory, references=list(refs.values()), history=history)

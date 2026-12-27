@@ -177,7 +177,14 @@ def subprocess_play(play, fields, stopped, timeout, update=None, work=None, gate
             guard.admit("Simulation", gate)
             if stopped():
                 return "Cancelled"
-            (work/"ansible.cfg").write_text("[defaults]\nretry_files_enabled=False\n")
+            config="[defaults]\nretry_files_enabled=False\n"
+            if getattr(update,"capture",None):
+                (work/"callbacks").mkdir()
+                plugin=Path(__file__).parent/"automation/events.py"
+                (work/"callbacks/portal_events.py").write_bytes(plugin.read_bytes())
+                config+="callbacks_enabled=portal_events\ncallback_plugins=./callbacks\n"
+                env['PORTAL_CHECKPOINT']=str(fields['checkpoint'])
+            (work/"ansible.cfg").write_text(config)
             env.update(PATH="/usr/bin:/bin", TMPDIR=home, ANSIBLE_CONFIG=home+"/ansible.cfg",
                        ANSIBLE_COLLECTIONS_PATH=home+"/collections", ANSIBLE_LIBRARY=home+"/library",
                        ANSIBLE_PYTHON_INTERPRETER=command[0])
@@ -189,6 +196,8 @@ def subprocess_play(play, fields, stopped, timeout, update=None, work=None, gate
             count = fields.get("checkpoint", 0)
             while True:
                 status = child.poll()
+                if getattr(update,"capture",None):
+                    update.capture()
                 if update:
                     while count < 6 and (marker := Path(home)/("stage-"+str(count))).is_file():
                         if marker.read_text().strip() != fields["intent"]:

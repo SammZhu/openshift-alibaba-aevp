@@ -1,5 +1,11 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+[单集群安装 Pipeline 与参数调试](docs/AUTOMATION.md) · 一次选择一个云环境和一个集群。应用交付可保留多个目标。
+
+[全局搜索与数据列表](docs/OPERATIONS.md#全局搜索与数据列表) · 按业务类型打开列表，支持自适应分页、密度、全屏与双角色检索。
+
+[复核员管理工作台与隔离验收](docs/OPERATIONS.md#复核员管理工作台) · 工程师沿用运维总览。
+
 [FreeOTP 离线教学登录与应急恢复](docs/OPERATIONS.md#freeotp-离线教学登录) · 仅适用于主教学实例的 north 工程师和复核员。
 
 
@@ -360,3 +366,7 @@ ansible-playbook -i localhost, verify.yml
 ```
 
 The first playbook rebuilds the standalone page, checks the embedded offline recovery tool against its source, and runs isolated regression tests. The second includes both simulated Operator lifecycles. For the UBI runtime use the standalone build instructions above. Existing teaching-node monitoring and recovery services require separate local configuration described in [Operations](docs/OPERATIONS.md#性能分析). Never copy live credentials or backup archives into the build context.
+
+工程师可在顶部下载任务中移除已结束条目，或从实时通知定位待确认告警。详见[下载任务与实时通知](docs/OPERATIONS.md#下载任务与实时通知)。
+
+[安装状态与自动化集成](docs/AUTOMATION.md)提供离线执行树、受控参数、教学状态快照、双版本比较及回环 AAP 检查。

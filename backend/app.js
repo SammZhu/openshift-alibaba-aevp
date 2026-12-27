@@ -131,6 +131,8 @@ async function logout(){
   clearLogin()
 }
 function clearLogin(){
+  window.portalLists?.reset()
+  custodyView=false;cuRecords=[];cuSelected='';cuStep=0
   identityPage=0;identityName='';identityScene=null;reviewFocus='';tvPage=tvScene=0;tvQuery=tvTarget=tvId=''
   sessionSequence++;renewal=null;checking=false;activityDue=false
   sessionEnd=0
@@ -945,6 +947,31 @@ function transferNotice(text){
  let toast=$('globalToast')
  if(toast){toast.hidden=false;toast.textContent=text;setTimeout(()=>{toast.hidden=true},6000)}
 }
+// Only remove terminal entries from this browser. Never change Mac controls or evidence.
+function downloadView(){
+ const key='download-view:'+JSON.stringify([model.account,model.role,model.identity?.subjectHash||'local'])
+ let removed={}
+ try{removed=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
+ function stamp(k){
+  const v=transferState,m=v?.records[k]
+  if(!m)return
+  const {pending,verified}=transferEvidence(v,k)
+  if(pending||!(verified||['failed','cancelled'].includes(m.phase)))return
+  return JSON.stringify([m.rev,m.phase,m.digest,m.done,v.sizes[k],v.rules[k]?.rev])
+ }
+ return {
+  stamp,
+  hidden:k=>!!stamp(k)&&removed[k]===stamp(k),
+  save(k){
+   if(k&&(!stamp(k)||transferError))return
+   try{
+    if(k)localStorage.setItem(key,JSON.stringify({...removed,[k]:stamp(k)}))
+    else localStorage.removeItem(key)
+   }catch{notify('浏览器无法保存任务列表偏好')}
+   transferPaint()
+  }
+ }
+}
 function transferMount(){
  if(model.account!=='north'||model.role!=='engineer')return
 
@@ -959,6 +986,10 @@ function transferMount(){
  if(cmd==='close'){transferOpen=false;transferPaint()}
  if(cmd==='report')drDownload({batch:'签名灾备报告',report:true,portable:{size:0}})
  if(cmd==='refresh')transferPoll()
+ if(cmd==='remove')downloadView().save(batch)
+ if(cmd==='restore')downloadView().save()
+ if(cmd==='clear-browser'&&!drTransfer){dlMessage='';dlDraw();transferPaint()}
+ if(cmd==='clear-notices'){transferNotices=[];transferPaint()}
  if(cmd==='get')drDownload({batch,portable:{size:transferState.sizes[batch]}})
  if(cmd==='browser')dlControl(b.dataset.op)
  if(cmd==='mac'&&(b.dataset.mode!=='cancel'||confirm('取消此批次 Mac 拉取？保留现有断点，显式恢复前不再自动传输。')))transferPoll({batch,mode:b.dataset.mode})
@@ -1005,7 +1036,8 @@ function transferPaint(){
  const rates=(rate,k='')=>'<label>限速 <select style="width:auto;padding:5px" data-batch="'+esc(k)+'">'+[128,512,1024,2048].map(x=>'<option value="'+x+'" '+(x===rate?'selected':'')+'>'+(x<1024?x+' KiB/s':x/1024+' MiB/s')+'</option>').join('')+'</select></label>'
  const progress=(n,t)=>t?'<progress style="width:100%" value="'+n+'" max="'+t+'"></progress><div>'+rcSize(n)+' / '+rcSize(t)+' · '+(100*n/t).toFixed(2)+'%'+(t>n?' · 剩余 '+rcSize(t-n):'')+'</div>':'<p>等待文件大小</p>'
  const btn=(cmd,t,k='',extra='')=>'<button data-cmd="'+cmd+'" data-batch="'+esc(k)+'" '+extra+'>'+t+'</button>'
- const ids=Object.keys(v?.sizes||{}).reverse()
+ const all=Object.keys(v?.sizes||{}).reverse(),view=downloadView()
+ const ids=all.filter(k=>!view.hidden(k))
  const states=ids.map(k=>transferEvidence(v,k))
  const live=ids.filter((k,i)=>states[i].active)
  const passed=states.filter(x=>x.verified).length
@@ -1017,17 +1049,18 @@ function transferPaint(){
  const scroll=el.scrollTop
  const expanded=new Set(Array.from(el.querySelectorAll('details[open][data-digest]'),x=>x.dataset.digest))
  el.innerHTML='<div class=space><b>全局下载任务</b>'+btn('refresh','刷新任务')+btn('close','收起')+'</div>'+esc(transferError)+overview+
+ '<div class=space><small>仅删除本浏览器的已结束任务，保留备份、断点和验签记录。</small>'+(all.length>ids.length?btn('restore','恢复已删除 ('+(all.length-ids.length)+')'):'')+'</div>'+
  '<section class=panel><div class=space><h3>浏览器下载</h3>'+badge(!d?'空闲':d.finish?'正在保存':d.paused?'已暂停':'下载中',!!d&&!d.paused)+'</div><small>切换菜单继续，刷新、退出或关页会丢失本页断点。</small><p role=status style="color:#974400">'+esc(d?.error||'')+'</p>'+
- (d?esc(d.batch)+progress(d.pos,d.size)+'<div class=row>'+rates(browserRate)+(d.finish?'正在保存':btn('browser',d.paused?'继续':'暂停','','data-op="'+(d.paused?'resume':'pause')+'" '+(d.paused&&d.running?'disabled':''))+btn('browser','取消下载','','data-op="cancel"'))+'</div>':'<p>'+esc(dlMessage)+'</p><div class=row>'+rates(browserRate)+btn('report','下载签名灾备报告')+'</div>')+'</section>'+
+ (d?esc(d.batch)+progress(d.pos,d.size)+'<div class=row>'+rates(browserRate)+(d.finish?'正在保存':btn('browser',d.paused?'继续':'暂停','','data-op="'+(d.paused?'resume':'pause')+'" '+(d.paused&&d.running?'disabled':''))+btn('browser','取消下载','','data-op="cancel"'))+'</div>':'<p>'+esc(dlMessage)+'</p>'+(dlMessage?btn('clear-browser','删除任务'):'')+'<div class=row>'+rates(browserRate)+btn('report','下载签名灾备报告')+'</div>')+'</section>'+
  ids.map(k=>{
  const m=v.records[k],rule=v.rules[k]||{},{status,verified,pending}=transferEvidence(v,k)
  const mb=(mode,t)=>btn('mac',t,k,'data-mode="'+mode+'"')
- return '<section class=panel><div class=space><b>Mac · 批次 '+String.fromCharCode(64+ids.length-ids.indexOf(k))+'</b>'+badge(status,verified)+'</div><small>'+esc(k)+'</small>'+progress(m?.done||0,v.sizes[k])+
+ return '<section class=panel><div class=space><b>Mac · 批次 '+String.fromCharCode(64+all.length-all.indexOf(k))+'</b>'+badge(status,verified)+'</div><small>'+esc(k)+'</small>'+progress(m?.done||0,v.sizes[k])+
  (m?'<small>回报 '+new Date(m.at*1000).toLocaleString()+'</small>':'')+
  (verified?'<details data-digest="'+esc(k)+'" '+(expanded.has(k)?'open':'')+' style="overflow-wrap:anywhere"><summary>核对整包 SHA-256</summary><code>'+esc(m.digest)+'</code><br><small>来自 Mac 上次验签回报。可在仓库总览核对两端摘要。</small></details>':'')+
  (m?.phase==='verified'||pending||transferError?'':'<div class=row>'+rates(rule.rate||512,k)+(rule.mode==='pause'||rule.mode==='cancel'?mb('run','继续拉取'):mb('pause','暂停拉取'))+(rule.mode==='cancel'?'':mb('cancel','取消拉取'))+'</div>')+
- (d?'':btn('get','浏览器下载此包',k))+'</section>'}).join('')+
- '<small>Mac 指令在客户端轮询时生效。取消保留断点，继续后最迟在下轮调度接收。</small><h3>本次会话通知</h3>'+transferNotices.map(x=>'<p>'+esc(x)+'</p>').join('')
+ '<div class=row>'+(d?'':btn('get','浏览器下载此包',k))+(view.stamp(k)&&!transferError?btn('remove','删除任务',k):'')+'</div>'+'</section>'}).join('')+
+ '<small>Mac 指令在客户端轮询时生效。取消保留断点，继续后最迟在下轮调度接收。</small><h3>本次会话通知</h3>'+(transferNotices.length?btn('clear-notices','清空通知'):'')+transferNotices.map(x=>'<p>'+esc(x)+'</p>').join('')
  el.scrollTop=scroll
 }
 setInterval(()=>{if(!document.hidden&&$('globalDownloads'))transferPoll()},10000)
@@ -1451,12 +1484,12 @@ async function receiptAction(b){
     if(model===previous)return request('link-evidence','{"frozen":"'+entry.frozen+'","report":'+raw+'}')
   }catch{return notify('报告读取失败。')}
 }
-function reviewInstallations(){
+function reviewInstallations(budgetOnly=false){
   const {reviews,budget}=model.planning
   return '<section class="panel"><div class="space"><h2>项目并发预算（720 小时）</h2>'+badge(budget.version?'¥'+(budget.monthlyFen/100).toFixed(2)+' · v'+budget.version:'待设置',!!budget.version)+'</div>'+
     (model.permissions.includes('set-budget')?'<div class="row"><label>新上限（元）<input id="cap" type="number" min="0.01" step="0.01"></label>'+button('set-budget','保存预算')+'</div>':'')+
     '<p>仅受控采集的离线库存可送审。入队时合并核算所有活动计划，结束即释放。存在预留时不可调整预算或替换库存。</p></section>'+
-    '<section class="panel"><h2>冻结与审批 · 最近 20 条</h2><p>审批窗口一小时。执行前动态核验模拟身份，只运行本地 Ansible 预检。</p>'+
+    (budgetOnly?'':'<section class="panel"><h2>冻结与审批 · 最近 20 条</h2><p>审批窗口一小时。执行前动态核验模拟身份，只运行本地 Ansible 预检。</p>'+
     (reviews.filter(r=>!r.manifest.result.deployment).map(r=>{
       const m=r.manifest
       const actions=!r.current||r.job?'':r.state==='Pending'?button('approve-install','批准',r.digest,true)+button('reject-install','驳回',r.digest):
@@ -1466,7 +1499,7 @@ function reviewInstallations(){
         '<p>'+Object.keys(m.identities).map(esc).join(' / ')+' · Git '+m.revision.slice(0,10)+' · 预算 v'+m.budget.version+' · '+esc(r.job||'未入队')+'</p>'+
         '<small>提交人 '+r.author.slice(0,10)+' · 复核人 '+(r.reviewer?.slice(0,10)||'—')+' · 截止 '+r.expires+'</small>'+
         '<details><summary>核对冻结清单与任务</summary><pre>'+esc(JSON.stringify(m,null,2))+'</pre></details><div class="row">'+actions+'</div></div>'
-    }).join('')||'<small>尚无冻结版本</small>')+'</section>'
+    }).join('')||'<small>尚无冻结版本</small>')+'</section>')
 }
 function planning(){
   const {inventory:i,references,history}=model.planning
@@ -1481,12 +1514,13 @@ function planning(){
     references.map(r=>'<div class="history"><div class="space"><b>'+esc(r.slot)+' · v'+r.version+'</b>'+badge(r.state,r.state==='Active')+'</div>'+
       '<div class="row"><small>'+(r.state==='Active'?'截止 '+r.expires:'')+'</small>'+(model.planning.external?'':button('issue-reference',r.version?'轮换授权':'签发授权',r.slot))+
       (!model.planning.external&&r.state==='Active'?button('revoke-reference','撤销',r.slot):'')+'</div></div>').join('')+'</section>'+
+    (model.role==='reviewer'&&model.planning.site?.trusted?'<details class="panel"><summary>现场授权与双签验收</summary>'+sitePanel(model.planning)+'</details>':'')+
     consumption()+reviewInstallations()+receiptsPanel()+'<section class="panel"><h2>复算与历史 · 最近 20 条</h2><p>从单文件向导导出复算输入。仅提交样例 JSON，禁止上传密钥。费用按峰值 × 720 小时估算，仅供演练。</p>'+
     (!i?.fresh?'<p>需要有效库存。</p>':upload('plan','复算并保存','assess-plan'))+
     history.filter(h=>!h.deployment).map(h=>'<div class="history"><div class="space"><b>'+h.digest.slice(0,12)+' · ¥'+(h.monthlyFen/100).toFixed(2)+'</b>'+
       badge(!h.current?'需重新复算':h.blocked?'容量或网络阻塞':'离线可容纳',h.current&&!h.blocked)+'</div>'+
       '<small>'+h.recorded+' · 库存 '+h.inventory.slice(0,12)+' · NOT_TESTED</small>'+
-      (!model.planning.external&&h.current&&!h.blocked&&i?.collected?(model.planning.budget.monthlyFen>=h.monthlyFen?button('freeze-install','冻结并送审',h.digest):'<p class="issue">超预算或尚未设置上限</p>'):'')+
+      (h.targets.length>1?'<p>多目标估算仅供比较，请分别创建单集群计划。</p>':!model.planning.external&&h.current&&!h.blocked&&i?.collected?(model.planning.budget.monthlyFen>=h.monthlyFen?button('freeze-install','冻结并送审',h.digest):'<p class="issue">超预算或尚未设置上限</p>'):'')+
       h.targets.map(t=>'<p><b>'+esc(t.pool)+'</b> · '+esc(t.binding.slot)+' v'+t.binding.version+' · '+t.tasks.length+' 项任务 · Worker '+t.target+' → 峰值 '+t.peak+' · ¥'+(t.hourlyFen/100).toFixed(2)+'/小时</p>'+
         '<small>'+t.demand.map((n,j)=>n+' '+['ECS','vCPU','GiB 内存','GiB 磁盘','负载均衡','快照'][j]).join(' / ')+'</small>'+
         '<details><summary>复核任务顺序</summary><ol>'+t.tasks.map(task=>'<li>'+esc(['设置安装范围','准备镜像','创建集群','配置云组件','接入 Worker','验证平台'][task.stage])+' · '+esc(task.kind)+'</li>').join('')+'</ol></details>'+
@@ -1503,20 +1537,25 @@ async function uploadPlan(action){
   }catch{return notify('无法读取 JSON 文件。')}
 }
 function render(){
-  document.title=(tabs[tab]||'项目控制台')+' · AEVP'
+  const reviewing=model.role==='reviewer'
+  if(reviewing&&!reviewMenu().some(g=>g.slice(1).some(x=>x[0]===tab)))tab='overview'
+  const title=reviewing?reviewMenu().flatMap(g=>g.slice(1)).find(x=>x[0]===tab)[1]:tabs[tab]
+  document.title=(title||'项目控制台')+' · AEVP'
   $('signin').hidden=true
   $('console').hidden=false
-  $('console').innerHTML='<div class="shell"><aside>'+navigation()+
+  $('console').innerHTML='<div class="shell'+(reviewing?' reviewShell':'')+'"><aside>'+(reviewing?reviewNav():navigation())+
     '<div class="navend">OpenShift · 按集群选择<br>离线演练 · Hub 未连接</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud　/　工程验证门户</b>'+
     '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
-    '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+tabs[tab]+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>')+({security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]()+'</article></main></div>'
+    '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+title+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
+    '<button data-refresh>刷新数据</button></div>')+(reviewing&&deskPages[tab]?deskPages[tab]():({automation,installState,security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())+'</article></main></div>'
+  window.portalLists?.mount()
   mountMediaLab().catch(e=>notify(e.message))
   mountIdentity()
   mountGroupCenter().catch(e=>notify(e.message))
   mountACM()
   perfMount()
   monitorMount()
+  automationMount()
   scanRefresh()
   transferMount()
 }
@@ -1580,8 +1619,9 @@ async function request(action='workspace',data,nextTab,probe=false){
       leaseLimit=lastTouch+28800000
       if(!lease)contactSession("status")
     }
-    const resumed=signingIn&&restoreDraft()
-    const training=signingIn&&!resumed&&openTrainingDraft()
+    if(signingIn&&model.role==='reviewer')tab='overview'
+    const resumed=signingIn&&model.role!=='reviewer'&&restoreDraft()
+    const training=signingIn&&model.role!=='reviewer'&&!resumed&&openTrainingDraft()
     if(signingIn&&returnView){
       const v=returnView
       returnView=null
@@ -1692,6 +1732,7 @@ $('console').onclick=e=>{
   const opButton=e.target.closest('button')
   if(opButton&&!busy){
     const d=opButton.dataset
+    if(model.role==='reviewer'&&d.case!==undefined)return openCase(+d.case)
     if(d.tv)return tvAction(d)
     if(d.ops!==undefined){opsPage=+d.ops;tab='health';return render()}
     if(d.period)return request('ops-policy',{minutes:+d.period})
@@ -1857,3 +1898,112 @@ document.addEventListener('click',async e=>{
  }catch{result.textContent='操作未确认，请刷新核对。'}
  finally{pairing=false}
 })
+
+// Reviewer workspace. Engineering navigation and page renderers stay separate.
+function reviewMenu(){
+ return [
+ ['管理工作台',['overview','管理总览','box'],['inbox','待我审批','check'],['decisions','审批历史','clock']],
+ ['审批与授权',['planning','授权与预算','guard'],['platform','平台计划','hub'],['media','介质审批','disk'],['management','环境复核','server']],
+ ['资源与成本',['capacity','容量与成本','disk'],['fleet','双云资源','cloud'],['clusters','集群身份','server']],
+ ['风险与保障',['risks','异常与风险','guard'],['backups','备份与恢复','disk']],
+ ['审计与报告',['installState','安装状态','disk'],['automation','自动化审计','code'],['queue','任务审计','clock'],['multi','应用复核','box'],['jobs','发布追溯','net'],['reports','工程验收','check']],
+ ...(model.security?[['个人设置',['security','身份安全','guard']]]:[])]
+}
+function reviewNav(){
+ return '<div class="brand">'+icon('guard',32)+'<div><b>AEVP</b><small>REVIEW</small></div></div><nav>'+
+ reviewMenu().map(([name,...links])=>'<div class="cap">'+name+'</div>'+links.map(([id,label,path])=>
+ '<button class="'+(tab===id?'on':'')+'" data-tab="'+id+'">'+icon(path)+label+(id==='inbox'?'　'+reviewCases().length:'')+'</button>').join('')).join('')+'</nav>'
+}
+const reviewDate=t=>t?new Date(typeof t==='number'?t*1000:t).toLocaleString('zh-CN',{hour12:false}):'时间未记录'
+function reviewCases(){
+ const rows=[],p=model.planning,r=model.repository,a=model.platform.plan
+ const push=(name,ref,summary,risk,details,yes,no,data,meta={},label='批准')=>{
+   const item=model.reviewIndex.open[ref]||meta
+   rows.push({name,ref,summary,risk,details,yes,no,data,item,label})
+ }
+ for(const x of p.reviews.filter(x=>x.current&&!x.job&&x.state==='Pending')){
+   const m=x.manifest,d=m.result.deployment,fee=m.result.monthlyFen
+   const scope=d?d.items.map(i=>i.name):Object.keys(m.identities)
+   const left=p.budget.monthlyFen-p.reserved.monthlyFen-fee
+   push(d?'集群安装':'安装预检',x.digest,scope.join(' / ')+' · '+cost(fee),
+    '720 小时峰值估算，扣除后余额 '+cost(left)+'。批准后仍需工程师确认。到期 '+reviewDate(x.expires),
+    (d?projectionView(d):'')+'<details><summary>冻结清单与授权版本</summary><pre>'+esc(JSON.stringify(m,null,2))+'</pre></details>',
+    'approve-install','reject-install',{digest:x.digest},{author:x.author,at:x.submitted,self:x.self})
+ }
+ if(r.proposal){
+   const diff=Object.keys(r.targets).filter(k=>r.targets[k]!==r.proposed[k]).map(k=>k+'　'+r.targets[k]+' → '+r.proposed[k])
+   push('应用副本变更',r.proposal,diff.join('　 /　 '),'批准会合并到项目主分支。开启自动同步的在线目标可能随即发布，回退需重新送审。',
+    '<details><summary>查看 Git 差异</summary><pre>'+esc(r.diff)+'</pre></details>','approve','reject',{head:r.head,proposal:r.proposal},{},'批准并合并')
+ }
+ if(a?.phase==='AwaitingApproval')push('平台集成',a.digest,Object.values(a.selection).map(x=>x.provider).join(' / '),
+   '批准后由工程师初始化。重新发现组件会替换本计划。','<details><summary>组件策略与检查结果</summary><pre>'+esc(JSON.stringify(a,null,2))+'</pre></details>',
+   'accept-plan','reject-plan',{digest:a.digest})
+ for(const b of model.backups.filter(b=>b.state==='Requested'))push('备份恢复验证',b.id,'备份 '+b.id.slice(0,12)+' · '+reviewDate(b.created),
+   '在隔离数据库验证备份，保留当前业务库。','<p>SHA-256　'+esc(b.sha256)+'</p>','verify-restore','reject-restore',{id:b.id},{at:b.requested},'批准并验证')
+ const batch=mvPlan()
+ if(batch?.state==='待复核')push('批量发布','B'+batch.id,Object.keys(batch.items).join(' / '),'批准后由工程师推进发布。',Object.entries(batch.items).map(([k,x])=>'<p>'+esc(k)+'　'+esc(x.old)+' → '+esc(x.version)+'</p>').join(''),'multi','multi',{revision:model.multi.revision},{author:batch.owner})
+ return rows
+}
+function openCase(i){
+ const row=reviewCases()[i]
+ if(!row)return
+ const dlg=document.createElement('dialog')
+ dlg.className='reviewDialog'
+ const {item,name,summary,risk,details,ref,label}=row
+ dlg.innerHTML='<div class="space"><b>审批详情　/　'+esc(model.account)+'</b><button data-close>关闭</button></div><h1>'+name+'</h1><h2>'+esc(summary)+'</h2><p>申请人　'+esc(item.author?.slice(0,12)||'历史未记录')+'　 ·　'+esc(reviewDate(item.at))+'</p><small>编号　'+esc(ref)+'</small><div class="rvWarning">'+esc(risk)+'</div>'+details+
+ (item.self?'<p>本人提交，请由其他复核员处理。</p>':'<label>审批意见（选填）<textarea maxlength="200" rows="2" placeholder="填写依据或需要修改的内容"></textarea></label><div class="row"><button data-no>驳回</button><button data-yes class="primary">'+label+'</button></div>')
+ $('console').append(dlg)
+ dlg.onclose=()=>dlg.remove()
+ dlg.onclick=e=>{
+   e.stopPropagation()
+   const b=e.target.closest('button')
+   if(!b||busy)return
+   if(b.hasAttribute('data-close'))return dlg.close()
+   const yes=b.hasAttribute('data-yes'),opinion=dlg.querySelector('textarea').value.trim().replace(/\s+/g,' ')
+   const data={...row.data,opinion}
+   if(row.yes==='multi')data.op=yes?'approve':'reject'
+   dlg.close()
+   request(yes?row.yes:row.no,data,'decisions')
+ }
+ dlg.showModal()
+}
+function reviewInbox(short=false){
+ const rows=reviewCases()
+ return '<section class="panel rvPanel"><div class="space"><h2>待我审批　'+rows.length+'</h2>'+(short?'<button data-tab="inbox">查看全部 →</button>':'')+'</div>'+
+ rows.slice(0,short?4:rows.length).map((x,i)=>'<div class="rvLine"><div><b>'+x.name+'</b><p>'+esc(x.summary)+'</p><small>'+esc(reviewDate(x.item.at))+'</small></div><button data-case="'+i+'" data-ref="'+esc(x.ref)+'">复核 →</button></div>').join('')+
+ (!rows.length?'<p>当前没有待复核的计划或恢复申请。</p>':'')+
+ '<div class="row rvLinks"><button data-tab="media">介质审批</button><button data-tab="management">环境复核</button><button data-tab="backups">保管与退役</button></div></section>'
+}
+function reviewHistory(limit=100){
+ const names={git:'应用副本变更',platform:'平台集成',restore:'备份恢复验证',install:'安装计划',multi:'批量发布'}
+ return '<section class="panel rvPanel"><h2>最近审批记录</h2><p>本项目工作台最近 100 条决策，历史冻结计划见授权与预算。</p>'+
+ (model.reviewIndex.history.slice(0,limit).map(x=>'<div class="rvLine"><div><b>'+names[x.kind]+'　'+esc(x.ref.slice(0,12))+'</b><p>'+esc(x.opinion||'未填写意见')+'</p><small>'+esc(reviewDate(x.at))+' · 复核员 '+esc(x.reviewer)+'</small></div>'+badge(x.action.startsWith('reject')?'已驳回':'已批准',!x.action.startsWith('reject'))+'</div>').join('')||'<p>暂无新的审批记录。</p>')+'</section>'
+}
+function reviewRisks(){
+ const p=model.planning,rows=readTopology(model.demoFleet,false).flatMap(h=>h.rows),issues=[]
+ for(const x of model.reviewAlerts?.issues||[])issues.push([x.name,'重大告警 · '+esc(x.phase),''])
+ if(!p.inventory?.fresh)issues.push(['库存待更新','请工程师采集有效库存','planning'])
+ if(!p.budget.version)issues.push(['预算待设置','尚无项目预算版本','planning'])
+ for(const x of rows.filter(x=>x.state===1||x.state===2))issues.push([x.name,x.state===2?'样例数据已过期':'样例集群不可用','fleet'])
+ for(const t of model.queue.filter(t=>t.phase==='Failed'))issues.push([t.target,'任务失败','queue'])
+ for(const b of model.backups.filter(b=>b.state==='Failed'))issues.push([b.id.slice(0,12),'恢复验证失败','backups'])
+ for(const r of p.references.filter(x=>x.state==='Expired'))issues.push([r.slot,'授权已过期','planning'])
+ return issues
+}
+function reviewRiskPanel(){
+ const rows=reviewRisks()
+ const status=model.reviewAlerts?.status||'主机告警未接入'
+ return '<section class="panel rvPanel"><h2>异常与风险　'+rows.length+'</h2><p>'+esc(status)+' · 含共享 Hub 样例</p>'+
+ (rows.map(([title,desc,id])=>'<div class="rvLine"><div><b>'+esc(title)+'</b><p>'+desc+'</p></div>'+(id?'<button data-tab="'+id+'">查看</button>':badge('转工程师核查',false))+'</div>').join('')||'<p>当前检查范围未发现异常。</p>')+'</section>'
+}
+function reviewOverview(){
+ const p=model.planning,b=p.budget,available=b.monthlyFen-p.reserved.monthlyFen
+ const tile=(label,n,desc,id,path)=>'<button data-tab="'+id+'"><span>'+icon(path)+' '+label+'</span><strong>'+esc(n)+'</strong><small>'+desc+'</small></button>'
+ return '<div class="rvTiles">'+tile('待我审批',reviewCases().length,'计划、发布与恢复','inbox','check')+
+ tile('风险提示',reviewRisks().length,'含离线样例','risks','guard')+tile('已注册集群',model.registry.clusters.length,'项目登记记录','clusters','hub')+
+ tile('可用预算',b.version?cost(available):'待设置',p.reserved.active+' 份活动计划','capacity','disk')+
+ tile('恢复已验证',model.backups.filter(b=>b.state==='Verified').length+' / '+model.backups.length,'租户备份','backups','clock')+
+ '</div><div class="rvGrid">'+reviewInbox(true)+reviewRiskPanel()+'</div><div class="rvGrid">'+reviewHistory(3)+
+ '<section class="panel rvPanel"><h2>资源与授权</h2>'+p.references.filter(x=>x.slot.endsWith('/lab')).map(x=>'<div class="rvLine"><b>'+esc(x.slot)+'</b>'+badge(({Active:'有效',Missing:'未签发',Expired:'已过期'})[x.state]||x.state,x.state==='Active')+'</div>').join('')+'<button data-tab="planning">管理授权与预算 →</button></section></div>'
+}
+const deskPages={overview:reviewOverview,inbox:reviewInbox,decisions:reviewHistory,risks:reviewRiskPanel,capacity:()=>consumption()+reviewInstallations(true)}

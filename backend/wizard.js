@@ -115,7 +115,7 @@ function platform(){
 if(document.currentScript?.hasAttribute('data-portal-boot')){
   (async()=>{
     const enter=document.getElementById('login')
-    for(const file of ['deploy','media-center','acm','fleet','scans','performance','alerts','app','multi']){
+    for(const file of ['deploy','media-center','acm','fleet','scans','performance','alerts','explorer','automation','app','multi']){
       let loaded=false
       for(let attempt=0;attempt<3&&!loaded;attempt++){
         enter.textContent=attempt?'连接中断，正在重试…':'正在加载工作区…'

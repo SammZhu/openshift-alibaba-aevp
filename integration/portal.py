@@ -550,7 +550,9 @@ def tests():
             page.locator("[data-action=collect-inventory]").click()
         assert sample.value.ok
         page.locator('#console[aria-busy="false"]').wait_for()
-        page.locator("#plan").set_input_files(ROOT / "fixtures/plan.json")
+        one=json.loads((ROOT/"fixtures/plan.json").read_bytes())
+        one["targets"]=one["targets"][:1]
+        page.locator("#plan").set_input_files(dict(name="single.json",mimeType="application/json",buffer=json.dumps(one).encode()))
         with page.expect_response("**/assess-plan") as assessed:
             page.locator("[data-action=assess-plan]").click()
         assert assessed.value.ok, assessed.value.status
@@ -787,7 +789,19 @@ def tests():
 
 
 try:
-    if os.getenv("AEVP_OTP_TEST"):
+    if os.getenv("AEVP_LIST_TEST"):
+        from list_browser import exercise
+        from server import BrowserSessions, portal_otp
+        server.leases = BrowserSessions()
+        server.otp = portal_otp.TeachingOTP(lab)
+        exercise(server,keys,request,os.environ["AEVP_LIST_TEST"])
+    elif os.getenv("AEVP_DESK_TEST"):
+        from reviewer_browser import exercise
+        from server import BrowserSessions, portal_otp
+        server.leases = BrowserSessions()
+        server.otp = portal_otp.TeachingOTP(lab)
+        exercise(server,keys,request,os.environ["AEVP_DESK_TEST"])
+    elif os.getenv("AEVP_OTP_TEST"):
         from server import BrowserSessions, portal_otp
         from otp_browser import exercise
         server.leases = BrowserSessions()

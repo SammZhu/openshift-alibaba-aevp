@@ -37,6 +37,11 @@ def exercise(request, server, plan, imported, wait_for, finished):
     row = request("assess-plan", "engineer", dict(inventory=view["inventory"]["digest"], plan=plan))["planning"]["history"][0]
     cost = row["monthlyFen"]
     assert cost == 3118320
+    request("freeze-install","engineer",dict(digest=row["digest"]),409)
+    plan=dict(plan,targets=plan["targets"][:1])
+    row=request("assess-plan","engineer",dict(inventory=view["inventory"]["digest"],plan=plan))["planning"]["history"][0]
+    cost=row["monthlyFen"]
+    assert cost==row["targets"][0]["hourlyFen"]*720
     assessment = dict(digest=row["digest"])
     limit(cost-1)
     request("freeze-install", "engineer", assessment, 409)

@@ -295,3 +295,169 @@ details[open]>summary.acrow span:last-child:after{content:'−'}
 #pairQR{max-width:100%;image-rendering:pixelated}
 @media(max-width:1080px){.authBox{grid-template-columns:1fr}}
 @media(max-width:520px){#signin .panel{padding:20px}#rolePicker span{font-size:12px}}
+
+/* Reviewer-only management surface */
+.reviewShell .rvTiles,.reviewShell .rvGrid{display:grid;gap:16px;margin-bottom:18px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.reviewShell .rvGrid{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}
+.reviewShell .rvTiles button{text-align:left;white-space:normal;padding:20px 16px;border-radius:14px;background:white;overflow-wrap:anywhere}
+.reviewShell .rvTiles span{display:flex;align-items:center;gap:8px;font-size:14px}
+.reviewShell .rvTiles strong{display:block;font-size:clamp(18px,1.8vw,30px);margin:12px 0 6px;letter-spacing:-.6px}
+.reviewShell .rvTiles button:first-child{background:linear-gradient(130deg,#113760,#036978);color:white}
+.reviewShell .rvTiles button:first-child small{color:#d4f1ff}
+.reviewShell .rvTiles button:hover{border-color:#1775cc;box-shadow:0 3px 12px #23497513}
+.reviewShell .rvPanel{margin:0;min-width:0;padding:22px;overflow-wrap:anywhere}
+.reviewShell .rvPanel h2{font-size:18px;margin:0 0 8px}
+.reviewShell .rvLine{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #e3ebf5;padding:16px 0}
+.reviewShell .rvLine button{flex:none;color:#125cba}
+.reviewShell .rvLine p,.reviewShell .rvPanel>p{font-size:14px;color:#496582;margin:5px 0 9px}
+.reviewShell .rvLinks{padding-top:14px;border-top:1px solid #e3ebf5}
+.reviewDialog{border:0;border-radius:18px;padding:28px;width:min(720px,94vw);color:#143151;max-height:90vh;overflow:auto;overflow-wrap:anywhere}
+.reviewDialog::backdrop{background:#0e274877}
+.reviewDialog h1{margin:18px 0 8px}
+.reviewDialog textarea{width:100%;display:block;padding:12px;font:inherit;border:1px solid #bed1e5;border-radius:8px;margin:8px 0 16px}
+.reviewDialog label{display:block;margin-top:20px}
+.reviewDialog .row{justify-content:flex-end}
+.reviewDialog .rvWarning{background:#fff5e5;color:#875018;padding:12px;border-radius:9px;margin:16px 0}
+.reviewDialog pre{white-space:pre-wrap;word-break:break-word}
+@media(max-width:1150px){.reviewShell .rvTiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:750px){.reviewShell .rvTiles{grid-template-columns:repeat(2,minmax(0,1fr))}.reviewShell .rvGrid{grid-template-columns:1fr}}
+#console .reviewShell .rvTiles button{display:block;min-width:0}
+#console .reviewShell .rvTiles strong{white-space:nowrap;font-size:clamp(17px,1.55vw,27px)}
+#console .reviewShell .rvTiles small{display:block}
+#console .reviewShell aside nav button{padding-block:7px}
+#console .reviewShell aside .cap{margin-top:9px}
+
+/* Role-scoped list explorer */
+.xlLaunch,.xlHead,.xlTools,.xlFoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+dialog.xl{width:min(1380px,96vw);height:min(880px,94dvh);max-width:none;max-height:none;padding:0;border:0;border-radius:17px;background:#fff;color:#183453;overflow:hidden;font:14px/1.55 system-ui}
+.xl::backdrop{background:#0d243e88}
+.xl[open]{display:flex;flex-direction:column}
+.xl button,.xl select,.xl input:not([type=checkbox]){font:inherit;background:white;color:#1e4263;border:1px solid #d1deec;border-radius:7px;padding:7px 11px;min-width:0;width:auto;margin:0}
+.xl button{font-weight:600;cursor:pointer}
+.xl button:hover{background:#ebf4ff}
+.xl :disabled{opacity:.46;cursor:default}
+.xlHead{padding:20px 25px;background:#102f52;color:white}
+.xlHead strong{font-size:21px}.xlHead span{color:#bbd6f2;margin-right:auto}
+.xlHead input[type=search]{width:min(34vw,460px);padding:10px 16px}
+.xlBody{display:flex;min-height:0;flex:1}
+.xlNav{background:#f5f8fc;padding:15px 12px;width:184px;overflow:auto;flex:none}
+.xlNav button{display:flex;width:100%;justify-content:space-between;align-items:center;border:0;background:none;padding:10px 12px;margin-bottom:2px}
+.xlNav small{font-size:12px;opacity:.8}
+.xlNav [aria-pressed=true],.xl [data-do=export],.xl [data-do=commit]{background:#175cc6;color:white}
+.xlMain{flex:1;min-width:0;display:flex;flex-direction:column;padding:20px 24px 14px}
+.xlTools strong{margin-right:auto;font-size:19px}
+.xlFilters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:18px 0}
+.xlScroll{overflow:auto;flex:1}
+.xl table{width:100%;white-space:nowrap;border-collapse:collapse;font-size:13px;text-align:left}
+.xl th{position:sticky;top:0;background:#eef4fa;z-index:1}
+.xl td,.xl th{padding:9px 10px;border-bottom:1px solid #e7eef6}
+.xl td small,.xl button[data-do=detail]{display:block;max-width:225px;text-overflow:ellipsis;overflow:hidden}
+.xl td small{font:11px/1.6 monospace;color:#67809b}
+.xl th button,.xl button[data-do=detail]{border:0;background:none;padding:0}
+.xl button[data-do=detail]{color:#175cc6;font-size:14px}
+.xl tr:hover,.xl tr:has(:checked){background:#f1f7ff}
+.xl input[type=checkbox]{width:16px;height:16px;accent-color:#175cc6}
+.xl td span{padding:4px 9px;border-radius:6px;background:#e1f6f1;color:#007262}
+.xl td .bad,.xlMsg:not(:empty){color:#994400;background:#fff2dc}
+.xlMsg:not(:empty){padding:6px 24px;z-index:4}
+.xlFoot{justify-content:flex-end;padding-top:12px}
+.xlFoot input[type=number]{width:75px}
+.xlSide{position:absolute;z-index:3;right:0;top:84px;bottom:0;background:white;width:min(440px,100%);padding:24px;overflow:auto;box-shadow:-18px 8px 48px #102f522b;overflow-wrap:anywhere}
+.xlSide p{padding:12px 0;border-bottom:1px solid #e1eafa;margin:0;color:#536c87}
+.xlSide b{display:block;color:#14395c}.xlSide button{margin:9px 6px 8px 0}
+.xlSide [data-do=hide]{float:right}
+@media(max-width:850px){
+.xlHead,.xlMain{padding:10px}.xlBody{flex-direction:column}.xlNav{display:flex;width:100%;padding:6px;gap:6px}.xlNav button{width:auto;white-space:nowrap;gap:8px}
+.xlHead input[type=search]{width:100%}.xlFilters{grid-template-columns:repeat(3,minmax(0,1fr));margin:7px 0}.xl button,.xl select{font-size:12px;padding:6px}.xlFoot{gap:4px}.xlFoot input[type=number]{width:55px}.xlMain{min-height:0}.xlSide{top:0}
+}
+.xlNav button{flex:none}
+.xlNav button[aria-pressed=true]:hover,.xl button[data-do=commit]:hover,.xl button[data-do=export]:hover{background:#114997}
+.xl td{padding-block:6px}
+.xlSide{box-sizing:border-box}
+@media(max-width:850px){.xlNav{overflow-x:auto;overflow-y:hidden}.xlNav button{min-width:max-content}}
+dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=true] small{color:#fff}
+.pageList{position:relative;max-width:100%;min-width:0;background:white;border:1px solid #d8e3ef;border-radius:15px;margin:14px 0 22px;overflow:hidden;color:#183453;font:14px/1.5 system-ui;scroll-margin-top:8px}
+.pageList .xlHead{background:white;color:#15314e;padding:18px 20px 0}
+.pageList .xlHead strong{margin-right:auto;font-size:18px}
+.pageList .xlHead input[type=search]{background:#f6f9fd;width:min(34vw,345px)}
+.pageList .xlMain{padding:14px 20px}
+
+.pageList .xlFilters{display:flex;flex-wrap:wrap;margin:10px 0}
+.pageList .xlFilters select{max-width:210px;flex:1}
+.pageList .xlTools strong{font-size:14px}
+.xlStats{display:flex;gap:10px;overflow:auto;margin:0 0 14px}
+.pageList .xlStats button{display:flex;align-items:center;justify-content:space-between;flex:1 0 156px;gap:12px;background:#f5f8fc;border-color:#e5ecf5;padding:13px 16px;text-align:left}
+.pageList .xlStats b{font-size:23px}
+.pageList .xlStats [aria-pressed=true]{background:#114569;color:white;border-color:#114569}
+.pageList .xlStats button:hover{border-color:#1689cf}
+.pageList .xlStats span{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xl tr.xlMatch{background:#e8f6ff}
+.xl button[data-do=goto],.xl button[data-do=case],.xl td:last-child button{color:#135bbe;background:none;border:0;padding:2px}
+.pageList .xlSide{top:0;z-index:5}
+.pageList td{max-width:245px;overflow:hidden;text-overflow:ellipsis}
+.pageToggle{margin:6px 0 14px}
+@media(max-width:760px){.pageList .xlMain,.pageList .xlHead{padding:10px}.pageList .xlHead input[type=search]{width:100%}.pageList .xlFilters select{flex-basis:40%}.pageList .xlStats button{flex-basis:130px}.pageList .xlSide{width:100%}}
+#console .mobileNav{display:none}
+.pageList .xlSide p{margin:0;padding:7px 0}
+.pageList .xlSide{max-height:100%}
+.pageList .xlSide:not([hidden]){position:fixed;top:8vh;bottom:5vh;max-width:92vw;z-index:30;border:1px solid #d6e3ee;border-radius:16px 0 0 16px}
+.pageList .xlSide button:not([data-do=hide]){color:#1656ac;background:#eef6ff}
+@media(max-width:760px){
+ #console aside .mobileNav{display:block;background:#204568;color:#fff;border:0;padding:10px 16px}
+ #console aside nav:not(.expanded),#console aside .navend{display:none}
+ #console aside .brand{margin:0;padding:4px}
+ #console aside{height:auto;position:static;padding:8px}
+ .pageList .xlTools{gap:5px}.pageList .xlStats b{font-size:18px}
+ .pageList .xlFilters select{padding:5px}
+}
+
+/* Business views retain their mounted editors while browsing records. */
+#console .modeTabs{display:flex;gap:14px;border-bottom:1px solid #d4e0ec;margin:4px 0 16px}
+#console .modeTabs button{margin:0;padding:12px 16px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:#496580}
+#console .modeTabs [aria-pressed=true]{color:#135bc5;border-color:#135bc5}
+#console article.viewRecords>:not(.pageList,.modeTabs,.title,.note){display:none!important}
+#console .title .pageToggle{margin:0 0 0 10px}
+#console .title>div:first-child{margin-right:auto}
+#console .pageList{overflow:visible;--row:43px}
+#console .pageList[data-density="紧凑"]{--row:34px}
+#console .pageList[data-density="舒适"]{--row:55px}
+#console .pageList .xlScroll{overflow:visible;max-height:none;flex:none}
+.pageList .xlScroll table{border-collapse:separate;border-spacing:0;table-layout:fixed}
+.pageList .xlScroll th{position:sticky;top:0;z-index:4;background:#eaf2fb;overflow:hidden}
+.pageList .xlScroll :is(th,td):first-child{width:42px}
+.pageList .xlScroll :is(th,td):nth-child(2){width:20%}
+.pageList .xlScroll :is(th,td):last-child{width:90px;right:0}
+.pageList .xlScroll td{height:var(--row);padding:0 8px;box-sizing:border-box}
+.pageList .xlScroll td small{display:none}
+.pageList .xlScroll button[data-do=detail]{max-width:100%;text-overflow:ellipsis;overflow:hidden}
+.pageList .xlStats{margin:0 0 8px}
+.pageList .xlStats button{flex:0 0 auto;min-width:106px;padding:5px 12px;gap:12px}
+.pageList .xlStats b{font-size:16px}
+.pageList .xlMain{padding:10px 16px}
+.pageList .xlHead{padding:12px 16px 0}
+.pageList .xlFilters{margin:6px 0}
+.pageList .xlTools{gap:6px;min-height:36px}
+.pageList .xlTools button{padding:5px 10px}
+.pageList .xlFoot{padding-top:8px}
+#console:has(.focusList:not([hidden])) :is(aside,main>header){display:none!important}
+#console:has(.focusList:not([hidden])) .shell{display:block}
+#console:has(.focusList:not([hidden])) :is(main,article){padding:0;margin:0;max-width:none;width:100%}
+#console article:has(.focusList:not([hidden]))>:not(.focusList){display:none!important}
+#console .pageList.focusList{margin:0;border:0;border-radius:0;min-height:100dvh}
+#console .focusList .xlHead{position:sticky;top:0;z-index:6;background:#123557;color:white;padding:10px 16px}
+#console .focusList th{top:var(--head-height,64px)}
+@media(max-width:900px){
+ .pageList table tr>:nth-child(n+4):nth-last-child(n+3){display:none}
+ .pageList .xlScroll :is(th,td):nth-child(2){width:30%}
+ #console .focusList .xlHead{position:static}
+ #console .focusList th{top:0}
+}
+@media(max-width:600px){
+ .pageList table tr>:nth-child(3):nth-last-child(n+3){display:none}
+ .pageList .xlScroll :is(th,td):last-child{width:65px}
+ #console .pageList .xlHead{gap:4px}
+ #console .pageList .xlHead strong{font-size:15px}
+ #console .pageList .xlHead :is(select,button){font-size:12px;padding:5px}
+ #console .pageList .xlMain{padding:8px}
+ #console .pageList .xlFoot{font-size:12px}
+}

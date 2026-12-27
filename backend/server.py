@@ -1,5 +1,6 @@
 """Loopback-only AEVP demo API. Explicit static paths, local sessions, bearer verification or synthetic SSO."""
 import portal_otp
+import review_log
 import multi_delivery
 import acm_review
 import identity_review
@@ -307,7 +308,7 @@ class Workspace:
                 plan = bootstrap.execute(db, self.account, action, data, validators)
                 if self.mirror:
                     self.mirror.reconcile(bootstrap.documents(self.account, plan))
-            return
+            return plan
         repo = self.repository
         if action == "delivery-lab":
             check(set(data) == {"sample","op","version","head"} and data["sample"] in TARGETS and data["op"] != "merge")
@@ -541,7 +542,7 @@ class Handler(BaseHTTPRequestHandler):
         server = self.server
         if self.headers.get("Host") != server.host or self.headers.get("Origin", server.origin) != server.origin:
             return self.reply(403, {"error": "origin"})
-        assets = {"/alerts.js": ("backend/alerts.js","text/javascript; charset=utf-8"),"/performance.js": ("backend/performance.js","text/javascript; charset=utf-8"),
+        assets = {"/automation.js": ("backend/automation.js","text/javascript; charset=utf-8"),"/alerts.js": ("backend/alerts.js","text/javascript; charset=utf-8"),"/performance.js": ("backend/performance.js","text/javascript; charset=utf-8"),
                   "/scans.js": ("backend/scans.js","text/javascript; charset=utf-8"),
                   "/multi.js": ("backend/multi.js", "text/javascript; charset=utf-8"),
                   "/multi.css": ("backend/multi.css","text/css; charset=utf-8"),"/": ("backend/portal.html", "text/html; charset=utf-8"),
@@ -550,6 +551,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/media-center.js": ("backend/media-center.js","text/javascript; charset=utf-8"),
                   "/deploy.js": ("backend/deploy.js", "text/javascript; charset=utf-8"),
                   "/wizard.js": ("backend/wizard.js", "text/javascript; charset=utf-8"),
+                  "/explorer.js": ("backend/explorer.js","text/javascript; charset=utf-8"),
                   "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
                   "/theme.css": ("src/theme.css", "text/css; charset=utf-8"),
                   "/console.css": ("backend/console.css", "text/css; charset=utf-8")}
@@ -663,6 +665,30 @@ class Handler(BaseHTTPRequestHandler):
                         leases.otp.discard(other)
             return self.reply(status, result)
         workspace = server.spaces[account]
+        if self.path == "/api/v1/automation":
+            import automation_lab
+            if role not in ("engineer","reviewer"):
+                raise PermissionError()
+            body=None
+            if self.command=="POST":
+                if role!="engineer":
+                    raise PermissionError()
+                size=int(self.headers.get("Content-Length","0"))
+                check(0<size<=2048 and self.headers.get_content_type()=="application/json")
+                body=json.loads(self.rfile.read(size),object_pairs_hook=planning.unique)
+                check(type(body) is dict)
+            else:
+                check(self.command=="GET")
+            return self.reply(200,automation_lab.api(workspace,role,actor,body))
+        if self.path == "/api/v1/explorer":
+            import explorer
+            if role not in ("engineer","reviewer") or self.command != "POST":
+                raise PermissionError()
+            size=int(self.headers.get("Content-Length","0"))
+            check(0<size<=131072 and self.headers.get_content_type()=="application/json")
+            body=json.loads(self.rfile.read(size),object_pairs_hook=planning.unique)
+            security=otp.view(role, token not in leases.otp) if enabled and leased else None
+            return self.reply(200,explorer.query(body,check,workspace,DEMO_FLEET,actor,role,server,security))
         if self.path in ("/api/v1/media-lab","/api/v1/media-lab.zip","/api/v1/media-manifest.zip"):
             export=self.path.endswith(".zip")
             cmd=None
@@ -831,9 +857,10 @@ class Handler(BaseHTTPRequestHandler):
                         with connect(workspace.database) as db:
                             maintenance.authorize(db, workspace, action)
                     if action=="multi":
-                        workspace.multi.handle(role,actor,data)
+                        review_log.decide(workspace,action,data,actor,lambda: workspace.multi.handle(role,actor,data),write)
                     else:
-                        submitted = workspace.handle(action, data, server.validators, actor)
+                        submitted = review_log.decide(workspace, action, data, actor,
+                            lambda: workspace.handle(action, data, server.validators, actor), write)
             if action != "task-drill":
                 workspace.worker.wake.set()
         elif self.path == "/api/v1/transfer":
@@ -898,6 +925,19 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path != "/api/v1/workspace":
             return self.reply(404, {"error": "path"})
         result = workspace.snapshot(role, actor)
+        if role == "reviewer":
+            index = review_log.read(workspace)
+            for item in index["open"].values():
+                item["self"] = item["author"] == actor
+                item["author"] = item["author"][:12]
+            result["reviewIndex"] = index
+            if account == "north" and getattr(server, "monitor_enabled", False):
+                live = ops_alerts.process()["live"]
+                result["reviewAlerts"] = review_log.alert_summary(live, time.time())
+            for item in result["planning"]["reviews"]:
+                item["self"] = item["author"] == actor
+            if result["repository"]["proposal"]:
+                result["repository"]["proposed"] = workspace.repository.counts("proposal")
         if self.path == "/api/v1/review-cluster" and self.command == "POST":
             result["reviewTaskId"] = submitted
         if role == 'engineer':

@@ -112,7 +112,7 @@ shell = asset("")
 assert 'src="/wizard.js" data-portal-boot' in shell
 boot = asset("wizard.js")
 assert boot.encode() == Path("backend/wizard.js").read_bytes()
-for script in ("acm.js", "fleet.js", "deploy.js", "app.js", "media-center.js", "multi.js", "alerts.js", "scans.js", "performance.js"):
+for script in ("automation.js", "acm.js", "fleet.js", "deploy.js", "app.js", "media-center.js", "multi.js", "alerts.js", "scans.js", "performance.js"):
     assert f"'{script[:-3]}'" in boot
     assert asset(script).encode() == Path("src" if script=="acm.js" else "backend",script).read_bytes()
 assert "环境就绪" in asset("fleet.js")
@@ -250,38 +250,39 @@ if single:
 else:
     wizard["clusters"][0]["version"] = "4.20.49"
     wizard["clusters"][1].update(version="4.20.50",executor="AAP")
-item = request("plan-deployment", "engineer", dict(inventory=p["inventory"]["digest"], wizard=wizard))["planning"]["history"][0]
-review = request("freeze-install", "engineer", dict(digest=item["digest"]))["planning"]["reviews"][0]
-compiled = review["manifest"]["result"]["deployment"]["items"]
-assert [i["toolchain"]["release"] for i in compiled] == ([single] if single else ["4.20.49","4.20.50"])
-assert all(i["toolchain"]["mode"] == "Cache" for i in compiled)
-key = dict(digest=review["digest"])
-request("approve-install", "reviewer", key)
-preview = request(role="engineer")["planning"]["reviews"][0]["preview"]["digest"]
-request("confirm-deployment", "engineer", dict(key, preview=preview))
-# An operator-side drift after approval must block dispatch before any reservation.
-def flip(tool, old, new):
-    base = "/opt/ocp/{release}/{arch}/{digest}/".format(**tool)
-    subprocess.run(["podman","run","--rm","--network=none","--pull=never","--cap-drop=all",
-                    "-v",pod+"-tools:/opt/ocp","--entrypoint=/usr/bin/mv","localhost/aevp-field-ee:dev"+("-trial" if single else ""),
-                    base+old,base+new],check=True)
+for cluster in wizard["clusters"]:
+    item = request("plan-deployment", "engineer", dict(inventory=p["inventory"]["digest"], wizard=dict(wizard,clusters=[cluster])))["planning"]["history"][0]
+    review = request("freeze-install", "engineer", dict(digest=item["digest"]))["planning"]["reviews"][0]
+    compiled = review["manifest"]["result"]["deployment"]["items"]
+    assert [i["toolchain"]["release"] for i in compiled] == [cluster["version"]]
+    assert all(i["toolchain"]["mode"] == "Cache" for i in compiled)
+    key = dict(digest=review["digest"])
+    request("approve-install", "reviewer", key)
+    preview = request(role="engineer")["planning"]["reviews"][0]["preview"]["digest"]
+    request("confirm-deployment", "engineer", dict(key, preview=preview))
+    # An operator-side drift after approval must block dispatch before any reservation.
+    def flip(tool, old, new):
+        base = "/opt/ocp/{release}/{arch}/{digest}/".format(**tool)
+        subprocess.run(["podman","run","--rm","--network=none","--pull=never","--cap-drop=all",
+                        "-v",pod+"-tools:/opt/ocp","--entrypoint=/usr/bin/mv","localhost/aevp-field-ee:dev"+("-trial" if single else ""),
+                        base+old,base+new],check=True)
 
-for target in compiled:
-    flip(target["toolchain"],"oc","held")
-    try:
-        denied("run-deployment","engineer",key)
-        assert request()["planning"]["reserved"]["active"] == 0
-    finally:
-        flip(target["toolchain"],"held","oc")
-job = request("run-deployment", "engineer", key)["planning"]["deployments"][0]
-state.write_text(job["id"])
-for attempt in range(90):
-    job = request()["planning"]["deployments"][0]
-    if job["phase"] not in ("Queued", "Running"):
-        break
-    time.sleep(1)
-assert job["phase"] == "Succeeded", job["phase"]
-assert [row["completed"] for row in job["targets"]] == ([6] if single else [6, 6])
+    for target in compiled:
+        flip(target["toolchain"],"oc","held")
+        try:
+            denied("run-deployment","engineer",key)
+            assert request()["planning"]["reserved"]["active"] == 0
+        finally:
+            flip(target["toolchain"],"held","oc")
+    job = request("run-deployment", "engineer", key)["planning"]["deployments"][0]
+    state.write_text(job["id"])
+    for attempt in range(90):
+        job = request()["planning"]["deployments"][0]
+        if job["phase"] not in ("Queued", "Running"):
+            break
+        time.sleep(1)
+    assert job["phase"] == "Succeeded", job["phase"]
+    assert [row["completed"] for row in job["targets"]] == [6]
 if single:
     assert job["targets"][0]["provider"]=="Local"
     print(single, "Local 6/6, approval and cache drift protection · NOT_TESTED")

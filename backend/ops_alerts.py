@@ -81,6 +81,7 @@ def feed(s,i,v,t,gap=45):
             log(s,i,'恢复观察',f'≤ {lo}{unit}',t)
         if t-a['rec']>=r:
             log(s,i,'已恢复',f'持续至少 {r} 秒，合并 {a["hits"]} 次',t)
+            s['notices']=[n for n in s['notices'] if n['id']!=a['id']]
             notify(s,i,'已恢复',t)
             del s['active'][key]
     else:
@@ -141,7 +142,17 @@ def action(s,p,sim):
     elif op=='ack':
         check(a and a.get('fired') and a['id']==p['id'] and not a.get('ack'))
         a['ack']=True
+        s['notices']=[n for n in s['notices'] if n['id']!=a['id']]
         log(s,i,'已确认','north 工程师')
+    elif op in ('read-one','dismiss'):
+        check(type(p.get('id')) is int and type(p.get('t')) in (int,float))
+        matches=[n for n in s['notices'] if (n['id'],n['t'])==(p['id'],p['t'])]
+        check(len(matches)==1)
+        if op=='dismiss':
+            check(matches[0]['read'])
+            s['notices'].remove(matches[0])
+        else:
+            matches[0]['read']=True
     elif op=='read':
         for n in s['notices']:
             n['read']=True
