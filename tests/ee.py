@@ -38,3 +38,15 @@ for bad in (dict(simulation=False),dict(play="0"*64),
     except ValueError:
         pass
 print("NOT_TESTED",arch,image)
+
+# Exercise the versioned probe through the immutable image, not the host launcher.
+import check_protocol
+before = dict(target="public-lab",domain="public",completed=5,provider="Local",simulation=True)
+values = dict(simulation=True,target="public-lab",domain="public",stage=5,workers=2,fault=False,
+              pipeline_inputs=dict(cluster_name="public-lab",workers=2),
+              operations=[dict(identifier="s5-00",stage=5,
+                               playbook="ansible/playbooks/platform-health.yml",variables={})],
+              state_before=before,state_after=dict(before,completed=6))
+reply = check_protocol.dispatch(values,dict(image=image,arch=arch),lambda:False)
+assert reply["passed"] and reply["state"] == values["state_after"]
+assert any(e.get("node") == "s5-00" for e in reply["events"])

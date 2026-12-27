@@ -345,6 +345,11 @@ jobs:
         run: ansible-playbook -i localhost, verify-deployment.yml -e "projects_root=$PWD/.ansible/projects" -e "candidate_root=$PWD/.ansible/candidates" -e test_sdk=true
       - name: Rehearse nine-step fleet installation, two-domain delivery, rollback and viewer verification
         run: ansible-playbook -i localhost, portal.yml -e portal_action=test -e fleet_test=true
+      - name: Check offline Pipeline, reviewer isolation and alert lifecycle
+        run: |
+          python tests/test_automation_view.py
+          python tests/test_reviewer_desk.py
+          python tests/test_ops_alerts.py
       - name: Verify offline FreeOTP role isolation and recovery
         run: python -m unittest discover -s tests -p test_portal_otp.py -v
       - name: Exercise Standalone Lite, tenant API, local Git review and Portal restore workflows
