@@ -1546,7 +1546,7 @@ function render(){
     '<div class="navend">OpenShift · 按集群选择<br>离线演练 · Hub 未连接</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud　/　工程验证门户</b>'+
     '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+title+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh>刷新数据</button></div>')+(reviewing&&deskPages[tab]?deskPages[tab]():({security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())+'</article></main></div>'
+    '<button data-refresh>刷新数据</button></div>')+(reviewing&&deskPages[tab]?deskPages[tab]():({automation,installState,security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())+'</article></main></div>'
   window.portalLists?.mount()
   mountMediaLab().catch(e=>notify(e.message))
   mountIdentity()
@@ -1554,6 +1554,7 @@ function render(){
   mountACM()
   perfMount()
   monitorMount()
+  automationMount()
   scanRefresh()
   transferMount()
 }
@@ -1904,7 +1905,7 @@ function reviewMenu(){
  ['审批与授权',['planning','授权与预算','guard'],['platform','平台计划','hub'],['media','介质审批','disk'],['management','环境复核','server']],
  ['资源与成本',['capacity','容量与成本','disk'],['fleet','双云资源','cloud'],['clusters','集群身份','server']],
  ['风险与保障',['risks','异常与风险','guard'],['backups','备份与恢复','disk']],
- ['审计与报告',['queue','任务审计','clock'],['multi','应用复核','box'],['jobs','发布追溯','net'],['reports','工程验收','check']],
+ ['审计与报告',['installState','安装状态','disk'],['automation','自动化审计','code'],['queue','任务审计','clock'],['multi','应用复核','box'],['jobs','发布追溯','net'],['reports','工程验收','check']],
  ...(model.security?[['个人设置',['security','身份安全','guard']]]:[])]
 }
 function reviewNav(){

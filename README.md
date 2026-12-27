@@ -366,3 +366,5 @@ ansible-playbook -i localhost, verify.yml
 The first playbook rebuilds the standalone page, checks the embedded offline recovery tool against its source, and runs isolated regression tests. The second includes both simulated Operator lifecycles. For the UBI runtime use the standalone build instructions above. Existing teaching-node monitoring and recovery services require separate local configuration described in [Operations](docs/OPERATIONS.md#性能分析). Never copy live credentials or backup archives into the build context.
 
 工程师可在顶部下载任务中移除已结束条目，或从实时通知定位待确认告警。详见[下载任务与实时通知](docs/OPERATIONS.md#下载任务与实时通知)。
+
+[安装状态与自动化集成](docs/AUTOMATION.md)提供离线执行树、受控参数、教学状态快照、双版本比较及回环 AAP 检查。

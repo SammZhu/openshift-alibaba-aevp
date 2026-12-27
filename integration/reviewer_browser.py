@@ -16,6 +16,7 @@ def exercise(server, keys, request, out):
     wizard=dict(hubMode="isolated",clusters=p["wizard"]["defaults"][:2])
     for target in wizard["clusters"]:
         target["version"]="4.20.50"
+    wizard["clusters"][1]["executor"]="AAP"
     h=request("plan-deployment","engineer",dict(inventory=p["inventory"]["digest"],wizard=wizard))["planning"]["history"][0]
     r=request("freeze-install","engineer",dict(digest=h["digest"]))["planning"]["reviews"][0]
     ref=dict(digest=r["digest"])
@@ -85,6 +86,8 @@ def exercise(server, keys, request, out):
             page.click('nav [data-tab="'+name+'"]')
             assert page.evaluate("tab")==name and not errors,(name,errors)
         page.click("nav [data-tab=overview]")
+        from automation_browser import check as check_automation
+        check_automation(engineer,page,out,request)
         # Feed a private alert file under the ephemeral test database directory.
         import json
         import time

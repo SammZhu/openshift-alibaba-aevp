@@ -542,7 +542,7 @@ class Handler(BaseHTTPRequestHandler):
         server = self.server
         if self.headers.get("Host") != server.host or self.headers.get("Origin", server.origin) != server.origin:
             return self.reply(403, {"error": "origin"})
-        assets = {"/alerts.js": ("backend/alerts.js","text/javascript; charset=utf-8"),"/performance.js": ("backend/performance.js","text/javascript; charset=utf-8"),
+        assets = {"/automation.js": ("backend/automation.js","text/javascript; charset=utf-8"),"/alerts.js": ("backend/alerts.js","text/javascript; charset=utf-8"),"/performance.js": ("backend/performance.js","text/javascript; charset=utf-8"),
                   "/scans.js": ("backend/scans.js","text/javascript; charset=utf-8"),
                   "/multi.js": ("backend/multi.js", "text/javascript; charset=utf-8"),
                   "/multi.css": ("backend/multi.css","text/css; charset=utf-8"),"/": ("backend/portal.html", "text/html; charset=utf-8"),
@@ -665,6 +665,21 @@ class Handler(BaseHTTPRequestHandler):
                         leases.otp.discard(other)
             return self.reply(status, result)
         workspace = server.spaces[account]
+        if self.path == "/api/v1/automation":
+            import automation_lab
+            if role not in ("engineer","reviewer"):
+                raise PermissionError()
+            body=None
+            if self.command=="POST":
+                if role!="engineer":
+                    raise PermissionError()
+                size=int(self.headers.get("Content-Length","0"))
+                check(0<size<=2048 and self.headers.get_content_type()=="application/json")
+                body=json.loads(self.rfile.read(size),object_pairs_hook=planning.unique)
+                check(type(body) is dict)
+            else:
+                check(self.command=="GET")
+            return self.reply(200,automation_lab.api(workspace,role,actor,body))
         if self.path == "/api/v1/explorer":
             import explorer
             if role not in ("engineer","reviewer") or self.command != "POST":

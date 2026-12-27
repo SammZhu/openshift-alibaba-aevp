@@ -4,7 +4,6 @@ from ledger import connect
 from repository import Conflict
 import install_gate
 import install_guard as guard
-import workflow
 
 
 def enqueue(db, ident, frozen, doc):
@@ -62,6 +61,7 @@ def prepare_retry(db, ident):
 
 def perform(worker, ident, frozen, doc):
     from execution import run_local
+    from automation_lab import dispatch, capture
     space = worker.space
     failed = False
     plan = doc["result"]["deployment"]
@@ -108,13 +108,13 @@ def perform(worker, ident, frozen, doc):
         try:
             guard.validate_route(item, plan["gate"], plan["pins"])
             with guard.workspace(space, item, frozen, ident) as work:
-                if row["provider"] == "AAP":
-                    outcome = workflow.run(space.database, item, row["intent"], frozen, stopped, update, recheck)
-                elif row["completed"] == 6:
-                    outcome = "Passed"
-                else:
-                    outcome = run_local(item, row["intent"], row["completed"], stopped, update,
-                                        work, plan["gate"], plan["localPlay"])
+                update.capture = capture(space, row['intent'], work)
+                def local_run():
+                    if row["completed"] == 6:
+                        return "Passed"
+                    return run_local(item, row["intent"], row["completed"], stopped, update,
+                                     work, plan["gate"], plan["localPlay"])
+                outcome = dispatch(space,item,row["intent"],frozen,stopped,update,recheck,local_run)
         except Exception:
             outcome = "Failed"
         if stopped():

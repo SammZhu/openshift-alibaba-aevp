@@ -4,7 +4,7 @@ window.portalLists=(()=>{
  const memories={}
  let lastTab,viewMode,previousScroll=0,fullTab
  const listFirst=new Set(['queue','jobs','runs','inbox','decisions','risks','scanCenter'])
- const visual=new Set(['overview','health','performanceCenter','alertCenter','fleet','snapshot','deploy','security','reports','quick'])
+ const visual=new Set(['automation','installState','overview','health','performanceCenter','alertCenter','fleet','snapshot','deploy','security','reports','quick'])
  const densities=['紧凑','标准','舒适']
  const sizes=[0,10,20,50,100]
  function preferences(){
@@ -357,7 +357,7 @@ window.portalLists=(()=>{
    if(!['engineer','reviewer'].includes(model.role))return
    const article=document.querySelector('#console main article')
    const dest=destination;destination=null
-   const map={overview:model.role==='reviewer'?'inbox':'queue',groups:'fleet',snapshot:'fleet',quick:'platform',reports:'deploy',runs:'deploy'}
+   const map={automation:'deploy',installState:'deploy',overview:model.role==='reviewer'?'inbox':'queue',groups:'fleet',snapshot:'fleet',quick:'platform',reports:'deploy',runs:'deploy'}
    const module=map[tab]||tab
    const start=dest?.inline?{...dest,jump:true}:{query:(memories[tab]?.module===module&&memories[tab])||{module,page:1,size:10,q:'',sort:'time',desc:true}}
    const host=document.createElement('div');host.className='listHost'
