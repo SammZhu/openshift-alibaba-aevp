@@ -617,7 +617,15 @@ def tests():
         assert job["route"]["automation"] == "Local" and job["route"]["delivery"] == "Manual"
         assert job["route"]["replicas"] == 2 and job["revision"] == revision
     print("PASS: Lite, direct inventory, manual delivery, local Ansible and idempotency", sys.argv[3])
-    south = request(account="south")
+    def south_snapshot():
+        value = request(account="south")
+        # Heartbeat timestamps advance independently of tenant mutations.
+        clock = value["opsClock"]
+        observed, poll = clock.pop("now"), clock.pop("poll")
+        assert clock["alive"] and 0 < poll <= observed
+        return value
+
+    south = south_snapshot()
     # Independently combine native inventory with GitOps and a remote fleet with manual delivery.
     for component, provider in (("delivery", "ArgoCD"), ("fleet", "OCM")):
         mixed = dict(setup["native"])
@@ -660,7 +668,7 @@ def tests():
     assert not partial["deliveryEnabled"] and complete["deliveryEnabled"]
     assert complete["creates"] == 3 and complete["plan"]["phase"] == "Complete"
     assert request("initialize", "engineer", review)["platform"] == complete
-    assert request(account="south") == south
+    assert south_snapshot() == south
     print("PASS: scoped plan approvals, durable checkpoint, recovery and no duplicate creates")
     start = request()["repository"]
     head = start["head"]
@@ -690,7 +698,7 @@ def tests():
     request("run", "engineer", args)
     jobs = request("run", "engineer", args)["jobs"]
     assert len([j for j in jobs if j["revision"] == new and j["phase"] == "Succeeded"]) == 1
-    assert request(account="south") == south
+    assert south_snapshot() == south
     proposal = request("rollback", "engineer", {"head":new})["repository"]["proposal"]
     request("approve", "reviewer", {"head":new, "proposal":proposal})
     ident = request("backup", "engineer", {})["backups"]
@@ -702,7 +710,7 @@ def tests():
     request("verify-restore", "engineer", backup, 403)
     restored = request("verify-restore", "reviewer", backup)
     assert any(b["id"] == backup["id"] and b["state"] == "Verified" for b in restored["backups"])
-    assert restored["jobs"] == jobs and request(account="south") == south
+    assert restored["jobs"] == jobs and south_snapshot() == south
     request("verify-restore", "reviewer", backup, 409)
     wrong = request("backup", "engineer", {})["backups"]
     tamper = next(row["id"] for row in wrong if row["state"] == "Ready")
@@ -741,6 +749,13 @@ def tests():
                 assert not page.locator("[data-action=run]").count()
             page.locator("nav [data-tab=multi]").click()
             page.locator("[data-replica=open]").click()
+            preview = page.locator("[data-dc=preview]")
+            assert preview.count() == int(role == "engineer")
+            if role == "engineer":
+                count = request()["repository"]["targets"]["public-lab"]
+                page.get_by_label("public-lab 拟议副本").select_option("2" if count == 3 else "3")
+                preview.click()
+                assert "overlays/public-lab/" in page.locator("#dcDiff").inner_text()
             assert page.locator("[data-action=propose]").count() == int(role=="engineer")
             page.locator("[data-tab=backups]").click()
             page.get_by_text("已验证", exact=True).first.wait_for()
