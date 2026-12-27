@@ -68,6 +68,7 @@ ansible-playbook -i localhost, portal.yml -e sso_lab=true
 
 1. 等待终端显示连接说明并出现 artifacts/web/sessions.json。打开 `http://127.0.0.1:8765/`。如端口占用，可在启动命令末尾追加 `-e portal_port=8877` 并同步更改浏览器地址。
 2. 仅在本机查看 sessions.json。选择 north 或 south 下的一个令牌。每个令牌固定绑定一个角色和租户，最长一小时有效。不要粘贴到聊天、命令行或地址栏。
+   登录页可选择工程师（配置与送审）或复核员（授权与审批）。选错身份时请重新取得对应令牌。自动识别支持其他角色。角色选择仅用于核对，权限取决于服务端验证的身份。Mac 教学快捷方式由实验环境单独配置，不随仓库提供。
 3. 首次登录选择 engineer，进入「快速开始 → 启用 Lite」。确认三项原生能力、6 个平台对象、零凭据绑定。无需额外配置组件。已有集成的租户改选 Lite 会暂停发布，需经同租户 reviewer 批准，再由工程师执行。可选增强见[平台集成指南](PLATFORM.md)。
    多应用场景另见[应用交付 操作与权限](FLEET-UI.md#应用交付standalone-离线)。下列步骤用于矩阵内的 storefront 副本视图。
 
@@ -814,3 +815,22 @@ Mac 在独立登录任务中运行，按 128 KiB 请求、4 MiB 保存断点。�
 ```bash
 ansible-playbook -i localhost, backend/acm_cases.yml
 ```
+
+### FreeOTP 离线教学登录
+
+仅主教学实例（AEVP_APPLIANCE=1，端口 58769，本地登录模式）的 north 工程师、复核员支持。其他项目、角色和 SSO/OIDC 沿用原入口。动态码单独登录属于单因素演练，同一人绑定两个角色无法证明独立审批。
+
+1. 先到「应急令牌」，用对应身份的临时令牌登录。进入「平台管理中心 → 身份安全」，点「生成绑定二维码」。二维码仅在原会话有效 5 分钟。用手机 FreeOTP 添加账号，核对 north-engineer 或 north-reviewer，输入 6 位码并确认。勿保存或分享二维码。
+2. 退出后等下一组动态码，在「FreeOTP 动态码」选择同一角色再登录。使用设备自动校时。每 30 秒更新，容许相邻时间步，已使用的时间步不可再次使用。连续失败 5 次会暂停本角色动态码验证 5 分钟。应急令牌仍可使用。
+3. 更换或遗失手机时用应急令牌进入「身份安全」。新绑定核验通过前旧绑定有效。解绑或成功换绑会注销当前角色其他浏览器会话。不同角色分别操作。可查看本角色最近 20 条安全记录。
+4. 绑定及记录只保存在该教学实例的私有运行目录 .login，密文与本机密钥同机存放。仅允许实例属主访问，禁止随源码、演示副本、截图或普通交付包分发。整机备份须按敏感材料管理，恢复旧快照后重新绑定。只允许可信本地回环或已验证的 SSH 隧道使用。不得用于生产身份认证。
+
+隔离测试在已具备本项目测试依赖、PostgreSQL、Chrome 的环境中，额外安装测试库 pyotp、zxing-cpp、Pillow。设置 AEVP_PG_BIN 指向本地 PostgreSQL 工具目录。新建临时实验库，使用绝对路径保存已遮盖绑定内容的预览。
+
+```sh
+AEVP_OTP_TEST="$PWD/.ansible/otp-preview" ansible-playbook -i localhost, portal.yml -e portal_action=test
+```
+
+二维码生成使用随源码附带的 Project Nayuki qrcodegen 1.8.0，MIT 许可见 backend/qrcodegen.py。运行时不访问外部二维码服务。
+
+现有教学节点的 ansible/dr/job.yml 在生成新批次时要求归档命令排除 ./web/sessions.json 和 ./web/.login。若节点模板不匹配，先检查模板，禁止跳过断言。业务归档不恢复手机绑定，重建实例请通过本机应急身份重新绑定。历史副本不随主实例升级。

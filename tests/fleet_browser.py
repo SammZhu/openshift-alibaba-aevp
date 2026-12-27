@@ -48,11 +48,24 @@ with sync_playwright() as pw:
         last=result.value.json()
         print(action,flush=True)
         return doc["planning"]
+    if args.lab_port:
+        page.locator("#login:enabled").wait_for()
+        click("[data-login-role=reviewer]")
+        page.locator("#key").fill(keys["engineer"])
+        with page.expect_response(origin+"/api/v1/workspace") as mismatch:
+            click("#login")
+        assert mismatch.value.status == 403 and mismatch.value.json() == {"error":"role_mismatch"}
+        assert not mismatch.value.headers.get("x-portal-session")
+        page.get_by_text("令牌与所选身份不符",exact=False).wait_for()
+        assert page.locator("#console").is_hidden() and not page.locator("#key").input_value()
     def login(role):
         if page.locator("#logout").count():
             click("#logout")
+        if args.lab_port:
+            click("[data-login-role="+role+"]" if role in ("engineer","reviewer") else "#autoRole")
         page.locator("#key").fill(keys[role])
         p=send("workspace","#login")
+        assert last["role"] == role
         assert not p["external"] and p["wizard"]["releases"]["4.20.50"]==("CatalogOnly" if args.lab_port else "Ready")
         assert not errors, errors
         nav("fleet")

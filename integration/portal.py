@@ -787,7 +787,13 @@ def tests():
 
 
 try:
-    if os.getenv("AEVP_FLEET_TEST")=="1":
+    if os.getenv("AEVP_OTP_TEST"):
+        from server import BrowserSessions, portal_otp
+        from otp_browser import exercise
+        server.leases = BrowserSessions()
+        server.otp = portal_otp.TeachingOTP(lab)
+        exercise(server, keys, os.environ["AEVP_OTP_TEST"])
+    elif os.getenv("AEVP_FLEET_TEST")=="1":
         import subprocess
         for flags in ([], ["--delivery"], ["--recheck"]):
             subprocess.run([sys.executable, str(ROOT/"tests/fleet_browser.py"),

@@ -1,4 +1,5 @@
 """Loopback-only AEVP demo API. Explicit static paths, local sessions, bearer verification or synthetic SSO."""
+import portal_otp
 import multi_delivery
 import acm_review
 import identity_review
@@ -556,7 +557,7 @@ class Handler(BaseHTTPRequestHandler):
             path, mime = assets[self.path]
             return self.reply(200, (ROOT/path).read_bytes(), mime)
         if self.command == "GET" and self.path == "/auth-mode":
-            return self.reply(200, {"sso":bool(server.sso)})
+            return self.reply(200, {"sso":bool(server.sso), "otp":hasattr(server,"otp")})
         if mac_client(self):
             space=server.spaces['north']
             state=recovery.platform_dr(space,'engineer')
@@ -591,6 +592,25 @@ class Handler(BaseHTTPRequestHandler):
             with open('/tmp/'+batch+'.zip','rb') as stream:
                 return download_kit(self,stream,available[batch])
         leases = getattr(server, "leases", None)
+        otp = getattr(server, "otp", None)
+        def otp_data():
+            size = int(self.headers.get("Content-Length", 0))
+            check(0 < size <= 256 and self.headers.get_content_type() == "application/json")
+            obj = json.loads(self.rfile.read(size), object_pairs_hook=planning.unique)
+            check(type(obj) is dict)
+            return obj
+
+        if otp and self.path == "/api/v1/otp-login" and self.command == "POST":
+            data = otp_data()
+            check(set(data) == {"role","code"})
+            role = data["role"]
+            status, result = otp.act(role, "login", value=data["code"])
+            if status != 200:
+                return self.reply(status, result)
+            lease = leases.issue(("north", role), time.monotonic(), otp=True)
+            if not lease:
+                return self.reply(503, {})
+            return self.reply(200, {}, headers=[("X-Portal-Session", lease)])
         leased = None
         if server.sso:
             try:
@@ -622,7 +642,26 @@ class Handler(BaseHTTPRequestHandler):
             _, idle, limit = leases.entries[token]
             return self.reply(200, dict(remaining=idle-now, limit=limit-now))
         account, role = principal[:2]
+        if self.command == "GET" and self.path == "/api/v1/workspace" and not server.sso:
+            expected = self.headers.get_all("X-Portal-Expected-Role", [])
+            if expected and expected != [role]:
+                return self.reply(403, {"error": "role_mismatch"})
         actor = principal[2] if len(principal) > 2 else bootstrap.digest(["lab", account, role])
+        enabled = otp and account == "north" and role in portal_otp.ROLES
+        if self.path == "/api/v1/otp" and self.command == "POST":
+            if not enabled or not leased or token in leases.otp:
+                return self.reply(403, {})
+            data = otp_data()
+            op = data.get("action")
+            check(op in ("start","cancel","confirm","remove"))
+            check(set(data) == ({"action","code"} if op == "confirm" else {"action"}))
+            status, result = otp.act(role, op, token, data.get("code"))
+            if status == 200 and op in ("confirm","remove"):
+                for other, entry in list(leases.entries.items()):
+                    if entry[0] == principal and other != token:
+                        leases.entries.pop(other)
+                        leases.otp.discard(other)
+            return self.reply(status, result)
         workspace = server.spaces[account]
         if self.path in ("/api/v1/media-lab","/api/v1/media-lab.zip","/api/v1/media-manifest.zip"):
             export=self.path.endswith(".zip")
@@ -875,12 +914,19 @@ class Handler(BaseHTTPRequestHandler):
                     result[field] = None
         if server.oidc or server.sso:
             result["identity"] = {"provider":"SSO" if server.sso else "OIDC", "subjectHash":principal[2]}
+        if enabled and leased:
+            result["security"] = otp.view(role, token not in leases.otp)
         if (leases and not leased and self.command == "GET" and self.path == "/api/v1/workspace"
                 and self.headers.get("X-Portal-Session") == "login"):
             lease = leases.issue(principal, time.monotonic())
             if not lease:
                 return self.reply(503, {"error":"busy"})
+            if enabled:
+                otp.act(role, "token")
+                result["security"] = otp.view(role, True)
             return self.reply(200, result, headers=[("X-Portal-Session", lease)])
+        if leased and self.path == "/api/v1/workspace" and self.headers.get("X-Portal-Session") == "login":
+            return self.reply(200, result, headers=[("X-Portal-Leased", "1")])
         self.reply(200, result)
 
     def do_GET(self):
@@ -905,12 +951,16 @@ class BrowserSessions:
     """Per-login bearer leases, independent of appliance bootstrap rotation."""
     def __init__(self):
         self.entries = {}
+        self.otp = set()
 
-    def issue(self, principal, now):
+    def issue(self, principal, now, otp=False):
         self.entries = {k:v for k,v in self.entries.items() if v[1] > now}
+        self.otp.intersection_update(self.entries)
         if len(self.entries) >= 512:
             return None
         key = secrets.token_urlsafe(32)
+        if otp:
+            self.otp.add("Bearer "+key)
         self.entries["Bearer "+key] = (principal, now+1800, now+28800)
         return key
 
@@ -999,6 +1049,7 @@ def create(lab, port, mirror=None, oidc_config=None, sso=False, tls=None):
         return server
     if os.getenv("AEVP_APPLIANCE") == "1" and int(port) == 58769:
         server.leases = BrowserSessions()
+        server.otp = portal_otp.TeachingOTP(lab)
     rotate(server, lab)
     return server
 
