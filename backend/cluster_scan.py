@@ -45,6 +45,8 @@ class Scans(threading.Thread):
             names, mode = req['targets'], req['mode']
             if not isinstance(names, list) or len(names) > 2 or not names or len(set(names)) != len(names):
                 raise ValueError()
+            if set(req) - {'mode','targets','interval','fault'} or (mode=='identity' and len(names)!=1):
+                raise ValueError()
             if not set(names) <= set(Direct.inventory()):
                 raise ValueError()
             if mode == 'plan':

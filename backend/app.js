@@ -1519,7 +1519,7 @@ function planning(){
     history.filter(h=>!h.deployment).map(h=>'<div class="history"><div class="space"><b>'+h.digest.slice(0,12)+' · ¥'+(h.monthlyFen/100).toFixed(2)+'</b>'+
       badge(!h.current?'需重新复算':h.blocked?'容量或网络阻塞':'离线可容纳',h.current&&!h.blocked)+'</div>'+
       '<small>'+h.recorded+' · 库存 '+h.inventory.slice(0,12)+' · NOT_TESTED</small>'+
-      (!model.planning.external&&h.current&&!h.blocked&&i?.collected?(model.planning.budget.monthlyFen>=h.monthlyFen?button('freeze-install','冻结并送审',h.digest):'<p class="issue">超预算或尚未设置上限</p>'):'')+
+      (h.targets.length>1?'<p>多目标估算仅供比较，请分别创建单集群计划。</p>':!model.planning.external&&h.current&&!h.blocked&&i?.collected?(model.planning.budget.monthlyFen>=h.monthlyFen?button('freeze-install','冻结并送审',h.digest):'<p class="issue">超预算或尚未设置上限</p>'):'')+
       h.targets.map(t=>'<p><b>'+esc(t.pool)+'</b> · '+esc(t.binding.slot)+' v'+t.binding.version+' · '+t.tasks.length+' 项任务 · Worker '+t.target+' → 峰值 '+t.peak+' · ¥'+(t.hourlyFen/100).toFixed(2)+'/小时</p>'+
         '<small>'+t.demand.map((n,j)=>n+' '+['ECS','vCPU','GiB 内存','GiB 磁盘','负载均衡','快照'][j]).join(' / ')+'</small>'+
         '<details><summary>复核任务顺序</summary><ol>'+t.tasks.map(task=>'<li>'+esc(['设置安装范围','准备镜像','创建集群','配置云组件','接入 Worker','验证平台'][task.stage])+' · '+esc(task.kind)+'</li>').join('')+'</ol></details>'+

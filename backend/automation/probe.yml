@@ -13,6 +13,9 @@
           - state_before.completed == stage
           - state_before.target == target
           - workers > 0
+          - pipeline_inputs.cluster_name == target
+          - pipeline_inputs.workers == workers
+          - pipeline_inputs.worker_zone_count is not defined or pipeline_inputs.worker_zone_count * pipeline_inputs.replicas_per_zone == workers
     - name: 校验镜像域与计划匹配
       ansible.builtin.assert:
         that: not fault or stage != 1

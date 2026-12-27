@@ -1,5 +1,7 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+[单集群安装 Pipeline 与参数调试](docs/AUTOMATION.md) · 一次选择一个云环境和一个集群。应用交付可保留多个目标。
+
 [全局搜索与数据列表](docs/OPERATIONS.md#全局搜索与数据列表) · 按业务类型打开列表，支持自适应分页、密度、全屏与双角色检索。
 
 [复核员管理工作台与隔离验收](docs/OPERATIONS.md#复核员管理工作台) · 工程师沿用运维总览。

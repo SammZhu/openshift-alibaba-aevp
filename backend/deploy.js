@@ -23,6 +23,15 @@ function draftKey(){
   return 'aevp.wizard.v1:'+JSON.stringify([model.account,model.role,
     model.identity?.provider||'demo',model.identity?.subjectHash||''])
 }
+function legacyDraft(){
+  try{
+    const key=draftKey()+'.legacy',raw=sessionStorage.getItem(key)
+    if(!raw)return false
+    if(Date.now()-JSON.parse(raw).time<=86400000)return true
+    sessionStorage.removeItem(key)
+  }catch{}
+  return false
+}
 function hasDraft(){
   try{return Boolean(draftKey()&&sessionStorage.getItem(draftKey()))}catch{return false}
 }
@@ -57,11 +66,11 @@ function openTrainingDraft(){
   history.replaceState(null,'',location.pathname)
   return true
 }
-function restoreDraft(){
+function restoreDraft(legacy=false){
   const id=draftKey()
   if(!id||!model.planning.wizard.gate.rehearsal)return false
   try{
-    const raw=sessionStorage.getItem(id)
+    const raw=sessionStorage.getItem(legacy?id+".legacy":id)
     if(!raw)return false
     const d=JSON.parse(raw), w=model.planning.wizard
     if(!Number.isFinite(d.time)||d.time>Date.now()||Date.now()-d.time>86400000||
@@ -79,6 +88,7 @@ function restoreDraft(){
     })
     newDraft({clusters,hubMode:d.hubMode})
     activeDraft=d.activeDraft
+    if(clusters.length>1){step=0;tab="deploy";return true}
     step=clusters.some(c=>!c.version||mediaReason(w,c.version,c.targetArch,privateSlot(c)?'apsara':'public'))?
       Math.min(1,d.step):d.step
     tab='deploy'
@@ -90,7 +100,7 @@ function restoreDraft(){
 }
 function newDraft(wizard){
   const defaults=model.planning.wizard.defaults
-  draft=structuredClone(wizard||{hubMode:'isolated',clusters:defaults.slice(0,2)})
+  draft=structuredClone(wizard||{hubMode:'isolated',clusters:defaults.slice(0,1)})
   for(const entry of draft.clusters){
     entry.version??=''
     entry.targetArch??=defaults[0].targetArch
@@ -150,6 +160,7 @@ function deploy(){
   const status=editing?step:active?7:pending.some(r=>r.current&&r.state!=='Rejected')?6:p.deployments.length?8:0
   const header='<section class="panel deployHero"><div class="space"><div><small>OPENSHIFT　/　离线演练</small>'+
     '<h2>从环境规划到集群交付</h2><p>不会连接真实云或 AAP。新集群无需预先纳管。</p></div>'+
+    (engineer&&!editing&&gate.rehearsal&&legacyDraft()?depButton('legacy','从旧草稿选取'):'')+
     (engineer&&!editing&&gate.rehearsal&&hasDraft()?depButton('resume','继续草稿'):'')+
     (engineer&&!editing&&gate.rehearsal?depButton('new','＋ 新建部署','',true):'')+'</div>'+
     '<div class="deployPath">'+deployNames.map((s,i)=>'<span class="'+(i===status?'here':'')+'"><b>0'+(i+1)+'</b> '+s+'</span>').join('')+'</div></section>'
@@ -162,10 +173,10 @@ function deploy(){
       step===5?'<h2>核对安装介质</h2><div id=media06></div>'+draft.clusters.map(x=>'<div class="entry"><b>'+esc(x.name)+'</b>'+esc(x.version)+' · '+esc(x.targetArch)+' · '+esc(cacheLabel[p.wizard.releases[x.version]]||'未选择')+'</div>').join(''):
       selected?reviewDraft(selected,p):'<p>历史已更新，请返回复算。</p>'
     const saved=saveDraft()
-    return header+'<div class="note" id="draftStatus">'+(saved?'草稿已自动保存至本标签页 · 24 小时内重新登录可恢复 · 主动退出将清除':'草稿暂未保存，请勿关闭页面')+'</div><div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
+    return header+'<div class="note" id="draftStatus">'+(saved?'草稿已自动保存至本标签页 · 24 小时内重新登录可恢复 · 主动退出将清除':'草稿暂未保存，请勿关闭页面')+'</div><div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 单集群复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
       depButton('exit','返回安装向导')+depButton('discard','放弃草稿')+'<div class="row">'+(step>0?depButton('back','上一步'):'')+
-      (step===0?depButton('next','配置集群 →','',true,!draft.clusters.length):
-       step<5?depButton('next','下一步 · '+deployNames[step+1]+' →','',true):step===5?depButton('assess','复算全部目标 →','',true):'')+'</div></div></section>'+track
+      (step===0?depButton('next','配置集群 →','',true,draft.clusters.length!==1):
+       step<5?depButton('next','下一步 · '+deployNames[step+1]+' →','',true):step===5?depButton('assess','复算当前集群 →','',true):'')+'</div></div></section>'+track
   }
   const ready=p.inventory?.fresh&&p.inventory.collected
   return mode+header+(p.deployments.length?'<div class="note space">查看部署结果<button data-tab="runs">部署执行 →</button><button data-tab="reports">工程验收 →</button></div>':'')+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
@@ -181,13 +192,13 @@ function deploy(){
       (engineer?depButton('copy','载入配置',h.digest):'')+'</div>').join('')+'</section>':'')+track
 }
 function selectEnvironments(p){
-  return '<h2>选择目标与网络范围</h2><p>每个实验授权可绑定一个新集群。选择一至四个目标，稍后可分别设置调度方式。</p>'+
+  return '<h2>选择一个安装目标</h2><p>每个集群独立配置、复算、审批和执行。多云应用仍可分发到多个集群。</p>'+
     '<div class="depGrid">'+p.wizard.defaults.map(x=>{
       const chosen=draft.clusters.some(y=>y.slot===x.slot)
       const ref=p.references.find(r=>r.slot===x.slot+'/lab')
       return '<button class="depPick" data-deploy="toggle" data-id="'+esc(x.slot)+'" aria-pressed="'+chosen+'">'+
         '<b>'+(chosen?'✓　':'＋　')+cloudLabel(x)+'</b><span>'+esc(x.slot)+'/lab · '+(ref.state==='Active'?'已授权 v'+ref.version:'待授权')+'</span></button>'
-    }).join('')+'</div><label>网络关系'+selectBox('deploy-network',['isolated','shared'],draft.hubMode,{isolated:'隔离双域',shared:'共享网络'})+'</label>'
+    }).join('')+'</div><label>网络关系'+selectBox('deploy-network',['isolated','shared'],draft.hubMode,{isolated:'独立网络',shared:'共享网络'})+'</label>'
 }
 function mediaNeed(p,x,domain){
   const index=p.mediaStorage.preflight
@@ -285,6 +296,7 @@ document.addEventListener('change',e=>{
   if(id==='dep-name'||!id.startsWith('dep-'))return
   const k=id.slice(4), x=draft.clusters[activeDraft], raw=e.target.value
   x[k]=typeof x[k]==='boolean'?raw==='true':typeof x[k]==='number'?Number(raw):raw
+  if(k==='targetArch'&&mediaReason(model.planning.wizard,x.version,x.targetArch,privateSlot(x)?'apsara':'public'))x.version=''
   if(!x.disk)x.verify=0
   render()
 })
@@ -354,17 +366,23 @@ async function deploymentAction(b){
     clearDeployment()
   }
   if(cmd==='exit'){saveDraft();clearDeployment()}
+  if(cmd==='legacy'&&legacyDraft()&&(!hasDraft()||confirm('载入旧草稿将替换当前草稿。')))restoreDraft(true)
   if(cmd==='resume')restoreDraft()
   if(cmd==='copy'&&hasDraft()&&!confirm('替换未提交的安装草稿？'))return
   if(cmd==='copy')newDraft(p.history.find(h=>h.digest===id).wizard)
   if(cmd==='toggle'){
     const i=draft.clusters.findIndex(x=>x.slot===id)
-    if(i===-1)draft.clusters.push({...p.wizard.defaults.find(x=>x.slot===id),version:''})
-    else draft.clusters.splice(i,1)
+    const next=i<0?{...p.wizard.defaults.find(x=>x.slot===id),version:''}:draft.clusters[i]
+    if(draft.clusters.length>1){
+      if(!confirm('将所选目标复制为单集群草稿，保留原多目标草稿用于再次选择。'))return
+      sessionStorage.setItem(draftKey()+'.legacy',JSON.stringify({...draft,time:Date.now(),step:0,activeDraft:0}))
+    }
+    draft.clusters=[next]
     activeDraft=0
   }
   if(cmd==='target')activeDraft=Number(id)
   if(cmd==='back')step--
+  if(['next','assess'].includes(cmd)&&draft.clusters.length!==1)return notify('请先选一个集群')
   if(cmd==='next'){
     if(step===1&&draft.clusters.some(x=>!x.version))return notify('请为每个集群选择 OpenShift 版本。')
     step++

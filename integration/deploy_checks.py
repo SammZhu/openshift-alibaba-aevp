@@ -52,25 +52,23 @@ def exercise(page, server, request, keys, wait_for, finished):
     page.locator("[data-deploy=next]").click()
     assert page.locator("#dep-version").input_value() == ""
     page.locator("#dep-version").select_option("4.20.49")
-    page.locator('[data-deploy=target][data-id="1"]').click()
-    page.locator("#dep-version").select_option("4.20.50")
-    page.locator("#dep-executor").select_option("AAP")
     page.locator("[data-deploy=next]").click()
-    page.locator("#dep-name").fill("new-private")
-    page.locator('[data-deploy=target][data-id="0"]').click()
     page.locator("#dep-name").fill("new-public")
     page.locator("#dep-method").select_option("Agent-based")
     assert page.locator("#dep-name").input_value() == "new-public"
     page.locator("#dep-rep").select_option("2")
     page.locator("[data-deploy=next]").click()
     page.locator("#dep-verify").select_option("1")
-    page.locator('[data-deploy=target][data-id="1"]').click()
-    page.locator("#dep-verify").select_option("1")
     for _ in range(2):
         page.locator("[data-deploy=next]").click()
     view = send("plan-deployment","[data-deploy=assess]")
     planned = view["history"][0]
-    local, aap = planned["deployment"]["items"]
+    local, = planned["deployment"]["items"]
+    private=dict(wizard["clusters"][1],name="new-private",executor="AAP",verify=1)
+    isolated=dict(wizard,clusters=[private])
+    other=request("plan-deployment","engineer",dict(data,wizard=isolated))["planning"]["history"][0]
+    aap,=other["deployment"]["items"]
+    wizard["clusters"]=wizard["clusters"][:1]
     assert [i["toolchain"]["release"] for i in (local,aap)] == ["4.20.49","4.20.50"]
     assert local["workers"] == 4 and local["name"] == "new-public" and local["route"]["executor"] == "Local"
     assert "07-install-cluster-agent" in local["stages"][2]
@@ -83,7 +81,7 @@ def exercise(page, server, request, keys, wait_for, finished):
     assert storage["plans"] >= 1 and storage["protected"] >= 2
     with connect(space.database) as db:
         pins = {v[0] for v in db.execute("SELECT digest FROM media_pins WHERE frozen=%s",(frozen,))}
-        assert pins == {p[0] for item in (local,aap) for p in item["toolchain"]["archives"].values()}
+        assert pins == {p[0] for item in (local,) for p in item["toolchain"]["archives"].values()}
     payload = dict(digest=frozen)
     request("run-deployment","engineer",payload,409)
     request("approve-install","engineer",payload,403)
@@ -132,6 +130,15 @@ def exercise(page, server, request, keys, wait_for, finished):
 
     import hashlib
     import handoff
+    ref=request("freeze-install","engineer",dict(digest=other["digest"]))["planning"]["reviews"][0]
+    second=dict(digest=ref["digest"])
+    request("approve-install","reviewer",second)
+    confirm(second)
+    with patch.object(workflow.Controller,"call",drop),patch.object(handoff,"INVENTORY",hashlib.sha256(b"fixture").hexdigest()):
+        request("run-deployment","engineer",second)
+        private_done=wait_for("north",finished,95)["planning"]
+        private_body=private_done["receipts"][0]["receipt"]
+        assert private_body["outcome"]=="Succeeded" and len(private_body["deployment"][0]["jobs"])==6
     with patch.object(workflow.Controller, "call", drop), patch.object(
             handoff,"INVENTORY",hashlib.sha256(b"fixture").hexdigest()):
         queued = send("run-deployment",f'[data-action=run-deployment][data-value="{frozen}"]')
@@ -142,7 +149,7 @@ def exercise(page, server, request, keys, wait_for, finished):
     assert len(launches) == 1
     row = done["deployments"][0]
     assert row["phase"] == "Succeeded" and all(r["completed"] == 6 for r in row["targets"]), row["targets"]
-    assert len(next(t for t in row["targets"] if t["provider"]=="AAP")["jobs"]) == 6
+    assert len(row["targets"])==1 and row["targets"][0]["provider"]=="Local"
     assert done["reserved"]["active"] == 0
     login("engineer")
     page.locator(".depRun").first.get_by_text(ident, exact=True).wait_for()
@@ -153,18 +160,18 @@ def exercise(page, server, request, keys, wait_for, finished):
     signed = json.loads(artifact.read_bytes())
     body = receipts.check_signature(space.signer.public_key(), dict(body=signed["receipt"],signature=signed["proof"]))
     assert body["verdict"] == "NOT_TESTED" and body["deployment"] == row["targets"]
-    assert len(body["handoff"])==2
+    assert len(body["handoff"])==1
     page.locator('[data-deploy=site]').click()
     page.locator(".siteTarget").nth(1).wait_for(timeout=4000)
     targets=page.locator(".siteTarget").filter(has_text=ident[:8])
-    assert targets.count()==2
+    assert targets.count()==1
     locked=page.locator(".siteView .deployHero button")
     assert locked.is_disabled() and locked.inner_text()=="启动实机安装 · 尚未开放"
     assert locked.evaluate("b=>getComputedStyle(b).color!==getComputedStyle(b).backgroundColor")
     assert targets.locator(".done").count()==0
     page.locator("#logout").click()
     from site_checks import exercise_site
-    exercise_site(space,page,login,request,body)
+    exercise_site(space,page,login,request,body,private_body)
     assert body["gate"]["live"] is False and body["gate"] == planned["deployment"]["gate"]
     assert body["confirmation"]["preview"] and all(t["worker"] for t in body["deployment"])
     assert body["play"] == planned["deployment"]["localPlay"]
@@ -186,7 +193,7 @@ def exercise(page, server, request, keys, wait_for, finished):
         pass
     else:
         raise AssertionError("tampered deployment was accepted")
-    print("PASS: mixed deployment wizard, RBAC, reload, signed results, lost launch response and lookup")
+    print("PASS: independent installation plans, RBAC, reload, signed results, lost launch response and lookup")
 
     def submit(form):
         result = request("plan-deployment","engineer",dict(data,wizard=form))["planning"]["history"][0]
@@ -198,18 +205,11 @@ def exercise(page, server, request, keys, wait_for, finished):
 
     key = submit(wizard)
     with patch.object(workflow, "run", side_effect=AssertionError("Local must not contact AAP")), \
-            patch.object(execution, "run_local", side_effect=["Failed","Failed"]) as runner:
+            patch.object(execution, "run_local", side_effect=["Failed"]) as runner:
         request("run-deployment","engineer",key)
         failed = wait_for("north",finished)["planning"]["deployments"][0]
-        assert failed["phase"] == "Failed" and runner.call_count == 2
-    # A completed target must survive a failed sibling and must not be reissued.
-    mixed = deepcopy(wizard)
-    mixed["clusters"][0]["executor"] = "AAP"
-    key = submit(mixed)
-    with patch.object(execution, "run_local", return_value="Failed"):
-        request("run-deployment","engineer",key)
-        failed = wait_for("north",finished)["planning"]["deployments"][0]
-    assert sorted(t["state"] for t in failed["targets"]) == ["Failed","Succeeded"], failed["targets"]
+        assert failed["phase"] == "Failed" and runner.call_count == 1
+    assert failed["targets"][0]["state"]=="Failed"
     with patch.object(workflow, "run", side_effect=AssertionError("duplicate dispatch")) as duplicate:
         request("retry","engineer",dict(id=failed["id"]),409)
         confirm(key)
@@ -218,8 +218,8 @@ def exercise(page, server, request, keys, wait_for, finished):
         assert not duplicate.called
     with connect(space.database) as db:
         assert db.execute("SELECT count(*) FROM mock_workflows WHERE intent=%s",
-                          (next(t for t in failed["targets"] if t["provider"]=="AAP")["intent"],)).fetchone()[0] == 1
-    print("PASS: Local isolation, partial failure, no duplicate successful target on retry")
+                          (private_body["deployment"][0]["intent"],)).fetchone()[0] == 1
+    print("PASS: Local isolation, single failure, no duplicate successful target on retry")
 
     key = submit(dict(hubMode="shared", clusters=[dict(wizard["clusters"][0], name="resume-public")]))
     with space.worker.lock, connect(space.database) as db:

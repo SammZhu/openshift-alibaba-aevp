@@ -121,6 +121,8 @@ def run(database, item, intent, frozen, stopped, update, recheck):
                      method=item["method"], compatibility=item["compatibility"],
                      openshift_version=item["version"], target_arch=item["targetArch"], toolchain=item["toolchain"],
                      simulation=True, binding=digest(route["constraints"]))
+    if 'inputs' in item:
+        variables['pipeline_inputs']=item['inputs']
     with controller(database, template, variables) as api:
         def lookup():
             matches = api.call("workflow_jobs/?aevp_job="+intent)["results"]

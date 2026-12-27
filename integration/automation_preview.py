@@ -12,7 +12,7 @@ def render(out,data):
       return replay
     }
 """+script[b:]
-    data={k:data[k] for k in ['records','versions','mappings','stages']}
+    data={k:data[k] for k in ['schema','records','versions','mappings','stages']}
     data['previews']={}
     data['progress']={}
     data['executionEvents']={}
@@ -31,7 +31,7 @@ header{display:flex;align-items:center;justify-content:space-between;flex-wrap:w
 <script>const replay="""+payload+"""
 const $=id=>document.getElementById(id),tab='installState'
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const model={role:'engineer',planning:{wizard:{gate:{}},deployments:[],history:replay.records.slice(0,2).map(r=>({digest:r.plan,deployment:{items:[{name:r.target,workers:r.baselineWorkers}]}}))}}
+const model={role:'engineer',planning:{wizard:{gate:{}},deployments:[],history:replay.records.slice(0,2).map(r=>({digest:r.plan,wizard:{clusters:[r.inputs]},deployment:{items:[{name:r.target,workers:r.baselineWorkers,route:{domain:r.domain}}]}}))}}
 """+script+"""
 $('switchRole').onclick=()=>{model.role=model.role==='engineer'?'reviewer':'engineer';$('switchRole').textContent=model.role==='engineer'?'切换为复核员':'切换为工程师';$('wrap').innerHTML='<div id="au"></div>';automationMount()}
 automationMount()

@@ -15,7 +15,7 @@ import install_transport
 from receipts import digest, signed
 
 
-def exercise_site(space,page,login,request,body):
+def exercise_site(space,page,login,request,body,private_body):
     approval,runner = Ed25519PrivateKey.generate(),Ed25519PrivateKey.generate()
     wanted = scope(body,body["handoff"][0])
     now = int(time.time())
@@ -212,14 +212,15 @@ def exercise_site(space,page,login,request,body):
         page.get_by_text("已复核 9 项双签证据",exact=False).first.wait_for()
         page.locator("#logout").click()
         request("site-review","reviewer",report,409)
-        wanted=scope(body,body["handoff"][1])
+        body=private_body
+        wanted=scope(body,body["handoff"][0])
         previous=None
-        config=setup(1,root)
+        config=setup(0,root)
         add_second=packet("Authorized",0)
         request("site-authorization","reviewer",add_second)
         previous=add_second
         second=request(role="engineer")["planning"]["site"]["targets"][1]
-        launch.update(name=wanted["name"],preview=second["preview"])
+        launch.update(execution=wanted["execution"],attempt=wanted["attempt"],name=wanted["name"],preview=second["preview"])
         # A complete AAP rehearsal does not advance the independent field chain.
         original_call=install_transport.LabController.call
         posted=[]
@@ -250,7 +251,7 @@ def exercise_site(space,page,login,request,body):
         previous=packet("Revoked",0)
         request("site-authorization","reviewer",previous)
         usage=dict(format="aevp-usage/v1",scope=wanted,event=digest(previous),captured=now,
-                   monthlyFen=9900000,demand=[4,16,64,500,1,0],workers=[1]*body["handoff"][1]["variables"]["worker_zone_count"],
+                   monthlyFen=9900000,demand=[4,16,64,500,1,0],workers=[1]*body["handoff"][0]["variables"]["worker_zone_count"],
                    sequence=1,previous=None,evidence="a"*64,released=False)
         usage["meter"]=dict(domain="apsara",cycle=time.strftime("%Y-%m",time.gmtime(now)),resources=6,pages=3)
         request("site-usage","engineer",signed(runner,dict(usage,meter=dict(usage["meter"],domain="public"))),409)

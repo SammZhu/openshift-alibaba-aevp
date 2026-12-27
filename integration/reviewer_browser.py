@@ -17,7 +17,12 @@ def exercise(server, keys, request, out):
     for target in wizard["clusters"]:
         target["version"]="4.20.50"
     wizard["clusters"][1]["executor"]="AAP"
-    h=request("plan-deployment","engineer",dict(inventory=p["inventory"]["digest"],wizard=wizard))["planning"]["history"][0]
+    def assess(targets,status=200):
+        return request("plan-deployment","engineer",dict(inventory=p["inventory"]["digest"],
+                       wizard=dict(wizard,clusters=targets)),status)
+    assess(wizard["clusters"],400)
+    assess(wizard["clusters"][1:])
+    h=assess(wizard["clusters"][:1])["planning"]["history"][0]
     r=request("freeze-install","engineer",dict(digest=h["digest"]))["planning"]["reviews"][0]
     ref=dict(digest=r["digest"])
     request("approve-install","engineer",ref,403)

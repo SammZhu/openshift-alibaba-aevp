@@ -65,6 +65,8 @@ def perform(worker, ident, frozen, doc):
     space = worker.space
     failed = False
     plan = doc["result"]["deployment"]
+    if len(plan["items"]) != 1:
+        raise Conflict()
     guard.admit(plan["mode"], plan["gate"])
     for item in plan["items"]:
         if worker.cancelled(ident):

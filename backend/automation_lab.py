@@ -17,6 +17,7 @@ from repository import Conflict
 import deploy_plan
 import install_guard as guard
 import task_graph
+import pipeline_fields
 import workflow
 
 ROOT = Path(__file__).resolve().parent/'automation'
@@ -76,6 +77,8 @@ def history(folder):
 def state(run, count):
     result=dict(target=run['target'], domain=run['domain'], completed=count, source=run['revision'],
                 simulation=True, run=run['id'], plan=run['plan'], provider=run['provider'])
+    if 'inputs' in run:
+        result['inputs_sha256']=digest(run['inputs'])
     for i in range(count):
         result.update([dict(region=run['params']['region']),dict(mirror_checked=True),
                        dict(method=run['params']['installation_method']),dict(ccm=run['params']['ccm_enabled']),
@@ -113,7 +116,7 @@ def local(run, gate, update, stopped):
             if digest(prior['data'])!=prior['sha'] or prior['data']!=state(run,i):
                 raise Conflict()
             values=dict(simulation=True,target=run['target'],domain=run['domain'],stage=i,
-                        workers=run['params']['workers'],fault=run['fault'],
+                        pipeline_inputs=run['params'],workers=run['params']['workers'],fault=run['fault'],
                         operations=[n for n in run['nodes'] if n['stage']==i],
                         state_before=yaml.safe_load(prior['text']),state_after=state(run,i+1),
                         allowed=['ansible/playbooks/'+b+'.yml' for b in deploy_plan.CATALOG['books']])
@@ -176,6 +179,7 @@ def api(space,role,actor,body):
         records=history(folder)
         data=dict(versions=VERSIONS,records=records,stages=deploy_plan.STAGES)
         if body is None:
+            data['schema']={d:pipeline_fields.schema(d=='apsara') for d in ['public','apsara']}
             previews={}
             with connect(space.database) as db:
                 for key,result in db.execute('SELECT digest,result FROM assessments ORDER BY recorded_at DESC LIMIT 20'):
@@ -210,7 +214,8 @@ def api(space,role,actor,body):
             return data
         if role!='engineer':
             raise PermissionError()
-        if set(body)!={'plan','target','provider','fault','version','retry','workers'}:
+        overrides=body.get('inputs')
+        if ('inputs' in body and type(overrides) is not dict) or set(body)-{'inputs'}!={'plan','target','provider','fault','version','retry','workers'}:
             raise ValueError()
         if folder in RUNNING or (space.folder/'.maintenance').exists():
             raise Conflict()
@@ -219,13 +224,15 @@ def api(space,role,actor,body):
             raise ValueError()
         if (provider not in ('Local','AAP') or type(body['fault']) is not bool or
                 (provider=='AAP' and body['fault']) or body['version'] not in ('base','candidate')
-                or type(body['workers']) is not int or not 1<=body['workers']<=4):
+                or type(body['workers']) is not int or not 1<=body['workers']<=(9 if overrides is not None else 4)):
             raise ValueError()
         with connect(space.database) as db:
             row=db.execute('SELECT result FROM assessments WHERE digest=%s',(body['plan'],)).fetchone()
-        if not row:
+        if not row or 'deployment' not in row[0]:
             raise Conflict()
         plan=row[0]['deployment']
+        if len(plan['items'])!=1:
+            raise Conflict()
         item=next((x for x in plan['items'] if x['name']==body['target']),None)
         if not item or plan['pins']['source']!=VERSIONS['base']:
             raise Conflict()
@@ -233,6 +240,11 @@ def api(space,role,actor,body):
         guard.admit('Simulation',gate)
         if provider=='Local' and ('appliance' in gate['environment'] or gate['environment'].get('image')):
             raise Conflict()
+        baseline=item['workers']
+        if overrides is not None:
+            item['inputs']=pipeline_fields.project(item,overrides)
+            if item['workers']!=body['workers']:
+                raise ValueError()
         route=item['route']
         domain=route['domain']
         binding=guard.binding(domain,plan['pins'],gate['environment'])
@@ -255,7 +267,10 @@ def api(space,role,actor,body):
             run['params']['workers']=body['workers']
         elif body['workers']!=item['workers']:
             raise Conflict()
-        run['baselineWorkers']=item['workers']
+        run['baselineWorkers']=baseline
+        if overrides is not None:
+            run['inputs']=overrides
+            run['params'].update(item['inputs'])
         if body['retry']:
             old=next((r for r in records if r['id']==body['retry']),None)
             if (not old or old['status']!='Failed' or not old['fault'] or len(old['snapshots'])!=2 or body['fault'] or

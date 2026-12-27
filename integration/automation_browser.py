@@ -20,7 +20,12 @@ def check(engineer, reviewer, out, request):
     snap('form')
     choose('版本','candidate')
     choose('条件','1')
-    choose('Worker','3')
+    choose('edit-zone','1')
+    choose('edit-rep','3')
+    choose('edit-verify','1')
+    choose('edit-disk','false')
+    assert e.locator('#au [data-field=edit-verify]').input_value()=='0'
+    choose('edit-disk','true')
     snap('debug')
     click('start')
     wait('检查失败')
@@ -32,10 +37,17 @@ def check(engineer, reviewer, out, request):
     snap('events')
     click('p2')
     choose('快照','5')
+    choose('基准','0')
+    with e.expect_download() as dl:
+        click('export')
+    assert 'worker_target: 3' in dl.value.path().read_text()
     snap('state')
     click('p4')
     choose('计划','1')
     choose('执行器','AAP')
+    assert e.locator('#au [data-field=edit-method] option').count()==1
+    choose('edit-ccm','false')
+    snap('private')
     with e.expect_response('**/api/v1/automation') as response:
         click('start')
     assert response.value.ok
@@ -68,6 +80,21 @@ def check(engineer, reviewer, out, request):
             launches.append(response)
             raise ConnectionResetError()
         return response
+    request('run-deployment','engineer',ref)
+    deadline=monotonic()+95
+    while monotonic()<deadline:
+        state=request(role='engineer')['planning']
+        batch=state['deployments'][0]
+        if batch['phase']=='Succeeded':
+            break
+        sleep(.3)
+    assert batch['phase']=='Succeeded' and len(batch['targets'])==1
+    plan=next(h for h in state['history'] if h['targets'][0]['name']=='apsara-lab')
+    review=request('freeze-install','engineer',dict(digest=plan['digest']))['planning']['reviews'][0]
+    ref=dict(digest=review['digest'])
+    request('approve-install','reviewer',ref)
+    review=request(role='engineer')['planning']['reviews'][0]
+    request('confirm-deployment','engineer',dict(ref,preview=review['preview']['digest']))
     with patch.object(workflow.Controller,'call',lost):
         request('run-deployment','engineer',ref)
         deadline=monotonic()+95
@@ -80,8 +107,12 @@ def check(engineer, reviewer, out, request):
     assert batch['phase']=='Succeeded' and len(launches)==1,(batch['phase'],len(launches))
     assert state['reserved']['active']==0
     records=request("automation","engineer")
+    assert len(batch['targets'])==1 and batch['targets'][0]['provider']=='AAP'
+    batch=state['deployments'][1]
     local=next(t for t in batch['targets'] if t['provider']=='Local')
     assert {x.get('stage') for x in records['executionEvents'][local['intent']]} >= set(range(6))
+    assert records['records'][0]['params']['ccm_enabled'] is False
+    assert any(n['variables'].get('apsara_to')=='08c' for n in records['records'][0]['nodes'])
     assert len(records['records'])==3
     assert len(records['records'][0]['events'])==6
     assert len(records['records'][1]['snapshots'])==7
@@ -98,5 +129,13 @@ def check(engineer, reviewer, out, request):
     click('s3')
     assert e.locator('#au .line').filter(has_text='Verify CSI').count()==1
     snap('batch')
+    click('maintain')
+    assert e.evaluate('scanTargets()')==['public-lab']
+    e.locator('nav [data-tab=deploy]').click()
+    e.locator('[data-deploy=new]').first.click()
+    e.locator('[data-deploy=toggle][data-id=apsara-lab]').click()
+    assert e.evaluate('draft.clusters.map(c=>c.slot)')==['apsara-lab']
+    snap('single')
+    e.click('nav [data-tab=overview]')
     from automation_preview import render
     render(out,records)

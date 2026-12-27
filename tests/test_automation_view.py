@@ -31,6 +31,28 @@ class TestAutomation(unittest.TestCase):
             dispatch(None,dict(route=dict(executor='external')),None,None,None,None,None,run)
         run.assert_not_called()
 
+    def test_pipeline_choices(self):
+        import pipeline_fields as pf
+        for private, target in enumerate(deploy_plan.capabilities()['defaults'][:2]):
+            target['version']='4.20.50'
+            plan=deploy_plan.compile_plan(dict(hubMode='isolated',clusters=[target]))
+            store=SimpleNamespace(describe=lambda s:dict(slot=s,state='Active'))
+            inventory=json.loads(Path('fixtures/inventory.json').read_text())
+            item,=planning.calculate(plan,inventory,store)['deployment']['items']
+            fields={f['key']:target[f['key']] for f in pf.schema(private)}
+            for bad in [dict(zone=True),dict(extra_vars={}),dict(disk=False,verify=1),
+                        dict(region='cn-hangzhou' if private else 'apsara-lab'),
+                        dict(method='Assisted' if private else 'shell')]:
+                with self.assertRaises(ValueError):
+                    pf.project(item,dict(fields,**bad))
+            result=pf.project(item,dict(fields,method='Agent-based',zone=2,rep=3,verify=1))
+            self.assertEqual(result['worker_zone_count'],2)
+            self.assertEqual(item['workers'],6)
+            jobs=[n['playbook'].split('/')[-1] for n in operations(item)]
+            self.assertIn('13-csi-smoke.yml',jobs)
+            self.assertIn('site-apsara.yml' if private else '07-install-cluster-agent.yml',jobs)
+            self.assertNotIn('01-prepare-iso.yml',jobs)
+
     def test_compiler_projection(self):
         wizard=deploy_plan.capabilities()['defaults'][:2]
         for t in wizard:

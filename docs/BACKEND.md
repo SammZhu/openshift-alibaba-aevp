@@ -32,7 +32,7 @@
 | POST set-budget | reviewer | version 和 monthlyFen。版本从 0 开始，人民币分须为正整数 |
 | POST freeze-install | engineer | digest 为评估摘要。验证费用、库存和授权后生成独立冻结摘要 |
 | POST approve-install / reject-install | reviewer | digest 为冻结摘要。复核人不能是提交人，每条只允许一次决定 |
-| POST plan-deployment | engineer | inventory 为已采集库存摘要，wizard 含 hubMode 与 clusters，按 GET workspace 的 planning.wizard.defaults 填写。后端独立生成六阶段、组件字段与固定路由。成功后按评估摘要 freeze-install，再由 reviewer 复核 |
+| POST plan-deployment | engineer | inventory 为已采集库存摘要，wizard 含 hubMode 与仅一项的 clusters，按 GET workspace 的 planning.wizard.defaults 填写。后端独立生成六阶段、组件字段与固定路由。成功后按评估摘要 freeze-install，再由 reviewer 复核 |
 | POST site-authorization | 原 reviewer | 导入 Authorized 或 Revoked 的完整现场签名事件。只追加记录，无派单权限 |
 | POST site-check-start / site-check-stop | 原 engineer | 启动只接收 execution、attempt、name、preview，停止只接收 id。仅离线联调，状态及阶段日志见 planning.site.targets[].run，stopRequested 表示已请求停止，Cancelled 日志才表示观察到工作流取消 |
 | POST site-usage / site-release | 原 engineer / 原 reviewer | 分别导入执行方签名观测或双签清零证明，16 KiB 上限，自动采集包可含签名的 meter 账期、云域、资源数与页数，见[用量和双签释放](DISPATCH.md#用量和双签释放) |

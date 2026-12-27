@@ -149,12 +149,12 @@ function legacySnapshot(){
 function runs(){
  const p=model.planning
  if(p.deployments.some(d=>['Running','Queued','Cancelling'].includes(d.phase)))setTimeout(()=>{if(tab==='runs'&&model?.planning===p&&!document.querySelector('article details[open]'))request()},2000)
- return '<section class="panel"><div class="space"><h2>六阶段安装进度</h2><button data-tab="installState">执行树与状态 →</button><button data-tab="queue">任务日志 →</button><button data-tab="reports">工程验收 →</button></div>'+(p.deployments.map(d=>runCard(d,p)).join('')||'暂无批次')+'</section>'
+ return '<section class="panel"><div class="space"><h2>六阶段安装进度</h2><button data-tab="installState">Pipeline 与状态 →</button><button data-tab="queue">任务日志 →</button><button data-tab="reports">工程验收 →</button></div>'+(p.deployments.map(d=>runCard(d,p)).join('')||'暂无批次')+'</section>'
 }
 function fleetHeader(){
  const {rows,picks}=topology()
  return '<div class="space title"><div><h1>多云拓扑</h1><p>ACM 资源样例 · '+rows.length+' 个集群，'+rows.filter(c=>!c.state).length+' 个可用</p></div><div class="row"><button data-tab="snapshot">查看快照与诊断</button>'+
- (model.permissions.includes('plan-deployment')?'<button class="primary" data-config '+(!picks.length?'disabled':'')+'>配置安装计划 ('+picks.length+') →</button>':'<button data-tab="deploy">查看安装计划 →</button>')+'</div></div>'
+ (model.permissions.includes('plan-deployment')?'<button class="primary" data-config '+(picks.length!==1?'disabled':'')+'>'+(picks.length===1?'配置单集群 →':'请选择一个安装目标')+'</button>':'<button data-tab="deploy">查看安装计划 →</button>')+'</div></div>'
 }
 document.addEventListener('change',({target:t})=>{
  if(!model||busy)return
@@ -200,7 +200,7 @@ function fleetClick(b){
  else if(b.hasAttribute('data-all'))chosen=null
  else if(b.hasAttribute('data-config')){
    const {picks}=topology()
-   if(!picks.length||!model.permissions.includes('plan-deployment'))return true
+   if(picks.length!==1||!model.permissions.includes('plan-deployment'))return true
    const targets=picks.map(c=>model.planning.wizard.defaults.find(x=>x.slot===c.name))
    if(targets.some(x=>!x)){notify('没有匹配的模拟环境');return true}
    if((editing||hasDraft())&&!confirm('替换未提交的安装草稿？'))return true
