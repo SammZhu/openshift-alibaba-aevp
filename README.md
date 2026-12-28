@@ -376,3 +376,9 @@ The first playbook rebuilds the standalone page, checks the embedded offline rec
 [安装状态与自动化集成](docs/AUTOMATION.md)提供离线执行树、受控参数、教学状态快照、双版本比较及回环 AAP 检查。
 
 双角色控制台支持按页设置局部刷新，下载和通知可单独控制。操作与隔离测试见[局部刷新与操作现场](docs/OPERATIONS.md#局部刷新与操作现场)。
+
+### 云环境管理（离线模拟）
+
+[双角色注册与安装草稿联动](docs/CLOUD-REGISTRATION.md) · 从工程师工作台的平台管理中心进入。
+
+[乌兰察布异步采集、资源拓扑与只读安装规划](docs/CLOUD-REGISTRATION.md#只读采集预览) · 独立禁网 EE，真实访问默认关闭。

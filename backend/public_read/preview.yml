@@ -1,0 +1,19 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    build: "{{ playbook_dir }}/../../.ansible/build"
+  tasks:
+    - name: Stage the offline build context
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/{{ item }}"
+        dest: "{{ build }}/{{ item | basename }}"
+      loop: [Containerfile, adapter.py, inspect.yml, service.py, ../../requirements-native.txt]
+    - name: Build dedicated local EE without registry access
+      ansible.builtin.command: "podman build --pull=never --network=none -t localhost/wlc-read:preview {{ build }}"
+    - name: Start isolated fixture with no cloud mount or network
+      ansible.builtin.command: >-
+        podman run -d --name aevp-wlc-read-preview --pull=never --network=none
+        --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --tmpfs /run/read:rw,mode=1777
+        --cap-drop=all --security-opt=no-new-privileges --pids-limit=80
+        -e READ_MODE=fixture localhost/wlc-read:preview

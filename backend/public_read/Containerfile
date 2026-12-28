@@ -1,0 +1,10 @@
+FROM localhost/aevp-install-ee:dev
+USER 0
+COPY wheels /tmp/offline
+COPY requirements-native.txt /tmp/
+RUN /opt/ee/bin/pip install --no-index --find-links=/tmp/offline -r /tmp/requirements-native.txt && /opt/ee/bin/pip check
+WORKDIR /opt/read
+COPY --chmod=0644 adapter.py service.py inspect.yml ./
+USER 1001:1001
+ENV HOME=/tmp PATH=/opt/ee/bin:/usr/bin:/bin ANSIBLE_LOCAL_TEMP=/tmp/ansible PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT ["/opt/ee/bin/python","-I","-B","service.py"]

@@ -212,6 +212,9 @@ def handle(db, account, action, data):
         db.execute("INSERT INTO inventories VALUES (%s,%s,%s,%s)", (key, captured, Jsonb(data), collected))
         return
     if action == "plan-deployment":
+        if "environment" in data:
+            import cloud_registry
+            cloud_registry.validate_binding(db, data.pop("environment"), data["wizard"])
         fields(data, "inventory wizard")
         data = dict(inventory=data["inventory"], plan=deploy.compile_plan(data["wizard"]))
     else:

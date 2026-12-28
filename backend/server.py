@@ -31,6 +31,7 @@ import media_dispatch
 import media_batch
 from repository import Conflict, Repository, TARGETS
 import bootstrap
+import cloud_registry
 import planning
 import install_gate
 import native
@@ -51,13 +52,14 @@ import registration
 import cluster_scan
 import recovery
 from ledger import connect, contracts, projection  # noqa: E402
+import public_gateway
 
 DATABASES = {"north": "aevp_a1", "south": "aevp_b2"}
 PERMISSIONS = {
     "viewer": [],
     "maintainer": ["multi"],
-    "engineer": ["task-drill","cluster-scan","ops-policy","transfer","vault","multi","platform-dr","custody"] + media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["maintenance-on", "maintenance-off", "save-group", "register", "review-cluster", "cancel", "retry", "discover", "initialize", "delivery-lab", "propose", "rollback", "run", "retain-db", "request-retirement", "backup", "request-restore"],
-    "reviewer": ["multi","redrive-alert","custody"] + media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "approve-retirement", "reject-retirement", "verify-restore", "reject-restore"],
+    "engineer": ["public-read","cloud-change","task-drill","cluster-scan","ops-policy","transfer","vault","multi","platform-dr","custody"] + media_pool.ENGINEER + media_batch.ENGINEER + repairs.ENGINEER + install_gate.ENGINEER + planning.ENGINEER + ["maintenance-on", "maintenance-off", "save-group", "register", "review-cluster", "cancel", "retry", "discover", "initialize", "delivery-lab", "propose", "rollback", "run", "retain-db", "request-retirement", "backup", "request-restore"],
+    "reviewer": ["public-read","cloud-change","multi","redrive-alert","custody"] + media_pool.REVIEWER + media_batch.REVIEWER + repairs.REVIEWER + install_gate.REVIEWER + planning.REVIEWER + ["link-evidence", "accept-plan", "reject-plan", "approve", "reject", "approve-retirement", "reject-retirement", "verify-restore", "reject-restore"],
 }
 
 
@@ -129,7 +131,7 @@ LIVE_FIELDS = {
     "quick": "platform repository jobs",
     "fleet": "fleetGroups demoFleet registry planning",
     "clusters": "registry fleetGroups",
-    **dict.fromkeys(("runs", "deploy", "planning", "media", "reports"), "planning"),
+    **dict.fromkeys(("cloudPage", "runs", "deploy", "planning", "media", "reports"), "planning"),
 }
 
 
@@ -218,6 +220,10 @@ class Workspace:
             }
             platform["runtime"] = "Operator" if self.mirror else "Standalone"
             assessment = planning.snapshot(db, self.account)
+            if role in cloud_registry.ACTIONS:
+                assessment["cloudRegistry"] = cloud_registry.snapshot(db, actor)
+                if self.account == "north":
+                    assessment["publicRead"] = public_gateway.snapshot(db)
             assessment['mediaStorage'] = media_store.snapshot(db)
             assessment['mediaStorage']['pool'] = media_pool.snapshot(db,self,actor)
             assessment['mediaStorage']['batch'] = media_batch.snapshot(db,self,actor)
@@ -567,6 +573,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/deploy.js": ("backend/deploy.js", "text/javascript; charset=utf-8"),
                   "/wizard.js": ("backend/wizard.js", "text/javascript; charset=utf-8"),
                   "/explorer.js": ("backend/explorer.js","text/javascript; charset=utf-8"),
+                  "/cloud.js": ("backend/cloud.js", "text/javascript; charset=utf-8"),
                   "/app.js": ("backend/app.js", "text/javascript; charset=utf-8"),
                   "/theme.css": ("src/theme.css", "text/css; charset=utf-8"),
                   "/console.css": ("backend/console.css", "text/css; charset=utf-8")}
@@ -793,8 +800,16 @@ class Handler(BaseHTTPRequestHandler):
             check(0 < size <= (262144 if action == "link-evidence" else 16384 if action in ("multi","custody") or action in planning.ENGINEER or action in ("site-agent","site-progress","site-authorization","site-usage","site-release","site-review") else 1024) and self.headers.get_content_type() == "application/json")
             data = json.loads(self.rfile.read(size), object_pairs_hook=planning.unique)
             check(isinstance(data, dict))
+            if action == "public-read":
+                public_gateway.handle(workspace,role,actor,data)
             with workspace.worker.lock:
-                if action.startswith("maintenance-"):
+                if action == "public-read":
+                    pass
+                elif action == "cloud-change":
+                    with connect(workspace.database) as db:
+                        maintenance.authorize(db, workspace, action)
+                        cloud_registry.handle(db, role, actor, data, account)
+                elif action.startswith("maintenance-"):
                     check(not data)
                     with connect(workspace.database) as db:
                         maintenance.authorize(db, workspace, action)
@@ -1118,6 +1133,7 @@ if __name__ == "__main__":
     with runtime(sys.argv[3]) as mirror, create(lab, int(sys.argv[2]), mirror,
             None if mode == "--sso" else mode, sso=mode == "--sso",
             tls=Path(sys.argv[5]) if len(sys.argv) == 6 else None) as server:
+        public_gateway.start(server.spaces["north"])
         server.monitor_enabled=os.getenv('AEVP_APPLIANCE')=='1' and int(sys.argv[2])==58769
         if server.monitor_enabled:
             ops_alerts.PATH=lab/'north'/'ops-alerts-v1.json'

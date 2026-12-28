@@ -124,6 +124,7 @@ async function logout(){
   else selectLoginRole('')
   returnView=null
   if(sessionEnd)contactSession('logout').catch(()=>{})
+  if(draftKey())sessionStorage.removeItem(draftKey()+".beforeCloud")
   forgetDraft()
   if(sso){
     try {
@@ -1502,7 +1503,7 @@ async function uploadPlan(action){
 }
 function pageContent(){
  const reviewing=model.role==="reviewer"
- return (reviewing&&deskPages[tab]?deskPages[tab]():({automation,installState,security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())
+ return (reviewing&&deskPages[tab]?deskPages[tab]():({cloudPage,automation,installState,security,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())
 }
 function render(){
   resetLive()
@@ -1516,7 +1517,7 @@ function render(){
     '<div class="navend">OpenShift · 按集群选择<br>离线演练 · Hub 未连接</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud　/　工程验证门户</b>'+
     '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
     '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+title+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
-    '<button data-refresh title="重新载入整个工作区">重新载入页面</button></div>')+'<div id=liveContent>'+pageContent()+'</div>'+'</article></main></div>'
+    '</div>')+'<div id=liveContent>'+pageContent()+'</div>'+'</article></main></div>'
   window.portalLists?.mount()
   mountMediaLab().catch(e=>notify(e.message))
   mountIdentity()
@@ -1588,6 +1589,7 @@ async function request(action='workspace',data,nextTab,probe=false){
       leaseLimit=lastTouch+28800000
       if(!lease)contactSession("status")
     }
+    if(signingIn)cloudReset()
     if(signingIn&&model.role==='reviewer')tab='overview'
     const resumed=signingIn&&model.role!=='reviewer'&&restoreDraft()
     const training=signingIn&&model.role!=='reviewer'&&!resumed&&openTrainingDraft()
@@ -1726,6 +1728,7 @@ $('console').onclick=e=>{
     return
   }
   if(!b)return
+  if(b.dataset.cloud)return cloudClick(b)
   if(b.hasAttribute('data-host-report')){
     const report={format:'aevp-lite-readiness/v2',tenant:model.account,...model.management,workspace:model.management.workspace?.state,pins:model.planning.wizard.pins}
     const a=document.createElement('a')
@@ -1748,10 +1751,7 @@ $('console').onclick=e=>{
   if(fleetClick(b))return
   if(b.dataset.deploy)return deploymentAction(b)
   if(b.id==='logout')return logout()
-  if(b.hasAttribute('data-refresh')){
-    if(b.closest('#liveContent'))return document.querySelector('article .liveBar [data-now]').click()
-    return request()
-  }
+  if(b.hasAttribute('data-refresh'))return document.querySelector('article .liveBar [data-now]')?.click()
   if(b.dataset.tab){tab=b.dataset.tab;return render()}
   if(!b.dataset.action&&!b.dataset.download)return
   const {action,value}=b.dataset, {head,proposal}=model.repository
@@ -1875,7 +1875,7 @@ document.addEventListener('click',async e=>{
 function reviewMenu(){
  return [
  ['管理工作台',['overview','管理总览','box'],['inbox','待我审批','check'],['decisions','审批历史','clock']],
- ['审批与授权',['planning','授权与预算','guard'],['platform','平台计划','hub'],['media','介质审批','disk'],['management','环境复核','server']],
+ ['审批与授权',['cloudPage','云环境管理','cloud'],['planning','授权与预算','guard'],['platform','平台计划','hub'],['media','介质审批','disk'],['management','环境复核','server']],
  ['资源与成本',['capacity','容量与成本','disk'],['fleet','双云资源','cloud'],['clusters','集群身份','server']],
  ['风险与保障',['risks','异常与风险','guard'],['backups','备份与恢复','disk']],
  ['审计与报告',['installState','安装状态','disk'],['automation','自动化审计','code'],['queue','任务审计','clock'],['multi','应用复核','box'],['jobs','发布追溯','net'],['reports','工程验收','check']],
@@ -1914,10 +1914,12 @@ function reviewCases(){
    '在隔离数据库验证备份，保留当前业务库。','<p>SHA-256　'+esc(b.sha256)+'</p>','verify-restore','reject-restore',{id:b.id},{at:b.requested},'批准并验证')
  const batch=mvPlan()
  if(batch?.state==='待复核')push('批量发布','B'+batch.id,Object.keys(batch.items).join(' / '),'批准后由工程师推进发布。',Object.entries(batch.items).map(([k,x])=>'<p>'+esc(k)+'　'+esc(x.old)+' → '+esc(x.version)+'</p>').join(''),'multi','multi',{revision:model.multi.revision},{author:batch.owner})
+ for(const x of cloudPending())rows.unshift({name:x.status==='pending'?'云环境注册':'云环境注销',ref:'cloud-'+x.slug,summary:x.name+' · '+x.region,item:{at:x.events[0]?.[1]},cloud:x})
  return rows
 }
 function openCase(i){
  const row=reviewCases()[i]
+ if(row?.cloud)return cloudClick({dataset:{cloud:'open',slug:row.cloud.slug}})
  if(!row)return
  const dlg=document.createElement('dialog')
  dlg.className='reviewDialog'
@@ -1996,16 +1998,22 @@ function liveBar(scope,label,seconds,read){
  let next=Date.now()+delay*1000,errors=0,last='',running=false,revision=0,hint='',controller
  const bar=document.createElement('div')
  bar.className='liveBar';bar.dataset.live=scope
- bar.innerHTML='<strong>'+esc(label)+'</strong><span role="status"></span><label>间隔 <input type="number" min="5" max="3600" aria-label="刷新间隔秒数" list="liveIntervals"> 秒</label><button data-toggle></button><button data-stop>停止</button><button data-now>立即刷新</button><small></small>'
- const find=s=>bar.querySelector(s),input=find('input')
- input.value=delay
+ const manual=!seconds
+ if(manual)mode='off'
+ const options=[...new Set([5,10,15,30,60,300,delay])].sort((a,b)=>a-b)
+ bar.innerHTML=(manual?'':'<strong>'+esc(label)+'</strong><span role="status"></span><select aria-label="刷新间隔"><option value="0">关闭自动刷新</option>'+options.map(n=>'<option value="'+n+'">'+n+' 秒</option>').join('')+'</select><button data-toggle></button>')+
+   '<button data-now>'+(manual?'↻ 刷新':'↻ 立即刷新')+'</button><small aria-live="polite"></small>'
+ const find=s=>bar.querySelector(s),input=find('select')
  function paint(){
    bar.dataset.mode=mode
-   find('span').textContent=mode==='off'?'已停止':mode==='paused'?'已暂停':running?'更新中':'自动'
-   find('[data-toggle]').textContent=mode==='auto'?'暂停':mode==='paused'?'继续':'启动'
-   find('[data-stop]').disabled=mode==='off'
+   if(!manual){
+     input.value=mode==='off'?'0':String(delay)
+     find('span').textContent=running?'更新中':mode==='off'?'手动':mode==='paused'?'已暂停':'自动刷新中'
+     find('[data-toggle]').textContent=mode==='paused'?'继续':'暂停'
+     find('[data-toggle]').hidden=mode==='off'
+   }
    find('[data-now]').disabled=running
-   find('small').textContent=hint||(last?'更新于 '+last:'仅更新本区数据')
+   find('small').textContent=hint||(last?'更新于 '+last:scope==='cloudPage'?'仅读取 Portal 记录，不发起云资源同步':'')
  }
  function save(){
    try{localStorage.setItem(storage,JSON.stringify({delay,mode}))}catch{}
@@ -2036,9 +2044,11 @@ function liveBar(scope,label,seconds,read){
    if(mode==='auto'&&!document.hidden&&!busy&&Date.now()>=next)run()
  }}
  liveControls.add(c)
- input.onchange=()=>{
-   if(!input.checkValidity()||!input.value){input.value=delay;hint='请输入 5 至 3600 的整数';paint();return}
-   delay=input.valueAsNumber;hint='';save()
+ if(input)input.onchange=()=>{
+   c.cancel();hint='';errors=0
+   if(input.value==='0')mode='off'
+   else{delay=Number(input.value);if(mode==='off')mode='auto'}
+   input.blur();save()
  }
  bar.onclick=e=>{
    e.stopPropagation()
@@ -2046,7 +2056,7 @@ function liveBar(scope,label,seconds,read){
    if(!b)return
    if(b.hasAttribute('data-now'))return run()
    c.cancel();hint='';errors=0
-   mode=b.hasAttribute('data-stop')?'off':mode==='auto'?'paused':'auto'
+   mode=mode==='auto'?'paused':'auto'
    save()
    if(mode==='auto'){if(running)next=0;else run()}
  }
@@ -2080,13 +2090,13 @@ function patchLive(parent,html){
 }
 function mountLive(){
  const area=$('liveContent'),page=tab
- const defaults={overview:30,health:30,queue:10,scanCenter:30,alertCenter:10,performanceCenter:15,
+ const defaults={cloudPage:30,overview:30,health:30,queue:10,scanCenter:30,alertCenter:10,performanceCenter:15,
    automation:5,installState:5,backups:30,deploy:5,runs:5,media:15,inbox:30,risks:30,clusters:60}
- const block=()=>window.portalLists?.holding()||busy||!area.isConnected||page!==tab||document.querySelector('dialog[open],article input:focus,article textarea:focus,article select:focus')||
+ const block=()=>page==='cloudPage'&&ceId&&ceStep<=1||window.portalLists?.holding()||busy||!area.isConnected||page!==tab||document.querySelector('dialog[open],article input:focus,article textarea:focus,article #liveContent select:focus')||
    [...area.querySelectorAll('input[type=file]')].some(x=>x.files.length)||
    (page==='deploy'&&editing)||(page==='security'&&area.querySelector('input'))||
    (page==='multi'&&mvTab===2&&!!$('delivery-review')?.shadowRoot?.querySelector('dialog[open]'))
- const bar=liveBar(page,'局部刷新',defaults[page],async signal=>{
+ const bar=liveBar(page,'数据刷新',defaults[page],async signal=>{
    if(block())return false
    const host=[...area.querySelectorAll('[id]')].find(x=>x.liveRead)
    if(host?.shadowRoot?.querySelector('dialog[open],input:focus,textarea:focus,select:focus'))return false
@@ -2115,5 +2125,4 @@ function mountLive(){
  })
  const title=document.querySelector('#console article .title')
  title.after(bar)
- bar.insertAdjacentHTML('beforeend','<datalist id="liveIntervals">'+[5,10,15,30,60,300].map(n=>'<option value="'+n+'"></option>').join('')+'</datalist>')
 }
