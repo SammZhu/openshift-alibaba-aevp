@@ -37,6 +37,13 @@ with sync_playwright() as pw:
             click("nav [data-tab=multi]")
             return click('[data-replica=open]')
         click("nav [data-tab="+name+"]")
+    def read_scope(scope):
+        with page.expect_response(origin+"/api/v1/live/"+scope) as result:
+            click("article .liveBar [data-now]")
+        assert result.value.ok
+        last.update(result.value.json())
+        return last["planning"]
+
     def send(action, selector=None):
         with page.expect_response(origin+"/api/v1/"+action) as result:
             click(selector or "[data-action="+action+"]")
@@ -107,7 +114,7 @@ with sync_playwright() as pw:
             for sample in ("public-lab","apsara-lab"):
                 send("run",f'[data-action=run][data-value="{sample}"]')
             for _ in range(25):
-                send("workspace","[data-refresh]")
+                read_scope("jobs")
                 jobs=[j for j in last["jobs"] if j["revision"]==revision]
                 if len(jobs)==2 and all(j["phase"]=="Succeeded" for j in jobs):
                     break
@@ -173,7 +180,7 @@ with sync_playwright() as pw:
         import time
         nav("runs")
         for _ in range(45):
-            plan=send("workspace","[data-refresh]")
+            plan=read_scope("runs")
             job=plan["deployments"][0]
             if job["phase"]=="Failed":
                 break
@@ -185,7 +192,7 @@ with sync_playwright() as pw:
         send("confirm-deployment")
         send("retry")
         page.locator(".depRun .done").nth(5).wait_for(timeout=180000)
-        plan=send("workspace","[data-refresh]")
+        plan=read_scope("runs")
         assert job["id"]==plan["deployments"][0]["id"]
         for target in plan["deployments"][0]["targets"]:
             for stage in range(1,7):

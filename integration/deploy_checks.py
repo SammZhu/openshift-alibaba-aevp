@@ -115,7 +115,8 @@ def exercise(page, server, request, keys, wait_for, finished):
     with connect(space.database) as db:
         db.execute("UPDATE deployment_confirmations SET confirmed=now()-interval '6 minutes' WHERE frozen=%s",(frozen,))
     request("run-deployment","engineer",payload,409)
-    page.locator("[data-refresh]").click()
+    page.locator("article .liveBar [data-now]").click()
+    page.locator("article .liveBar [data-now]:enabled").wait_for()
     send("confirm-deployment",f'[data-action=confirm-deployment][data-value="{frozen}"]')
 
     # Lose the first HTTP response after the mock inbox has committed the workflow.

@@ -11,7 +11,8 @@ from repository import Conflict
 
 def exercise(page, request, server, keys, root, lab):
     page.locator("nav [data-tab=planning]").click()
-    page.locator("[data-refresh]").click()
+    page.locator("article .liveBar [data-now]").click()
+    page.locator("article .liveBar [data-now]:enabled").wait_for()
     latest = request(account="south")["planning"]["receipts"][0]["digest"]
     with page.expect_download() as result:
         page.locator(f'[data-download=receipt][data-id="{latest}"]').click()

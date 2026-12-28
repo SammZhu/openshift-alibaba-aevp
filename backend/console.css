@@ -472,3 +472,59 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
 #console .liveBar button[data-now]{color:#175dcb;background:#eef5ff}
 #console .liveBar button:hover{border-color:#1866d9}
 .liveBar small{margin-left:auto;color:#566d85}
+
+/* Offline cloud registry */
+.ce {display:grid;gap:16px;min-width:0}
+.ce .panel{margin:0;padding:23px}
+.ceHero{background:linear-gradient(115deg,#102e50,#12567a);color:white;padding:24px;border-radius:16px}
+.ceHero h2{font-size:23px;color:white;margin:6px 0}
+.ceHero p,.ceHero small{color:#daedff;margin:0}
+.ceSteps,.ceMetrics,.ceGrid,.ceLine{display:grid;gap:12px;align-items:stretch}
+.ceSteps{grid-template-columns:repeat(6,1fr);margin-top:20px;gap:6px}
+.ceSteps button{color:white;border:none;background:#ffffff19;padding:15px 4px}
+.ceSteps button.primary{background:#dcf0ff;color:#094476}
+.ceMetrics{grid-template-columns:repeat(5,1fr)}
+.ceMetric,.ceProvider{text-align:left;padding:17px;color:#365678}
+.ceMetric strong,.ceProvider strong{display:block;font-size:24px;margin-top:9px}
+.ceProvider strong{font-size:18px}
+.ce [aria-pressed=true]{background:#eaf4ff;color:#0e58bf;border-color:#377efa}
+.ceGrid{grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0}
+.ceGrid>div{padding:15px;background:#f3f7fb;border-radius:9px;overflow-wrap:anywhere}
+.ceStock{grid-template-columns:repeat(4,1fr)}
+.ceGrid label,.ceGrid small,.ceLine small,.ceProvider small{display:block;margin:4px 0}
+.ceGrid input,.ceGrid select{width:100%;margin-top:7px}
+.ceLine{grid-template-columns:1.4fr 1fr 1fr auto;align-items:center;overflow-wrap:anywhere;padding:18px 0;border-top:1px solid #dde6ef}
+.ceActions{justify-content:flex-end;border-top:1px solid #dce5ef;padding-top:16px;margin-top:18px}
+.ce fieldset{border:0}
+@media(max-width:1100px){.ceSteps,.ceMetrics{grid-template-columns:repeat(3,1fr)}.ceStock,.ceLine{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.ceGrid,.ceLine{grid-template-columns:1fr}.ceSteps,.ceMetrics{grid-template-columns:repeat(2,1fr)}}
+.ceHero button[data-cloud=list]{color:#133654;background:white}.ce .ceSteps button.primary{background:#e4f3ff;color:#104786}.ceHero .ceSteps button:disabled{opacity:.78}
+.wlcNav{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.wlcNav select{width:auto}
+.wlcHero{background:linear-gradient(110deg,#102e52,#086275);padding:24px;display:flex;justify-content:space-between;align-items:center;color:white;border-radius:14px;flex-wrap:wrap}
+.wlcHero h2{color:white;margin:8px 0}
+.wlcHero strong{padding:8px 16px;background:#ffffff21;border-radius:9px}
+.wlc section{margin:12px 0;background:white;border:1px solid #d6e1ef;padding:18px;border-radius:14px;color:#506886}
+.wlc section strong{color:#102e52;font-size:18px}
+.wlcGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0}
+.wlcGrid>div{background:#f2f7fc;border-radius:10px;padding:14px}
+.wlcGrid b{display:block;color:#105078;font-size:21px;margin-top:6px}
+.wlcWarn{color:#a44712;background:#fff4df;padding:10px}
+.liveBar select,#console .liveBar select{width:auto;min-height:32px;padding:4px 28px 4px 10px;font:600 13px system-ui;border:1px solid #cbdcee;background-color:white;color:#214566;border-radius:7px}
+.liveBar [hidden]{display:none!important}
+.liveBar small:empty{display:none}
+.liveBar:not(:has(select)){background:transparent;border:0;padding:0}
+.wTabs{border-bottom:1px solid #cbd9e7;padding-bottom:10px}
+.wTask{background:#e5f0ff;color:#164576;padding:12px 16px;border-radius:9px}
+.wTree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:20px 0}
+.wTree>div{background:#f2f6fa;border-radius:12px;padding:14px;max-height:410px;overflow:auto}
+.wTree h3{font-size:15px;color:#193854;margin:2px 0 12px}
+#console .wTree .wNode{display:grid;width:100%;gap:4px;border:1px solid #d6e3ef;border-radius:10px;background:white;padding:13px;margin:8px 0;text-align:left;color:#526f88;font-size:13px;overflow-wrap:anywhere}
+#console .wTree .chosen{border-color:#2368d5;background:#e7f1ff;box-shadow:inset 4px 0 #2368d5}
+.wTree b{color:#103765;font-size:16px}
+.wTree small{color:#047968;font-weight:600}
+.wRow{display:flex;gap:14px;justify-content:space-between;flex-wrap:wrap;border-top:1px solid #e3ebf2;padding:12px 0;font-size:14px}
+.wlc summary{padding:10px 0;cursor:pointer;color:#1658af}
+.wlc .wlcNav select{width:auto}
+.wlc .wlcGrid b{overflow-wrap:anywhere}
+@media(max-width:800px){.wTree{grid-template-columns:1fr}}

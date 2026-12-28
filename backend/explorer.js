@@ -386,6 +386,7 @@ window.portalLists=(()=>{
    }
    if(lastTab!==tab){viewMode=false;fullTab=null}
    lastTab=tab
+   if(tab==="cloudPage"){host.remove();return}
    const isList=listFirst.has(tab),isVisual=visual.has(tab)
    if(['inbox','decisions','risks'].includes(tab)){
      const original=article.querySelector('.rvPanel')

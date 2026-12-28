@@ -1,6 +1,8 @@
 'use strict'
 let intake, siteMode, draft, step, editing, activeDraft, submitted
+let cloudBinding=null
 function clearDeployment(){
+  cloudBinding=null
   intake=null;siteMode=false;draft=null; step=0; editing=false; activeDraft=0; submitted=null
 }
 clearDeployment()
@@ -43,7 +45,7 @@ function saveDraft(){
   if(!id||!editing||siteMode||!draft)return false
   try{
     const clusters=draft.clusters.map(c=>Object.fromEntries(draftFields.map(k=>[k,c[k]])))
-    sessionStorage.setItem(id,JSON.stringify({clusters,hubMode:draft.hubMode,
+    sessionStorage.setItem(id,JSON.stringify({clusters,cloudBinding,hubMode:draft.hubMode,
       step:Math.min(step,5),activeDraft,time:Date.now()}))
     return true
   }catch{
@@ -87,6 +89,7 @@ function restoreDraft(legacy=false){
       return Object.fromEntries(draftFields.map(k=>[k,c[k]]))
     })
     newDraft({clusters,hubMode:d.hubMode})
+    cloudBinding=d.cloudBinding||null
     activeDraft=d.activeDraft
     if(clusters.length>1){step=0;tab="deploy";return true}
     step=clusters.some(c=>!c.version||mediaReason(w,c.version,c.targetArch,privateSlot(c)?'apsara':'public'))?
@@ -99,6 +102,7 @@ function restoreDraft(legacy=false){
   }
 }
 function newDraft(wizard){
+  cloudBinding=null
   const defaults=model.planning.wizard.defaults
   draft=structuredClone(wizard||{hubMode:'isolated',clusters:defaults.slice(0,1)})
   for(const entry of draft.clusters){
@@ -130,6 +134,7 @@ function readiness(g, historical=false){
     (g.rehearsal?'':'<p class="issue">演练已暂停。请管理员检查报告有效期、交付签名、组合版本与执行环境。</p>')+'</section>'
 }
 function deploy(){
+  if(planMode&&model.role==='engineer')return readWizard()
   const p=model.planning, {pins}=p.wizard, engineer=model.permissions.includes('plan-deployment')
   const gate=p.wizard.gate
   const mode='<section class="panel space"><div class="row">'+depButton('simulation','离线演练','',!siteMode)+
@@ -157,13 +162,14 @@ function deploy(){
       step===5?'<h2>核对安装介质</h2><div id=media06></div>'+draft.clusters.map(x=>'<div class="entry"><b>'+esc(x.name)+'</b>'+esc(x.version)+' · '+esc(x.targetArch)+' · '+esc(cacheLabel[p.wizard.releases[x.version]]||'未选择')+'</div>').join(''):
       selected?reviewDraft(selected,p):'<p>历史已更新，请返回复算。</p>'
     const saved=saveDraft()
-    return header+'<div class="note" id="draftStatus">'+(saved?'草稿已自动保存至本标签页 · 24 小时内重新登录可恢复 · 主动退出将清除':'草稿暂未保存，请勿关闭页面')+'</div><div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 单集群复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
+    return header+(cloudBinding?'<div class="note">模拟环境 · '+esc(cloudBinding.slug)+' · R'+esc(cloudBinding.rev)+'　仅预填目标，安装另行授权。'+(sessionStorage.getItem(draftKey()+'.beforeCloud')?cloudButton('restore','恢复之前草稿'):'')+'</div>':'')+'<div class="note" id="draftStatus">'+(saved?'草稿已自动保存至本标签页 · 24 小时内重新登录可恢复 · 主动退出将清除':'草稿暂未保存，请勿关闭页面')+'</div><div class="note space">复核员签发目标授权并设置预算 → 工程师采集库存、选择版本 → 单集群复算送审 → 审批后确认执行<div class="row"><button data-tab="planning">授权与预算</button>'+button('collect-inventory',p.inventory?.fresh?'刷新库存':'采集模拟库存')+'<button data-tab="media">检查介质</button></div></div><section class="panel deployForm">'+content+'<div class="space deployFoot">'+
       depButton('exit','返回安装向导')+depButton('discard','放弃草稿')+'<div class="row">'+(step>0?depButton('back','上一步'):'')+
       (step===0?depButton('next','配置集群 →','',true,draft.clusters.length!==1):
        step<5?depButton('next','下一步 · '+deployNames[step+1]+' →','',true):step===5?depButton('assess','复算当前集群 →','',true):'')+'</div></div></section>'+track
   }
   const ready=p.inventory?.fresh&&p.inventory.collected
-  return mode+header+(p.deployments.length?'<div class="note space">查看部署结果<button data-tab="runs">部署执行 →</button><button data-tab="reports">工程验收 →</button></div>':'')+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
+  const refs=engineer?Object.entries(p.publicRead||{}).filter(([,x])=>x.plan&&x.enabled).map(([m,x])=>cloudButton('resumeRead',(m==='fixture'?'离线样本':'真实库存')+' · 查看已选网络 '+x.plan.cidr,'data-value="'+m+'"')).join(''):''
+  return mode+header+refs+(p.deployments.length?'<div class="note space">查看部署结果<button data-tab="runs">部署执行 →</button><button data-tab="reports">工程验收 →</button></div>':'')+readiness(gate)+'<section class="panel"><div class="space"><h2>项目准备</h2>'+
     '<button data-tab="planning">授权与预算设置 →</button></div><div class="numbers">'+
     [['受控库存',ready?'有效':'待采集'],['项目可用预算',cost(p.budget.monthlyFen-p.reserved.monthlyFen)],['待审批',pending.filter(r=>!r.state||r.state==='Pending').length]].map(([k,v])=>'<div class="metric"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'+
     '<p>复核员在「安装评估」签发各目标的 lab 授权并设置预算，工程师采集库存后即可配置。</p>'+
@@ -176,7 +182,7 @@ function deploy(){
       (engineer?depButton('copy','载入配置',h.digest):'')+'</div>').join('')+'</section>':'')+track
 }
 function selectEnvironments(p){
-  return '<h2>选择一个安装目标</h2><p>每个集群独立配置、复算、审批和执行。多云应用仍可分发到多个集群。</p>'+
+  return cloudTargets()+'<h2>选择一个安装目标</h2><p>每个集群独立配置、复算、审批和执行。多云应用仍可分发到多个集群。</p>'+
     '<div class="depGrid">'+p.wizard.defaults.map(x=>{
       const chosen=draft.clusters.some(y=>y.slot===x.slot)
       const ref=p.references.find(r=>r.slot===x.slot+'/lab')
@@ -198,7 +204,7 @@ function configureTarget(p){
   const x=draft.clusters[activeDraft], priv=privateSlot(x)
   const available=Object.keys(p.wizard.releases).filter(v=>!mediaReason(p.wizard,v,x.targetArch,priv?'apsara':'public'))
   const fields=[[],['version','targetArch','executor'],['region','method','zone','rep','model','size'],['network','domain','net','disk','nas','ccm','verify']]
-  const field=(k,label,choices,names={})=>!fields[step].includes(k)?'':'<label>'+label+selectBox('dep-'+k,choices,x[k],names)+'</label>'
+  const field=(k,label,choices,names={})=>!fields[step].includes(k)?'':'<label>'+label+selectBox('dep-'+k,choices,x[k],names,!!cloudBinding&&['executor','region'].includes(k))+'</label>'
   const toggle=(k,label)=>field(k,label,[true,false],{true:'启用',false:'停用'})
   return '<div class="row">'+draft.clusters.map((y,i)=>depButton('target',y.slot,i,i===activeDraft)).join('')+'</div>'+
     '<h2>'+cloudLabel(x)+' · '+(x.version?'OpenShift '+esc(x.version):'选择 OpenShift 版本')+'</h2><p>授权引用 '+esc(x.slot)+'/lab　·　3 个控制节点　·　内网镜像</p>'+
@@ -355,6 +361,7 @@ async function deploymentAction(b){
   if(cmd==='copy'&&hasDraft()&&!confirm('替换未提交的安装草稿？'))return
   if(cmd==='copy')newDraft(p.history.find(h=>h.digest===id).wizard)
   if(cmd==='toggle'){
+    cloudBinding=null
     const i=draft.clusters.findIndex(x=>x.slot===id)
     const next=i<0?{...p.wizard.defaults.find(x=>x.slot===id),version:''}:draft.clusters[i]
     if(draft.clusters.length>1){
@@ -378,7 +385,7 @@ async function deploymentAction(b){
     if(!p.inventory?.collected||!p.inventory.fresh)return notify('请先在安装向导采集受控库存。')
     if(draft.clusters.some(x=>!p.references.some(r=>r.slot===x.slot+'/lab'&&r.state==='Active')))return notify('所选目标需要有效的 lab 授权。')
     const prev=model
-    await request('plan-deployment',{inventory:p.inventory.digest,wizard:draft})
+    await request('plan-deployment',{inventory:p.inventory.digest,wizard:draft,...(cloudBinding?{environment:cloudBinding}:{})})
     if(!model||model===prev)return
     const equal=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k])
     const match=model.planning.history.find(h=>h.wizard&&h.wizard.hubMode===draft.hubMode&&

@@ -77,8 +77,7 @@ def exercise(server,keys,request,out):
         urls=[]
         p.on("request",lambda r: urls.append(r.url))
         bar=p.locator('article .liveBar')
-        bar.locator('input').fill('5')
-        bar.locator('input').press('Tab')
+        bar.locator('select').select_option('5')
         p.evaluate("window.kept=document.querySelector('aside')")
         with p.expect_response('**/live/overview',timeout=8000):
             p.wait_for_timeout(6100)
@@ -94,10 +93,10 @@ def exercise(server,keys,request,out):
         assert bar.get_attribute('data-mode')=='paused'
         with p.expect_response('**/live/overview'):
             bar.locator('[data-toggle]').click()
-        bar.locator('[data-stop]').click()
+        bar.locator('select').select_option('0')
         assert p.evaluate("kept===document.querySelector('aside')")
         p.evaluate("render()")
-        assert bar.get_attribute('data-mode')=='off' and bar.locator('input').input_value()=='5'
+        assert bar.get_attribute('data-mode')=='off' and bar.locator('select').input_value()=='0'
         p.screenshot(path=out/'stopped.png')
         urls.clear()
         p.wait_for_timeout(6100)

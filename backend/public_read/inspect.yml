@@ -1,0 +1,15 @@
+- name: Inspect the fixed public cloud scope without provisioning
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Validate the approved identity before reading any resources
+      ansible.builtin.command: /opt/ee/bin/python -I -B adapter.py identity
+      register: identity
+      no_log: true
+      changed_when: false
+    - name: Read the authorized services with bounded pagination
+      ansible.builtin.command: /opt/ee/bin/python -I -B adapter.py inventory
+      when: identity.stdout == 'matched'
+      changed_when: false
+      no_log: true

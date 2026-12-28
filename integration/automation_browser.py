@@ -133,8 +133,8 @@ def check(engineer, reviewer, out, request):
     request("automation","engineer",dict(url='external'),400)
     request("automation","engineer",dict(plan=records['records'][0]['plan'],target='apsara-lab',version='base',
             provider='Shell',workers=2,retry='',fault=False),400)
-    with e.expect_response('**/api/v1/workspace'):
-        e.click('article [data-refresh]')
+    e.click('article .liveBar [data-now]')
+    e.locator('article .liveBar [data-now]:enabled').wait_for()
     e.locator('#console[aria-busy=false]').wait_for()
     open_tab(e,'installState')
     choose('记录',batch['id']+'-'+local['name'])

@@ -25,7 +25,7 @@ with sync_playwright() as pw:
     page.wait_for_selector("[data-deploy=assess]")
     page.route(url + "api/v1/workspace", lambda r: r.continue_(
         headers={"Authorization": "Bearer expired-test"}), times=1)
-    page.click("[data-refresh]")
+    page.reload()
     page.wait_for_selector("#key")
     assert "草稿已保留" in page.inner_text("#notice")
     login("REVIEWER")
