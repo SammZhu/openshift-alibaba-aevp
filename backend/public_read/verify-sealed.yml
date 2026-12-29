@@ -1,0 +1,61 @@
+- name: Check synthetic envelopes using disposable offline containers
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    base: "{{ playbook_dir }}/../.."
+    reader_image: localhost/wlc-read:preview
+  tasks:
+    - name: Create private namespace without external networking
+      ansible.builtin.command: podman pod create --network none
+      register: pod
+    - block:
+        - name: Allocate isolated source mount
+          ansible.builtin.tempfile:
+            state: directory
+          register: stage
+        - name: Prepare mount paths
+          ansible.builtin.file:
+            path: "{{ stage.path }}/{{ item }}"
+            state: directory
+            mode: '0755'
+          loop: [tests, backend, backend/public_read]
+        - name: Copy synthetic test and modules only
+          ansible.builtin.copy:
+            src: "{{ base }}/{{ item }}"
+            dest: "{{ stage.path }}/{{ item }}"
+            mode: '0644'
+          loop:
+            - tests/wlc_sealed.py
+            - backend/public_read/adapter.py
+            - backend/public_read/sealed.py
+            - backend/public_read/writer.hcl
+            - backend/public_read/reader.hcl
+        - name: Allow container UID to traverse synthetic files
+          ansible.builtin.file:
+            path: "{{ stage.path }}"
+            state: directory
+            mode: '0755'
+        - name: Start throwaway OpenBao in pod loopback
+          ansible.builtin.command: >-
+            podman run -d --pull never --pod {{ pod.stdout }} --log-driver none
+            --entrypoint bao quay.io/openbao/openbao:2.7.4 server -dev
+            -dev-listen-address=127.0.0.1:8200 -dev-root-token-id=synthetic-test-only
+        - name: Wait for startup
+          ansible.builtin.pause:
+            seconds: 4
+        - name: Verify encryption, access isolation and revocation
+          ansible.builtin.command: >-
+            podman run --rm --pull never --pod {{ pod.stdout }} --cap-drop all --read-only
+            --tmpfs /tmp -e WLC_ISOLATED_TEST=yes -v {{ stage.path | quote }}:/work:ro,Z
+            -w /work --entrypoint /opt/ee/bin/python {{ reader_image | quote }} tests/wlc_sealed.py
+          register: outcome
+          failed_when: outcome.rc != 0 or 'sealed-isolation-pass' not in outcome.stdout
+      always:
+        - name: Remove disposable pod
+          ansible.builtin.command: podman pod rm -f {{ pod.stdout }}
+        - name: Remove test staging files
+          ansible.builtin.file:
+            path: "{{ stage.path }}"
+            state: absent
+          when: stage.path is defined

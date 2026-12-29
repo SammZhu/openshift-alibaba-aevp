@@ -1,0 +1,29 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    lab: "{{ lookup('env','PGHOST') }}"
+  tasks:
+    - assert:
+        that: lab is match('^/tmp/aevp-cloud-[A-Za-z0-9_-]+$')
+    - name: Stage synthetic evidence only in a new isolated lab
+      command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - |
+            import sys,pathlib
+            root=pathlib.Path(sys.argv[1])
+            assert (root/'sessions.json').is_file() and not (root/'north').is_symlink()
+            with (root/'north/ee-history-v1.json').open('xb') as f:
+                f.write(pathlib.Path(sys.argv[2]).read_bytes())
+          - "{{ lab }}"
+          - "{{ playbook_dir }}/ee_history_fixture.json"
+    - block:
+        - command: "{{ ansible_playbook_python }} tests/ee_history_browser.py"
+          args:
+            chdir: "{{ playbook_dir }}/.."
+      always:
+        - file:
+            path: "{{ lab }}/north/ee-history-v1.json"
+            state: absent

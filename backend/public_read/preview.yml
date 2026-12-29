@@ -8,7 +8,7 @@
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/{{ item }}"
         dest: "{{ build }}/{{ item | basename }}"
-      loop: [Containerfile, adapter.py, inspect.yml, service.py, ../../requirements-native.txt]
+      loop: [Containerfile, adapter.py, sealed.py, inspect.yml, service.py, ../../requirements-native.txt]
     - name: Build dedicated local EE without registry access
       ansible.builtin.command: "podman build --pull=never --network=none -t localhost/wlc-read:preview {{ build }}"
     - name: Start isolated fixture with no cloud mount or network

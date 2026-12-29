@@ -72,3 +72,46 @@ ansible-playbook -i localhost, tests/bao/lab.yml -e profile=enhanced
 ```
 
 默认增强模拟另建 aevp-edge-test 和内部网络 aevp-key-private，需确认名称空闲。客户端通过双向 TLS 1.3 调用安全侧代理，OpenBao HTTP 只监听安全 Pod 回环。Lite 将参数改为 `-e profile=lite`，无网络。两次运行之间先清理实验资源。两种模式均为 tmpfs Raft，3 份分片中 2 份解封，分片由同一测试程序临时保管。浏览器回归包含真实快照、截断拒绝、写入测试版本、同实例还原、重新封印和解封。快照和摘要只在临时进程内，不构成持久备份。服务令牌 45 分钟，初始根令牌撤销。测试故意篡改最后一个合成样本。增强模式先执行 `podman rm -f aevp-edge-test`，然后两种模式均仅对本次创建的临时 Pod 运行 `podman pod rm -f aevp-bao-synthetic`，增强模式最后执行 `podman network rm aevp-key-private`。禁止用于真实数据。该模式要求本地控制进程具有 Podman 管理权限，不得把它作为正式 Web 的运行权限。
+
+### OpenBao 加密录入隔离验证
+
+仅供开发分支验证。正式启用前须核对服务端 TLS、独立身份签发与轮换、存储清理和端到端审批。保持正式通道关闭。不要在测试中使用真实凭据。
+
+在预装 Podman、OpenBao 2.7.4 和含 cryptography 的只读 EE 镜像的隔离机上，从仓库根执行以下命令。默认镜像为 localhost/wlc-read:preview。浏览器用例另需 Chrome、Playwright 和 cryptography。
+
+```sh
+ansible-playbook -i localhost, backend/public_read/verify-sealed.yml
+python tests/wlc_envelope_browser.py
+```
+
+前者只挂载合成测试文件，用断网 Pod 的回环地址测试 KV v2 首写、Transit 解密、错槽拒绝、身份分权和撤销。后者拦截所有请求，核对工程师无法打开表单、复核员取消及密文提交。两者不证明生产 TLS 或真实权限通过。
+
+设计中 Portal 和 EE 分别只挂载各自的 /run/wlc/token 和 ca.pem，由外部受限身份供应。Portal 使用固定的 public.der 和 WLC_SPKI_SHA256。复核员须从独立保管渠道核对指纹。适配器只支持专用 Transit wlc RSA-3072 第一版和独立 KV 挂载 wlc。三个 HCL 是隔离验证用最小能力示例，reader 对该命名空间内所有版本有读取能力。正式使用前需按任务及版本约束访问和失效。Portal 撤销调度不能使已发出的请求或 RAM 密钥失效。同一宿主机特权管理员仍在信任边界内。
+
+### 隔离审批与任务取用
+
+从工程根目录运行 `ansible-playbook -i localhost, tests/wlc-flow.yml`。仅限隔离开发机，预装 Podman、Chrome、Python Playwright、psycopg、cryptography、OpenBao 2.7.4、本地 PostgreSQL 和 localhost/wlc-read:preview。测试启动临时数据库及启用 TLS 的开发保管库，只映射到回环。使用合成身份和浏览器路由替身，调用实际审批状态机和 PostgreSQL。断网容器执行 inspect.yml，替换云 SDK 返回数据，用测试管道桥接 Mac 与容器的 Unix 套接字。截图保存在 .ansible/screens。测试完成自动回收临时容器。
+
+正式部署尚待确认。签发系统应分别投递 writer、reader、cleaner 短期令牌，先核验新令牌再撤销旧令牌。每次请求重新读取挂载文件。reader 权限仅给代理，EE 只挂载 grant.sock。代理依据已提交的任务 ID、审批身份、版本、槽、引用和时限检查请求，禁止将 reader 令牌交给 EE。独立清理进程在队列空闲时执行 grants.cleanup，删除对应 KV 元数据和全部版本。撤销不回收已交付内存的明文。生产证书、身份供应、进程调度与正式登录回归需另验。
+
+### Lite 单独录入模式
+
+启用 AEVP_WLC_INTAKE=yes，保持 AEVP_WLC_READ 关闭。复核员用 FreeOTP 登录，在「审批与授权 → 云环境管理 → 真实云 · 只读」选择「加密录入 RAM AK/SK」。核对独立交付的公钥 SHA-256 后再填写。仅在受信设备和已核对的本地隧道或 HTTPS 访问。有效窗口一小时，提前 30 秒进入清理，撤销后异步删除活跃 KV 元数据。备份副本及 RAM 原密钥不受此操作影响。分权 AppRole 每次操作新换单次令牌，签发材料有效期 30 天，须在到期前由保管方轮换。切勿重新执行首次初始化。单机特权管理员仍在信任边界内。
+
+上述为现有 RHEL 9 Lite 现场配置，尚未提供通用客户部署入口。常规镜像默认不开通。未启用云 API、实际 AAP 或 EE 云端发现。
+
+### Lite 常驻断网核验服务
+
+现场 aevp-wlc-offline 用户服务按任务启动断网 EE，固定使用隔离审批队列 wlc_offline、专用测试引用和合成身份。服务仅接受已进入运行态的任务，按任务生成一次性记录，在读取、解密和返回前复核授权。复核员绑定，工程师核验与送审，独立复核员批准后才能由工程师发起同步。任务结束后撤销并检查清理。现场演练由私有 Ansible 入口调用 Portal 业务逻辑，未开放真实库存派发。测试桥和模拟云适配器仅供隔离核验，不用于生产云访问。重放记录需要保留至任务失效。正式保管自动清理仍由 Portal 工作线程负责。
+
+核验时分别检查用户服务状态、Portal 操作事件、OpenBao 对应对象的删除响应和删除后的缺失状态。不要为检查到期而修改时钟、缩短正式授权或手动删除凭据。
+
+### 独立 EE 历史快照
+
+在「云环境管理」选择「真实采集快照」。该入口仅对 north 工程师、复核员展示，要求项目运行目录内存在有效的 ee-history-v1.json。该文件由可信运维人员单独交付，禁止提交或打入镜像。仅做结构校验，不提供来源验签。缺失或无效时隐藏入口。快照只作参考，不触发云查询、不变更审批或安装库存。可用规格种类不代表可购买数量。查询成功返回零、未同步和权限不足分别展示。
+
+开发回归仅使用 tests/ee_history_fixture.json 的合成样例。一次性隔离 Portal 在回环端口 49382 启动后，以 PGHOST 指向 /tmp/aevp-cloud- 开头的全新实验目录，确认没有真实数据或凭据，再运行以下命令。测试拒绝覆盖已有快照。
+
+```sh
+ansible-playbook -i localhost, tests/ee-history.yml
+```

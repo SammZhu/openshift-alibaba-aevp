@@ -34,6 +34,16 @@ def enabled(mode):
     return fixture != live and mode == ("fixture" if fixture else "live")
 
 
+def intake(mode):
+    return mode=="live" and os.getenv("AEVP_WLC_INTAKE")=="yes"
+
+
+def sealed(mode):
+    if intake(mode):
+        return True
+    return mode == "live" and enabled(mode) and os.getenv("AEVP_WLC_BAO") == "yes"
+
+
 def load(db, mode):
     row = db.execute("SELECT state FROM public_reads WHERE mode=%s", (mode,)).fetchone()
     return row[0] if row else dict(rev=0, version=0, stage="off", checks={}, counts={}, expires=0)
@@ -44,6 +54,10 @@ def snapshot(db):
     for mode in ("fixture", "live"):
         s = load(db, mode)
         s.pop("items", None)
+        for field in ("ref","reviewer","garbage"):
+            s.pop(field, None)
+        s["sealed"] = sealed(mode)
+        s["intake"] = intake(mode)
         s.pop("applicant", None)
         s["enabled"] = enabled(mode)
         s["expired"] = bool(s["expires"] and s["expires"] <= time.time()+30)
@@ -56,8 +70,8 @@ def snapshot(db):
     return result
 
 
-def probe(mode, op, version, scenario, slot="primary", auth="sts"):
-    message = json.dumps(dict(mode=mode, op=op, version=version, scenario=scenario, slot=slot, auth=auth)).encode()+b"\n"
+def probe(mode, op, version, scenario, slot="primary", auth="sts", ref=None, task=None):
+    message = json.dumps(dict(mode=mode, op=op, version=version, scenario=scenario, slot=slot, auth=auth, **({"ref":ref,"task":task} if ref else {}))).encode()+b"\n"
     try:
         if mode == "fixture" and os.getenv("AEVP_READ_FIXTURE") == "1":
             raw = subprocess.run(["podman","exec","-i","aevp-wlc-read-preview","/opt/ee/bin/python",
@@ -144,11 +158,13 @@ def plan(s,data):
                    snapshot=s["snapshot"],version=s["version"])
 
 
-def handle(workspace,role,actor,data):
+def handle(workspace,role,actor,data, *, envelope=None):
     mode,op=data.get("mode"),data.get("op")
     scenario=data.get("scenario","normal")
     extras={"bind":{"slot","auth"},"schedule":{"interval"},"plan":{"switch","vpc"}}
-    if (workspace.account!="north" or not enabled(mode) or not isinstance(op,str)
+    if intake(mode) and (op not in ("bind","revoke") or op=="bind" and envelope is None):
+        raise PermissionError
+    if (workspace.account!="north" or not (enabled(mode) or intake(mode)) or not isinstance(op,str)
             or op not in OPS.get(role,()) or type(data.get("rev"))!=int
             or set(data)-{"mode","op","rev","scenario"}-extras.get(op,set())
             or scenario!="normal" and (mode!="fixture" or op not in ("check","sync")
@@ -171,11 +187,30 @@ def handle(workspace,role,actor,data):
             slot=data.get("slot",s.get("slot","primary"))
             if slot not in ("primary","standby") or op=="revoke" and stage=="off":
                 raise Conflict
+            if intake(mode) and op=="bind" and (stage!="off" or s.get("garbage")):
+                raise Conflict
+            if s.get("ref"):
+                s.setdefault("garbage", []).append({k:s[k] for k in ("slot","version","ref")})
+            s.pop("reviewer", None)
+            s.pop("deadline", None)
+            if op == "bind" and auth == "ak" and sealed(mode):
+                from public_read import sealed as vault
+                if not envelope or busy:
+                    raise PermissionError
+                ref, box = envelope
+                vault.store(slot, s["version"]+1, ref, box)
+                s["ref"] = ref
+                s["deadline"] = int(time.time()) + 3600
+            else:
+                if envelope is not None:
+                    raise PermissionError
+                s.pop("ref", None)
             s.update(stage="bound" if op=="bind" else "off",version=s["version"]+int(op=="bind"),
                      checks={},auth=auth,slot=slot,expires=0,applicant=None,status="",interval=0,due=0,job={},plan=None)
         elif op=="submit" and stage=="checked" and fresh(s):
             s.update(stage="pending",applicant=actor)
         elif op in ("approve","reject") and stage=="pending" and actor!=s.get("applicant") and (fresh(s) or op=="reject"):
+            s["reviewer"]=actor
             s["stage"]="approved" if op=="approve" else "rejected"
         elif op=="check" and stage in ("bound","checked","rejected"):
             enqueue(s,op,scenario)
@@ -207,7 +242,25 @@ def cycle(workspace,mode):
         return
     with connect(workspace.database) as db:
         s=load(db,mode)
+        if mode == "live" and s.get("ref") and min(s.get("deadline",0),s.get("expires") or float("inf")) <= now+30:
+            db.execute("SELECT pg_advisory_xact_lock(721025)")
+            if load(db,mode)["rev"] != s["rev"]:
+                return
+            s.setdefault("garbage", []).append({k:s[k] for k in ("slot","version","ref")})
+            s.pop("ref")
+            s.update(stage="off",status="expired",interval=0,due=0,job={},plan=None,checks={},expires=now)
+            save(db,mode,s,"worker","revoke","expired","system")
+            return
         j=s.get("job",{})
+        if intake(mode):
+            if s.get("garbage"):
+                from public_read import grants, sealed as vault
+                def remove(method,path):
+                    item=s["garbage"][0]
+                    if not vault.ingress({"remove":item}).get("bound"):
+                        raise PermissionError
+                grants.cleanup(db,remove)
+            return
         if j.get("state")=="running" and now-j["started"]<120:
             return
         if j.get("state") not in BUSY and not s.get("due"):
@@ -237,7 +290,8 @@ def cycle(workspace,mode):
             return
         j.update(state="running",started=now)
         save(db,mode,s,"worker",j["op"],"running","system")
-    r=probe(mode,j["op"],s["version"],s["scenario"],s["slot"],s.get("auth","sts"))
+    args = (mode,j["op"],s["version"],s["scenario"],s["slot"],s.get("auth","sts"))
+    r = probe(*args, ref=s["ref"], task=j["id"]) if s.get("ref") else probe(*args)
     with connect(workspace.database) as db:
         db.execute("SELECT pg_advisory_xact_lock(721025)")
         if load(db,mode)["rev"]!=s["rev"] or not enabled(mode):
@@ -273,7 +327,7 @@ def start(workspace):
         while not workspace.worker.shutdown.is_set():
             try:
                 for mode in ("fixture","live"):
-                    if enabled(mode):
+                    if enabled(mode) or intake(mode):
                         cycle(workspace,mode)
             except Exception:
                 logging.warning("Public inventory worker unavailable")

@@ -1,0 +1,7 @@
+{
+  "region": "cn-wulanchabu",
+  "at": 1700000000,
+  "extra": 1700000060,
+  "counts": {"ECS":0,"VPC":0,"VSwitch":0,"SLB":0,"Disk":0,"SecurityGroup":0,"EIP":0,"NAT":0},
+  "zones": {"a":[10,4],"b":[20,13]}
+}

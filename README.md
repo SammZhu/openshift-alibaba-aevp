@@ -422,3 +422,9 @@ ansible-playbook -i localhost, tests/bao/lifecycle.yml
 以上使用合成业务记录和模拟票据，不访问真实云或 AAP，不执行正式初始化。
 
 上游安装可独立运行。参见[独立运行兼容性检查](docs/AUTOMATION.md#独立运行兼容性)。
+
+[OpenBao 加密录入隔离验证](docs/CLOUD-REGISTRATION.md#openbao-加密录入隔离验证)（开发验证，真实通道默认关闭）
+
+[断网 EE 与双角色审批隔离验证](docs/CLOUD-REGISTRATION.md#隔离审批与任务取用)
+
+[独立 EE 历史快照与合成测试](docs/CLOUD-REGISTRATION.md#独立-ee-历史快照)
