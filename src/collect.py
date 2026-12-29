@@ -20,6 +20,9 @@ guides = [root/'README.md',root/'QUICKSTART.md',a/'README.md',*sorted((root/'doc
 files = sorted((a/'playbooks').glob('*.yml'))
 sources={}
 for p in guides+files:
+    # Standalone installation forms must not expose EE test harness options.
+    if p == root/'docs/STS-OFFLINE.md':
+        continue
     raw=p.read_text()
     for match in re.finditer(r"""(?<![a-zA-Z0-9_-])(?:-e|--extra-vars)\s+['"]?([a-z][a-z0-9_]*)=""",raw):
         sources.setdefault(match[1],set()).add(str(p.relative_to(root)))

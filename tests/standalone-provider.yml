@@ -1,0 +1,18 @@
+---
+- name: Verify independent installation provider selection
+  hosts: local
+  gather_facts: false
+  tasks:
+    - name: Confirm no job binding in the standalone test
+      ansible.builtin.assert:
+        that:
+          - lookup('env','AEVP_LEASE_BINDING') == ''
+          - not (aevp_read_lease | default(false) | bool)
+    - name: Load the same guard as the installer
+      ansible.builtin.include_tasks: "{{ installer }}/tasks/lease_guard.yml"
+    - name: Check CLI selection with no Portal or broker
+      ansible.builtin.assert:
+        that:
+          - cloud_cli == expected_cli
+          - oss_cli_argv == expected_oss
+          - oss_cli.split() == expected_oss
