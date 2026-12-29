@@ -22,13 +22,13 @@ state.yml 页选择快照和比较基准，导出当前脱敏 YAML。上游 task
 
 ## 更新离线版本对比
 
-从仓库根目录运行。两个 Git 仓库和指定提交须已在本机备妥，路径按本机布局调整。候选库可以是 bare Git 仓库。本例为课程隔离目录。
+从仓库根目录运行。两个 Git 仓库和指定提交须已在本机备妥，路径按本机布局调整。候选库可以是 bare Git 仓库。本例为课程隔离目录，默认用同一提交校验零差异，比较新候选时指定其完整提交。
 
 ```sh
 ansible-playbook -i localhost, automation-catalog.yml \
   -e baseline_repo=../alibaba-p1-maintenance/alibaba-openshift \
   -e candidate_repo=.ansible/candidate.git \
-  -e candidate_sha=8599d9ab8d127b33ec19af9df31f92c2f77e3de6
+  -e candidate_sha=b5bb6dbe350c74e99c72f0491242efc157cd488f
 ```
 
 该入口只读 Git 对象，更新 backend/automation/versions.json。比较目录、文件路径及两份模板顶层字段的行级变化，复杂多行值仍需人工检查。经审查后再重新加载服务。候选有 Ansible 文件变化时禁止直接套用旧编排。仅当目录相同且计划项全部存在时可选候选做 Local 对照检查，不执行候选代码。实际升级仍走工程 Git 审查、重新生成目录、版本锁及新计划，不允许热替换。
@@ -54,3 +54,13 @@ Local 直连、独立 EE 和 Lite Appliance 均使用 pipeline-check-v1。独立
 ### 单集群维护
 
 工程师在运行记录选取本人隔离检查，在 state.yml 查看 R0–R6，再到单集群维护选择来源快照。可调整 worker_target（1–9）和 ccm 开关，保存为独立副本。检查需要通过的 R6。platform-health 只读，platform-worker-client 的 worker_client_action 支持 inspect、create、renew、rotate，platform-regression 的 regression_mode 支持 inspect、live、recover。即使选择 live，也只用固定 Local 探针检查输入，不执行上游变更。复核员只读，安装批次和原快照保留。历史列表最多显示最近 24 条。
+
+### 独立运行兼容性
+
+alibaba-openshift 仍可按上游 QUICKSTART 使用自己的 inventory、CLI 与 OSS 配置。独立终端不设置 AEVP_LEASE_BINDING 或 aevp_read_lease，不选 offline-lease 标签。已绑定作业缺失授权时应停止，禁止回退到操作员凭据。不要把隔离测试选项写入安装参数。
+
+在 Portal 根目录执行兼容性检查。projects_root 指向包含干净的 alibaba-openshift 检出的绝对目录，使用组合锁指定的提交。仅检查 00、02、10 阶段的语法、默认任务选择和两个平台的凭据入口，不执行云操作。
+
+```sh
+ansible-playbook -i localhost, verify-independent.yml -e "projects_root=$PWD/.ansible/projects"
+```

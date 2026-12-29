@@ -20,7 +20,7 @@ metadata:
 spec:
   mode: Simulation
   assessmentRef: public-lab
-  catalogRevision: 5170e3de64aa6037005f40825109091bf72d6267
+  catalogRevision: b5bb6dbe350c74e99c72f0491242efc157cd488f
   installationMethod: Assisted
   workers: 2
 ---

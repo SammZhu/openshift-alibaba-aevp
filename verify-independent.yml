@@ -1,0 +1,32 @@
+---
+- name: Verify the pinned installer without a Portal session or cloud calls
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    installer: "{{ projects_root }}/alibaba-openshift/ansible"
+  tasks:
+    - name: Use only a clean installation checkout without operator variables
+      ansible.builtin.assert:
+        that:
+          - projects_root is match('^/')
+          - not ((installer + '/group_vars/all.yml') is file)
+    - name: Check normal entry points without executing their tasks
+      ansible.builtin.command:
+        argv: [ansible-playbook, -i, inventory.yml, "{{ item.1 }}", "playbooks/{{ item.0 }}.yml"]
+        chdir: "{{ installer }}"
+      loop: "{{ ['00-preflight','02-import-image','10-prepare-worker-bootimage'] | product(['--syntax-check','--list-tasks']) | list }}"
+      register: result
+      failed_when: result.rc != 0 or 'offline-lease' in result.stdout or '/opt/lease/' in result.stdout
+      changed_when: false
+    - name: Exercise public defaults and both example configurations
+      ansible.builtin.command:
+        argv: "{{ ['ansible-playbook','-i','inventory.yml',playbook_dir + '/tests/standalone-provider.yml','-e',({'installer': installer, 'expected_cli': item.cli, 'expected_oss': item.oss} | to_json)] + item.options }}"
+        chdir: "{{ installer }}"
+      loop:
+        - {cli: aliyun, oss: [aliyun, oss], options: []}
+        - {cli: aliyun, oss: [aliyun, oss], options: [-e, '@group_vars/all.yml.example']}
+        - cli: /root/alibaba-openshift/scripts/apsara/cloudcli
+          oss: [/root/alibaba-openshift/scripts/apsara/apsara-oss/apsara-oss]
+          options: [-e, '@group_vars/all.yml.apsara.example']
+      changed_when: false
