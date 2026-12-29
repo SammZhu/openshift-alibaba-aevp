@@ -1,0 +1,114 @@
+# Run from B's own management domain only after independent site review.
+- name: Commission a fresh sealed Raft store on B only
+  hosts: security_node
+  any_errors_fatal: true
+  gather_facts: true
+  vars:
+    base: "{{ ansible_facts.user_dir }}/.local/share/aevp-custody"
+    units: "{{ ansible_facts.user_dir }}/.config/containers/systemd"
+  tasks:
+    - name: Require independent review and approved offline digest
+      ansible.builtin.assert:
+        that:
+          - groups.security_node | length == 1
+          - group_names | intersect(['portal_node','archive_site']) | length == 0
+          - ansible_facts.user_uid | int > 0
+          - ansible_facts.distribution == 'RedHat'
+          - ansible_facts.distribution_major_version == '9'
+          - ansible_facts.swaptotal_mb | int == 0
+          - custody_site_reviewed | default(false) | bool
+          - custody_backup_verified | default(false) | bool
+          - bao_image in custody_images
+          - bao_image is match('^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$')
+    - ansible.builtin.command: "{{ item.cmd }}"
+      register: probe
+      failed_when: probe.rc != 0 or probe.stdout | trim != item.expected
+      changed_when: false
+      check_mode: false
+      loop:
+        - {cmd: getenforce, expected: Enforcing}
+        - {cmd: 'loginctl show-user {{ ansible_facts.user_uid }} -p Linger --value', expected: 'yes'}
+        - {cmd: "podman info --format '{% raw %}{{.Host.Security.Rootless}}{% endraw %}'", expected: 'true'}
+    - ansible.builtin.command:
+        argv: [podman, image, inspect, "{{ bao_image }}"]
+      register: image
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - ansible.builtin.assert:
+        that: bao_image in (image.stdout | from_json)[0].RepoDigests
+    - name: Require fresh private storage and locally provisioned TLS files
+      ansible.builtin.stat:
+        path: "{{ base }}/{{ item }}"
+        get_checksum: false
+        get_mime: false
+      loop: ['.', raft, audit, tls, probe, probe/client.pem, probe/client.key, probe/ca.pem, tls/server.pem, tls/server.key, tls/clients.pem]
+      register: entry
+      failed_when: >-
+        not entry.stat.exists or entry.stat.islnk or entry.stat.uid != ansible_facts.user_uid or
+        ((item is match('^(tls|probe)/')) and (not entry.stat.isreg or entry.stat.size == 0 or entry.stat.mode != '0600')) or
+        (not (item is match('^(tls|probe)/')) and (not entry.stat.isdir or entry.stat.mode != '0700'))
+    - ansible.builtin.command: "find {{ base }}/raft {{ base }}/audit -mindepth 1 -print -quit"
+      register: occupied
+      failed_when: occupied.rc != 0 or occupied.stdout != ''
+      changed_when: false
+      check_mode: false
+    - ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: ["{{ units }}/aevp-bao.container", "{{ base }}/bao.hcl"]
+      register: old
+      failed_when: old.stat.exists
+    - ansible.builtin.command: podman container exists aevp-bao
+      register: container
+      failed_when: container.rc != 1
+      changed_when: false
+      check_mode: false
+    - ansible.builtin.file:
+        state: directory
+        path: "{{ units }}"
+    - ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: '0600'
+        force: false
+      loop:
+        - {src: bao.hcl.j2, dest: "{{ base }}/bao.hcl"}
+        - {src: aevp-bao.container.j2, dest: "{{ units }}/aevp-bao.container"}
+    - name: Verify uninitialized store before handoff
+      when: not ansible_check_mode
+      block:
+        - ansible.builtin.systemd_service:
+            name: aevp-bao.service
+            scope: user
+            daemon_reload: true
+            state: started
+        - ansible.builtin.uri:
+            url: https://127.0.0.1:8200/v1/sys/health
+            use_proxy: false
+            follow_redirects: none
+            ca_path: "{{ base }}/probe/ca.pem"
+            client_cert: "{{ base }}/probe/client.pem"
+            client_key: "{{ base }}/probe/client.key"
+            status_code: 501
+          register: health
+          retries: 10
+          delay: 2
+          until: health.status == 501 and not health.json.initialized and health.json.sealed
+        - ansible.builtin.uri:
+            url: https://127.0.0.1:8200/v1/sys/health
+            use_proxy: false
+            ca_path: "{{ base }}/probe/ca.pem"
+            follow_redirects: none
+          register: anonymous
+          failed_when: anonymous.status != -1 or 'certificate_required' not in anonymous.msg | lower | replace(" ", "_")
+      rescue:
+        - ansible.builtin.systemd_service:
+            name: aevp-bao.service
+            scope: user
+            state: stopped
+        - ansible.builtin.command: "mv {{ units }}/aevp-bao.container {{ units }}/aevp-bao.container.disabled"
+        - ansible.builtin.systemd_service:
+            scope: user
+            daemon_reload: true
+        - ansible.builtin.fail:
+            msg: Commissioning failed. Inspect local TLS and journal before retry.

@@ -1,0 +1,11 @@
+all:
+  children:
+    portal_node:
+      hosts:
+        portal.example.invalid:
+    security_node:
+      hosts:
+        security.example.invalid:
+    archive_site:
+      hosts:
+        repository.example.invalid:

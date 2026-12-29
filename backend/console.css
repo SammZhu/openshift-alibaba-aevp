@@ -528,3 +528,27 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
 .wlc .wlcNav select{width:auto}
 .wlc .wlcGrid b{overflow-wrap:anywhere}
 @media(max-width:800px){.wTree{grid-template-columns:1fr}}
+.authChoice{flex:1 0 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:10px}
+.authChoice label{border:1px solid #cad9ec;border-radius:10px;padding:14px;display:flex;align-items:center;gap:12px;cursor:pointer}
+.authChoice label:has(:checked){border-color:#1760d0;background:#eff6ff;color:#104fa8}
+.authChoice input[type=radio]{width:18px;height:18px;accent-color:#125ecf;margin:0}
+.authChoice small{display:block;color:#455e79;margin-top:4px}
+.authChoice>div{grid-column:1/-1;font-size:14px;color:#804407;background:#fff6e4;padding:10px;border-radius:7px}
+.authChoice:not(:has([value=ak]:checked))>div{display:none}
+.wlc .keyLab{border:1px solid #b4cde8;padding:22px;background:white}
+.keyLab header,.keyFlow,#klBody{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.keyLab header{justify-content:space-between;position:static;background:white;color:#173453;padding:0;height:auto}
+.keyLab h2{margin:6px 0 12px}.keyLab header b{color:#075e59;background:#dcf6ed;padding:7px 12px;border-radius:8px}
+.keyFlow div{flex:1;min-width:155px;background:#eff6ff;color:#164681;padding:14px;border-radius:9px;font-weight:650}
+.keyLab small{display:block;font-weight:400;color:#496785;margin-top:5px}
+#klBody label{display:grid;gap:6px}#klBody input{max-width:240px}#klBody{align-items:end}#klMsg{color:#006857}
+.klRoute{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:18px 0 8px}
+.klRoute span{padding:5px 10px;background:#e2f6ef;color:#006654;border-radius:6px;font-size:13px}
+#klTrust p{margin:8px 0 16px;color:#465e7d}
+.seatFields,.seatReview{display:flex;align-items:end;flex-wrap:wrap;gap:16px;margin:18px 0}
+.seatFields label{display:grid;gap:7px;font-weight:600}
+.seatFields :is(select,input){width:200px;height:42px}
+.seatReview{padding:18px;border-radius:10px;align-items:center;justify-content:space-between;background:#eaf4ff;color:#153d69}
+.seatReview p{margin:6px 0 0}
+#seatError{color:#ac3030}
+#seatArea h3{margin-top:22px}

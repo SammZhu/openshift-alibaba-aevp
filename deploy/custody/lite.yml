@@ -1,0 +1,90 @@
+- name: Stage and commission sealed Lite on an existing rootless RHEL host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    bao_image: quay.io/openbao/openbao@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f
+    base: "%h/.local/share/aevp-lite"
+  tasks:
+    - assert:
+        that:
+          - lite_transport is defined
+          - lite_backup is match('^custody-pre[.][a-zA-Z0-9]{8}$')
+    - name: Verify backup, digest and runtime
+      shell: |
+        {{ lite_transport }} <<'NODE'
+        set -euo pipefail
+        cd "$HOME/aevp-p0-lab/{{ lite_backup }}"
+        sha256sum -c manifest >/dev/null
+        test "$(getenforce)" = Enforcing
+        test "$(loginctl show-user "$(id -u)" -p Linger --value)" = yes
+        test "$(id -u)" != 0
+        test "$(wc -l </proc/swaps)" = 1
+        test "$(df -Pk . | awk 'END {print $4}')" -gt 4194304
+        test "$(awk '/MemAvailable/ {print $2}' /proc/meminfo)" -gt 2097152
+        test "$(podman info --format '{% raw %}{{.Host.Security.Rootless}}{% endraw %}')" = true
+        podman image inspect '{{ bao_image }}' | python3 -c 'import sys,json; assert "{{ bao_image }}" in json.load(sys.stdin)[0]["RepoDigests"]'
+        echo eligible
+        NODE
+      register: gate
+      no_log: true
+      check_mode: false
+      changed_when: false
+      failed_when: gate.rc != 0 or 'eligible' not in gate.stdout_lines
+    - name: Provision host-local private TLS identities
+      shell: |
+        {{ lite_transport }} <<'NODE'
+        set -euo pipefail
+        umask 077
+        path="$HOME/.local/share/aevp-lite"
+        test ! -e "$HOME/.config/containers/systemd/aevp-bao.container"
+        if podman container exists aevp-bao; then exit 1; fi
+        if ss -Hlnt | grep -q ':8200 '; then exit 1; fi
+        mkdir "$path"
+        cd "$path"
+        mkdir raft audit tls probe
+        trap 'unlink ca.key' EXIT
+        openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj /CN=LiteCA -addext basicConstraints=critical,CA:TRUE -keyout ca.key -out probe/ca.pem
+        for name in tls/server probe/client; do
+          openssl req -new -newkey rsa:3072 -nodes -subj "/CN=${name##*/}" -keyout "$name.key" -out req
+          if [ "$name" = tls/server ]; then printf 'extendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n' >ext; else echo extendedKeyUsage=clientAuth >ext; fi
+          openssl x509 -req -in req -CA probe/ca.pem -CAkey ca.key -CAcreateserial -days 365 -extfile ext -out "$name.pem"
+        done
+        cp probe/ca.pem tls/clients.pem
+        echo ready
+        NODE
+      register: certs
+      no_log: true
+      failed_when: certs.rc != 0 or 'ready' not in certs.stdout_lines
+    - name: Install Quadlet and check sealed state across service restart
+      shell: |
+        {{ lite_transport }} <<'NODE'
+        set -euo pipefail
+        umask 077
+        cd "$HOME/.local/share/aevp-lite"
+        unit="$HOME/.config/containers/systemd/aevp-bao.container"
+        mkdir -p "$(dirname "$unit")"
+        set -C
+        cat >bao.hcl <<'CONFIG'
+        {{ lookup('template','bao.hcl.j2') | replace('custody-b','custody-lite') | indent(8) }}
+        CONFIG
+        sed "s/%U/$(id -u)/g;s/%G/$(id -g)/g;s|%h|$HOME|g" >"$unit" <<'UNIT'
+        {{ lookup('template','aevp-bao.container.j2') | indent(8) }}
+        UNIT
+        trap 'systemctl --user stop aevp-bao.service || true; mv "$unit" "$unit.disabled"; systemctl --user daemon-reload' ERR
+        systemctl --user daemon-reload
+        for action in start restart; do
+          systemctl --user "$action" aevp-bao.service
+          url=https://127.0.0.1:8200/v1/sys/health
+          for i in {1..15}; do
+            if curl --noproxy '*' -s --max-time 3 --cacert probe/ca.pem --cert probe/client.pem --key probe/client.key "$url" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["sealed"] and not d["initialized"]'; then break; fi
+            sleep 1
+          done
+          test "$i" -lt 15
+          if curl --noproxy '*' -s --cacert probe/ca.pem "$url" >/dev/null; then false; fi
+        done
+        echo sealed
+        NODE
+      register: commissioning
+      no_log: true
+      failed_when: commissioning.rc != 0 or 'sealed' not in commissioning.stdout_lines

@@ -36,7 +36,7 @@ def run():
     if type(count) is not int or not 0 <= count < 6:
         raise ValueError()
     with tempfile.TemporaryDirectory(dir="/tmp") as home:
-        env = dict(HOME=home,TMPDIR=home,LANG="C.UTF-8",PATH="/opt/ee/bin:/usr/bin:/bin",
+        env = dict(AEVP_OFFLINE_STS="required",HOME=home,TMPDIR=home,LANG="C.UTF-8",PATH="/opt/ee/bin:/usr/bin:/bin",
                    ANSIBLE_PYTHON_INTERPRETER=sys.executable,ANSIBLE_LOCAL_TEMP=home+"/tmp",
                    ANSIBLE_REMOTE_TEMP=home+"/remote",PYTHONDONTWRITEBYTECODE="1")
         selected = fields["cluster"]["toolchain"]

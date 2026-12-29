@@ -1,0 +1,8 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - command: "{{ ansible_playbook_python }} tests/bao/{{ item }}"
+      args:
+        chdir: "{{ playbook_dir }}/../.."
+      loop: [status_test.py, desk_browser.py]

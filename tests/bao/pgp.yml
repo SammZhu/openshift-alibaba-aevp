@@ -1,0 +1,17 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - command: podman run --rm -d -p 127.0.0.1::8200 --name aevp-pgp-test --pull=never --entrypoint /bin/sh quay.io/openbao/openbao:2.7.4 -ec 'mkdir /tmp/data; printf "disable_mlock = true\ncluster_addr = \"https://127.0.0.1:8201\"\napi_addr = \"http://127.0.0.1:8200\"\nstorage \"raft\" { path = \"/tmp/data\" }\nlistener \"tcp\" {\n address = \"0.0.0.0:8200\"\n tls_disable = true\n}\n" >/tmp/config.hcl; exec bao server -config=/tmp/config.hcl'
+      register: isolated
+    - block:
+        - pause: {seconds: 2}
+        - command: "{{ ansible_playbook_python }} tests/bao/pgp_check.py"
+          args:
+            chdir: "{{ playbook_dir }}/../.."
+          environment:
+            PYTHONPATH: deploy/custody
+          register: result
+        - debug: var=result.stdout_lines
+      always:
+        - command: podman stop -t 2 {{ isolated.stdout }}

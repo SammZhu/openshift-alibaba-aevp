@@ -1,0 +1,7 @@
+FROM localhost/wlc-read:preview
+COPY broker.py /opt/read/broker.py
+COPY channel.py /opt/read/channel.py
+COPY recovery.py /opt/read/recovery.py
+ENTRYPOINT ["/opt/ee/bin/python","-B","/opt/read/broker.py"]
+COPY archive.py /opt/read/archive.py
+COPY first.py /opt/read/first.py

@@ -56,8 +56,8 @@ def snapshot(db):
     return result
 
 
-def probe(mode, op, version, scenario, slot="primary"):
-    message = json.dumps(dict(mode=mode, op=op, version=version, scenario=scenario, slot=slot)).encode()+b"\n"
+def probe(mode, op, version, scenario, slot="primary", auth="sts"):
+    message = json.dumps(dict(mode=mode, op=op, version=version, scenario=scenario, slot=slot, auth=auth)).encode()+b"\n"
     try:
         if mode == "fixture" and os.getenv("AEVP_READ_FIXTURE") == "1":
             raw = subprocess.run(["podman","exec","-i","aevp-wlc-read-preview","/opt/ee/bin/python",
@@ -70,7 +70,7 @@ def probe(mode, op, version, scenario, slot="primary"):
                 conn.sendall(message)
                 raw = conn.makefile("rb").readline(1400000)
         r = json.loads(raw)
-        if r["mode"] != mode or r["version"] != version:
+        if r.get("auth","sts") != auth or r["mode"] != mode or r["version"] != version:
             raise ValueError
         checks = r["checks"]
         if not set(checks) <= KINDS | {"STS"} or not set(checks.values()) <= {"ok","denied"}:
@@ -112,7 +112,7 @@ BUSY = ("queued","running")
 
 def save(db,mode,s,actor,op,outcome,role):
     s["rev"]+=1
-    meta=dict(role=role,version=s["version"],slot=s.get("slot","primary"),
+    meta=dict(role=role,auth=s.get("auth","sts"),version=s["version"],slot=s.get("slot","primary"),
               job=s.get("job",{}).get("id",""),interval=s.get("interval",0))
     db.execute("INSERT INTO public_reads VALUES (%s,%s) ON CONFLICT(mode) DO UPDATE SET state=excluded.state",
                (mode,Jsonb(s)))
@@ -147,7 +147,7 @@ def plan(s,data):
 def handle(workspace,role,actor,data):
     mode,op=data.get("mode"),data.get("op")
     scenario=data.get("scenario","normal")
-    extras={"bind":{"slot"},"schedule":{"interval"},"plan":{"switch","vpc"}}
+    extras={"bind":{"slot","auth"},"schedule":{"interval"},"plan":{"switch","vpc"}}
     if (workspace.account!="north" or not enabled(mode) or not isinstance(op,str)
             or op not in OPS.get(role,()) or type(data.get("rev"))!=int
             or set(data)-{"mode","op","rev","scenario"}-extras.get(op,set())
@@ -165,11 +165,14 @@ def handle(workspace,role,actor,data):
         if s["rev"]!=data["rev"] or busy and op not in ("cancel","revoke","bind"):
             raise Conflict
         if op in ("bind","revoke"):
+            auth=data.get("auth",s.get("auth","sts"))
+            if auth not in ("ak","sts"):
+                raise PermissionError
             slot=data.get("slot",s.get("slot","primary"))
             if slot not in ("primary","standby") or op=="revoke" and stage=="off":
                 raise Conflict
             s.update(stage="bound" if op=="bind" else "off",version=s["version"]+int(op=="bind"),
-                     checks={},slot=slot,expires=0,applicant=None,status="",interval=0,due=0,job={},plan=None)
+                     checks={},auth=auth,slot=slot,expires=0,applicant=None,status="",interval=0,due=0,job={},plan=None)
         elif op=="submit" and stage=="checked" and fresh(s):
             s.update(stage="pending",applicant=actor)
         elif op in ("approve","reject") and stage=="pending" and actor!=s.get("applicant") and (fresh(s) or op=="reject"):
@@ -234,7 +237,7 @@ def cycle(workspace,mode):
             return
         j.update(state="running",started=now)
         save(db,mode,s,"worker",j["op"],"running","system")
-    r=probe(mode,j["op"],s["version"],s["scenario"],s["slot"])
+    r=probe(mode,j["op"],s["version"],s["scenario"],s["slot"],s.get("auth","sts"))
     with connect(workspace.database) as db:
         db.execute("SELECT pg_advisory_xact_lock(721025)")
         if load(db,mode)["rev"]!=s["rev"] or not enabled(mode):
@@ -251,7 +254,10 @@ def cycle(workspace,mode):
             if outcome!="failed" or j["op"]=="check":
                 s["stage"]="bound"
         elif j["op"]=="check":
-            s.update(stage="checked",expires=r["expires"])
+            expiry=r["expires"]
+            if s.get("auth")=="ak":
+                expiry=min(expiry,j["ended"]+3600)
+            s.update(stage="checked",expires=expiry)
         else:
             old=s.get("items",{})
             items=r["items"]

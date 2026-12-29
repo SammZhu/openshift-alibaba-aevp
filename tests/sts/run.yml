@@ -1,0 +1,17 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Build offline EE test
+      command: podman build --network=none --pull=never --ignorefile tests/sts/ignore -t localhost/aevp-sts:soak -f tests/sts/Containerfile .
+      args:
+        chdir: "{{ playbook_dir }}/../.."
+    - name: Recreate and verify all six checkpoints
+      command: >-
+        podman run --rm --read-only --network=none --pull=never --cap-drop=all
+        -e AEVP_OFFLINE_STS=required -e AEVP_STS_SOAK={{ item }}
+        -e HOME=/tmp -e TMPDIR=/tmp -e ANSIBLE_PYTHON_INTERPRETER=/opt/ee/bin/python
+        --entrypoint=/bin/sh localhost/aevp-sts:soak -ec
+        '/opt/ee/bin/ansible-playbook -i localhost, deploy-local.yml -e @fixture.yml &&
+        for i in 0 1 2 3 4 5; do test -s /tmp/stage-$i; done'
+      loop: [offline, short]

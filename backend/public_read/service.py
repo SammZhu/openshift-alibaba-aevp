@@ -14,9 +14,11 @@ def run(req):
     if MODE not in ("fixture", "live") or req.get("mode") != MODE:
         raise ValueError
     req.setdefault("slot","primary")
+    if req.setdefault("auth","sts") not in ("sts","ak"):
+        raise ValueError
     if req["slot"] not in ("primary","standby"):
         raise ValueError
-    if set(req) != {"mode", "op", "scenario", "version", "slot"} or req["op"] not in ("check", "sync"):
+    if set(req) != {"mode", "op", "scenario", "version", "slot", "auth"} or req["op"] not in ("check", "sync"):
         raise ValueError
     if req["scenario"] not in ("normal", "denied", "wrong", "expired", "delta", "broken"):
         raise ValueError

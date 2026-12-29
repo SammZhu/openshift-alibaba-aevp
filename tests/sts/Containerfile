@@ -1,0 +1,2 @@
+FROM localhost/aevp-install-ee:dev
+COPY backend/deploy-stage.yml backend/deploy-local.yml backend/sts_session.py backend/ee_entry.py tests/sts/fixture.yml /opt/check/

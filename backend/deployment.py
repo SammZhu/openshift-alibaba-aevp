@@ -114,8 +114,14 @@ def perform(worker, ident, frozen, doc):
                 def local_run():
                     if row["completed"] == 6:
                         return "Passed"
-                    return run_local(item, row["intent"], row["completed"], stopped, update,
-                                     work, plan["gate"], plan["localPlay"])
+                    def start(cancel):
+                        return run_local(item, row["intent"], row["completed"], cancel, update,
+                                         work, plan["gate"], plan["localPlay"])
+                    from pathlib import Path
+                    if space.account == "north" and Path(__file__).with_name("lite-linked").exists():
+                        from task_lease import linked
+                        return linked(connect, space, ident, worker.claim, row["intent"], stopped, start)
+                    return start(stopped)
                 outcome = dispatch(space,item,row["intent"],frozen,stopped,update,recheck,local_run)
         except Exception:
             outcome = "Failed"

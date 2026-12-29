@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>安全保管工作台 · AEVP</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#172f48;font:15px/1.6 system-ui}nav{background:#10283f;color:white;padding:17px 5%;display:flex;gap:24px;align-items:center}nav b{letter-spacing:3px}nav span{color:#9ae1d4;margin-left:auto}main{max-width:1160px;margin:28px auto;padding:0 24px}h1{font-size:27px;margin:0}p{margin:6px 0 16px;color:#526983}h2{margin:0 0 12px;font-size:18px}section{background:white;border:1px solid #d7e1ed;border-radius:14px;padding:22px;margin:0 0 16px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row>:first-child{margin-right:auto}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.grid section{margin:0}button,select,input{font:inherit;font-weight:600;padding:9px 15px;border:1px solid #c6d6e5;border-radius:8px;background:white;color:#173753;cursor:pointer}button:disabled{opacity:.43;cursor:default}.go{background:#1359cb;color:white;border-color:#1359cb}.danger{color:#b23332;border-color:#efbeba;background:#fff7f6}#login{max-width:490px;margin:8vh auto;padding:32px}label{display:block;margin:16px 0}input,select{width:100%}#login button{width:100%}.hero{display:grid;grid-template-columns:repeat(3,1fr);background:linear-gradient(110deg,#123355,#075d69);color:#d3eaff}.hero div{padding:0 16px;border-left:1px solid #ffffff39}.hero div:first-child{border:0}.hero strong{display:block;color:white;font-size:24px}#note{color:#096653;background:#e0f4ee;padding:10px 16px;margin:14px 0;border-radius:8px}#note:empty{display:none}small{color:#56718d}#events div{display:grid;grid-template-columns:105px 130px 1fr auto;border-top:1px solid #e6ecf3;padding:7px 0}em{color:#00775c;font-style:normal}#backup{margin:16px 0}#grant{width:150px}code{font-size:14px}#status{color:#126454;font-weight:bold} [hidden]{display:none!important}@media(max-width:760px){.grid,.hero{grid-template-columns:1fr}.hero div{border:none}#events div{grid-template-columns:1fr 1fr}}
+</style>
+<nav><b>AEVP</b> 安全保管工作台 <span id="who">独立登录</span><button data-op="logout" hidden>退出</button></nav>
+<main>
+<section id="login"><small>SECURITY　 /　 独立身份</small><h1>保管员核验</h1><p>独立测试域 · 不使用 Portal 会话</p><label>保管席位<select id="seat"><option value="1">保管员 A</option><option value="2">保管员 B</option></select></label><label>FreeOTP 测试动态码<input id="otp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="六位动态码"></label><button class="go" data-op="login">进入工作台</button></section>
+<div id="home" hidden>
+<div class="row"><h1>凭据与灾备</h1><button data-op="state">刷新状态</button><button class="danger" data-op="revoke">紧急撤销</button></div>
+<p>north　 /　 乌兰察布 · cn-wulanchabu　 /　 双节点模拟 · 仅合成样本</p>
+<section class="hero"><div>OpenBao · Raft<strong id="seal"></strong></div><div>主引用 · 单次核验<strong id="scope"></strong></div><div>异地仓库模拟 · 独立卷<strong id="copy"></strong></div></section>
+<div class="grid">
+<section><h2>密钥解封</h2><p id="quorum"></p><button data-op="part" class="go">提交本席分片</button> <button data-op="lock">重新封印</button></section>
+<section><h2>独立授权</h2><p>仅限当前版本的模拟核验，90 秒内可执行一次。</p><input id="grant" type="password" maxlength="6" autocomplete="off" placeholder="授权动态码"> <button class="go" data-op="approve">批准一次</button></section>
+</div>
+<section id="backup"><div class="row"><h2>加密备份与恢复</h2><button data-op="backup" class="go">创建恢复点</button><button data-op="prepare">申请恢复</button><button data-op="restore">复核并恢复</button></div>
+<p id="details"></p><small>恢复需要另一席位确认，恢复前撤销授权。实验分片由同一控制机模拟保管。</small></section>
+</div><div role="status" id="note"></div>
+<section id="history" hidden><h2>最近操作</h2><div id="events"></div></section>
+</main><script src="/desk.js"></script></html>

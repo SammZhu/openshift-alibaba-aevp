@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首次初始化 · AEVP</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#162e48;font:15px/1.65 system-ui}nav,header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{background:#102a44;color:white;padding:15px 6%}nav b{letter-spacing:2px}main{max-width:1050px;margin:36px auto;padding:0 20px}h1,h2,p{margin:6px 0 14px}p,small{color:#546a81}small{font-weight:650;letter-spacing:1px}section,aside{background:white;border:1px solid #d9e2ed;padding:26px;border-radius:15px}article{display:grid;grid-template-columns:2fr 1fr;gap:18px}button,input,select{font:inherit;border:1px solid #bdcdda;padding:10px 16px;border-radius:8px;background:white;color:#184d81}button{cursor:pointer;font-weight:650}button.primary{background:#1257ce;color:white;border:none}button:disabled{opacity:.48;cursor:default}input,select{width:100%;margin:5px 0 15px}ol{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0;margin:16px 0 22px;list-style:none}li{border-top:4px solid #cdd9e7;padding:12px 4px;color:#637891}li.current{border-color:#1257ce;color:#1257ce;font-weight:700}li.ok{border-color:#008575;color:#00796a}aside div{padding:17px 0;border-bottom:1px solid #e3eaf1}strong{color:#007769}footer{padding:14px 0;color:#536880}#note{color:#9d4000}#login{max-width:490px;margin:40px auto}.tag{background:#e0edff;color:#154d96;border-radius:6px;padding:5px 10px}#count{font-size:38px;font-weight:700}label{display:block} [hidden]{display:none!important}@media(max-width:700px){article{display:block}aside{margin-top:14px}li{font-size:13px}}
+</style>
+<nav><b>AEVP　 /　 安全保管工作台</b><span>独立测试域　 ·　 OpenBao</span><button id="exit" hidden>退出席位</button></nav>
+<main><section id="login"><small>首次初始化　 /　 身份核验</small><h1>保管员登录</h1><p>使用本席位独立动态码。仅限隔离演练。</p>
+<select id="seat" aria-label="席位"><option value="1">保管员 A</option><option value="2">保管员 B</option><option value="3">保管员 C</option></select>
+<input id="otp" type="password" autocomplete="off" maxlength="6" placeholder="6 位动态验证码"><button class="primary" id="enter">核验身份</button></section>
+<div id="home" hidden><header><div><small id="who"></small><h1>首次初始化</h1></div><button id="refresh">刷新进度</button></header>
+<ol><li>01　生成密钥</li><li>02　分片保管</li><li>03　首次解封</li><li>04　完成核验</li></ol>
+<article><section><span class="tag" id="status"></span><h2 id="title"></h2><p id="hint"></p>
+<div id="fields"><label>本席位分片口令<input autocomplete="new-password" type="password" id="pass" placeholder="至少 14 个字符，建议使用密码管理器"></label>
+<button id="download">下载加密分片</button><p></p><label>重新选择本席位文件<input type="file" id="packet"></label><label><input type="checkbox" id="check" style="width:auto"> 已将分片与口令分开保管</label></div>
+<button class="primary" id="go"></button></section>
+<aside><small>解封门限</small><div id="count">2 / 3</div><div id="rows"></div><p>任意两位保管员分别提交分片。单席重复提交无效。</p></aside></article>
+<footer>仅供隔离演练 · 临时代理在初始化期间持有全部材料。请勿输入正式凭据。</footer></div>
+<p id="note" role="status"></p></main><script src="/first.js"></script></html>

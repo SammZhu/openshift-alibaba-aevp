@@ -1,0 +1,9 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - command: "{{ ansible_playbook_python }} tests/bao/roles.py"
+      args:
+        chdir: "{{ playbook_dir }}/../.."
+      register: report
+    - debug: var=report.stdout_lines

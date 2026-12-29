@@ -1,0 +1,22 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - command: podman volume create aevp-init-raft
+- import_playbook: lab.yml
+  vars:
+    profile: enhanced
+    wizard: true
+  tags: pod
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - command: "{{ ansible_playbook_python }} tests/bao/wizard_test.py"
+      args:
+        chdir: "{{ playbook_dir }}/../.."
+      environment:
+        PYTHONPATH: backend
+        PGHOST: "{{ lookup('env','PGHOST') }}"
+      register: check
+    - debug: var=check.stdout_lines

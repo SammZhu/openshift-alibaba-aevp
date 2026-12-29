@@ -89,6 +89,7 @@ function cloudTargets(){
 }
 async function cloudClick(btn){
  const {cloud:op,slug,value,step:index}=btn.dataset
+ if(op.startsWith("kl"))return keyLabAction(op)
  if(op==='scope'){planMode='';readMode=value;readView='access';netId=switchId='';render();return}
  if(op==='view'){readView=value;logPage=0;render();return}
  if(op==='net'){netId=value;switchId='';render();return}
@@ -99,9 +100,9 @@ async function cloudClick(btn){
  if(op==='leaveRead'){planMode='';tab='cloudPage';render();return}
  if(op==='read'){
   const row=model.planning.publicRead[readMode]
-  if(['bind','revoke'].includes(value)&&!confirm(value==='bind'?'授权读取身份及四项资源样本，旧审批将失效。继续？':'撤销 Portal 读取授权并保留历史快照？'))return
+  if(['bind','revoke'].includes(value)&&!confirm(value==='bind'?'授权读取身份和四类资源首页，旧审批和定时采集将失效。继续？':'撤销 Portal 读取授权并保留历史快照？'))return
   const args={mode:readMode,op:value,rev:row.rev}
-  if(value==='bind')args.slot=$('readSlot').value
+  if(value==='bind'){args.slot=$('readSlot').value;args.auth=document.querySelector('input[name=readAuth]:checked').value}
   if(value==='schedule')args.interval=Number($('readPeriod').value)
   if(['check','sync'].includes(value))args.scenario=$('wlcCase')?.value||'normal'
   if(value==='plan'){
@@ -169,7 +170,7 @@ function readNav(){
 function readPanel(){
  const x=model.planning.publicRead[readMode], demo=readMode==='fixture', review=model.role==='reviewer'
  const labels={off:'未授权',bound:'待核验',checked:'待申请',pending:'待复核',approved:'同步已获批',rejected:'已驳回'}
- const problems={denied:'读取权限不足',failed:'采集未完成',expired:'临时凭据过期',mismatch:'身份与预设不符'}
+ const problems={denied:'读取权限不足',failed:'采集未完成',expired:x.auth==='ak'?'读取授权过期':'临时凭据过期',mismatch:'身份与预设不符'}
  const button=(op,t,p=true)=>cloudButton('read',t,'data-value="'+op+'"',p)
  const types=[['ECS','云服务器'],['VPC','专有网络'],['VSwitch','交换机'],['SLB','负载均衡']]
  const current=x.synced&&x.status==='ok'&&x.source===x.version&&x.stage==='approved'&&!x.expired&&x.enabled
@@ -179,9 +180,13 @@ function readPanel(){
  if(!x.enabled)actions=demo?'离线验证未启用':'真实连接已锁定。需单独启用服务端读取通道及专用 EE，离线授权无法沿用。'
  else if(review){
   if(x.stage==='pending')actions=(x.expired?'':button('approve','批准只读同步'))+button('reject','驳回',false)
-  actions+='<label>STS 凭据引用　<select id=readSlot><option value=primary>主引用 · primary</option><option value=standby '+(x.slot==='standby'?'selected':'')+'>备用引用 · standby</option></select></label>'+button('bind',x.version?'轮换授权':'绑定并授权核验',x.stage!=='pending')
+  actions+=`<div class="authChoice" role="radiogroup" aria-label="认证方式">
+   <label><input type="radio" name="readAuth" value="sts" ${x.auth!=='ak'?'checked':''}><span><b>STS 临时凭据</b><small>使用外部签发的临时令牌</small></span></label>
+   <label><input type="radio" name="readAuth" value="ak" ${x.auth==='ak'?'checked':''}><span><b>RAM AK/SK</b><small>直接核验 RAM 用户 · 无需扮演角色</small></span></label>
+   <div>长期密钥仅由专用 EE 读取。Portal 授权最长 1 小时，密钥本身不会自动失效。</div></div>`
+  actions+='<label>凭据引用　<select id=readSlot><option value=primary>主引用 · primary</option><option value=standby '+(x.slot==='standby'?'selected':'')+'>备用引用 · standby</option></select></label>'+button('bind',x.version?'轮换授权':'绑定并授权核验',x.stage!=='pending')
   if(x.stage!=='off')actions+=button('revoke','撤销授权',false)
- }else if(x.stage==='off'||x.expired)actions='请复核员绑定或轮换临时凭据授权。'
+ }else if(x.stage==='off'||x.expired)actions='请复核员绑定或轮换凭据授权。'
  else if(x.stage==='pending')actions='已提交申请，等待复核员审批。'
  else if(x.stage==='checked')actions=button('submit','申请只读同步')+button('check','重新核验',false)
  else actions=(demo?'<select id="wlcCase" aria-label="模拟场景"><option value="normal">正常样本</option><option value="wrong">身份不符</option><option value="expired">凭据过期</option><option value="denied">VPC 权限不足</option><option value="delta">新增一台 ECS</option><option value="broken">第二页异常</option></select>':'')+(x.stage==='approved'?button('sync',demo?'同步模拟资源':'同步云资源'):button('check','核验身份与权限'))
@@ -192,13 +197,13 @@ function readPanel(){
  const task=job.id?`<div class="wTask"><b>${job.op==='check'?'身份核验':'资源同步'} · ${status[job.state]}</b>　${job.id}　${cloudTime(job.at)} ${working?' · 刷新查看进度':''}</div>`:''
  const controls=`<div class="wlcNav">${actions}</div>`
  const head=`<div class="wlc">
- <div class="wlcHero"><div>${demo?'离线样本　 /　 容器网络隔离':'真实环境　 /　 只读访问'}<h2>乌兰察布 · cn-wulanchabu</h2>阿里云公有云　 ·　 ${demo?'模拟 STS':'外部 STS 引用'}　 ·　 ${x.version?'版本 '+x.version:'尚未绑定'}</div>
+ <div class="wlcHero"><div>${demo?'离线样本　 /　 容器网络隔离':'真实环境　 /　 只读访问'}<h2>乌兰察布 · cn-wulanchabu</h2>阿里云公有云　 ·　 ${x.version?(x.auth==='ak'?'RAM AK/SK':'STS 临时凭据'):'待选择认证方式'}　 ·　 ${x.version?'版本 '+x.version:'尚未绑定'}</div>
  <strong>${!x.enabled?'未启用':x.expired?'授权过期':labels[x.stage]}</strong></div>
  <div class="wlcNav wTabs">${nav}</div>${task}`
  if(readView==='map')return head+readMap(x,latest,!review&&!working)+'</div>'
  if(readView==='audit')return head+readHistory(x)+'</div>'
  if(readView==='jobs')return head+readJobs(x,review,working,controls,button)+'</div>'
- return head+`<section><strong>${review?'复核员 · 读取授权':'工程师 · 资源发现'}</strong>
+ return head+(!demo?keyLabPanel(review):"")+`<section><strong>${review?'复核员 · 读取授权':'工程师 · 资源发现'}</strong>
  <p>${demo?'使用合成数据，核验结果和库存仅保留在离线区。':'密钥只在专用 EE 内挂载，Portal 不接收密钥。'}读取范围不含创建、变更或安装权限。</p>
  <p>当前引用　${x.version?(demo?'fixture':'secret')+'://wlc/'+x.slot:'未设置'}　 ·　 授权范围　身份核验与只读发现</p>
  ${controls}</section>
@@ -227,7 +232,7 @@ function readHistory(x,jobs=false){
  const ops={bind:'绑定 / 轮换',check:'身份核验',submit:'提交申请',approve:'批准同步',reject:'驳回',sync:'资源同步',revoke:'撤销',cancel:'取消任务',retry:'重试',schedule:'调整周期',timer:'定时触发',plan:'引用安装网络',timeout:'超时'}
  const states={ok:'成功',denied:'拒绝',expired:'过期',failed:'失败',mismatch:'身份不符',running:'执行中',queued:'已排队'}
  const rows=x.events.filter(i=>!jobs||['sync','timer','retry','cancel','schedule','timeout'].includes(i.op))
- return '<section><strong>'+(jobs?'同步记录':'操作审计')+'</strong>　最近 '+rows.length+' 条'+rows.slice(logPage*8,logPage*8+8).map(i=>`<div class="wRow"><span>R${i.rev} · ${cloudTime(i.at)}</span><span>${({system:'系统',reviewer:'复核员',engineer:'工程师'})[i.role]||'历史'} · ${i.who}</span><b>${ops[i.op]||'历史操作'} · ${states[i.result]||'—'}</b><span>${i.slot||'—'} / v${i.version||'—'}　${i.op==='schedule'?(i.interval||0)+' 秒':i.job||''}</span></div>`).join('')+'<div class="wlcNav">'+[...Array(Math.ceil(rows.length/8))].map((_,i)=>cloudButton('logs',String(i+1),'data-value="'+i+'"',logPage===i)).join('')+'</div></section>'
+ return '<section><strong>'+(jobs?'同步记录':'操作审计')+'</strong>　最近 '+rows.length+' 条'+rows.slice(logPage*8,logPage*8+8).map(i=>`<div class="wRow"><span>R${i.rev} · ${cloudTime(i.at)}</span><span>${({system:'系统',reviewer:'复核员',engineer:'工程师'})[i.role]||'历史'} · ${i.who}</span><b>${ops[i.op]||'历史操作'} · ${states[i.result]||'—'}</b><span>${i.auth==='ak'?'AK/SK':'STS'} · ${i.slot||'—'} / v${i.version||'—'}　${i.op==='schedule'?(i.interval||0)+' 秒':i.job||''}</span></div>`).join('')+'<div class="wlcNav">'+[...Array(Math.ceil(rows.length/8))].map((_,i)=>cloudButton('logs',String(i+1),'data-value="'+i+'"',logPage===i)).join('')+'</div></section>'
 }
 function readMap(x,latest,edit){
  const d=x.details
@@ -254,4 +259,75 @@ function readWizard(){
  (valid?`<div class="wlcGrid"><div>VPC<b>${p.vpc.slice(0,10)}</b></div><div>交换机<b>${p.switch.slice(0,10)}</b></div><div>可用区<b>${p.zone}</b></div><div>子网<b>${p.cidr}</b></div></div>快照 ${p.snapshot} · 凭据 v${p.version}`:'引用已失效，请重新选择网络。')+
  (valid?'<h3>单集群规划</h3><div class="wlcNav"><label>目标地域　cn-wulanchabu</label><label>版本　'+selectBox('wlcVersion',Object.keys(model.planning.wizard.releases),'')+'</label><label>安装方式　'+selectBox('wlcMethod',['Assisted','Agent-based'],'Assisted')+'</label><label>Worker 数量　'+selectBox('wlcNodes',[2,3,4,5,6],2)+'</label></div><p>以上参数仅供试算前核对，不写入执行计划。</p>':'')+
  '<p>只读规划独立保存，不覆盖现有安装草稿。新快照、授权变更或快照超过一小时后需重新选择。</p>'+cloudButton('leaveRead','返回云环境管理')+' '+cloudButton('exitPlan','返回原安装向导')+'</section></div>'
+}
+
+// Disposable lab only. No user-supplied cloud key is accepted.
+function keyLabPanel(review){
+ if(location.origin!=='http://127.0.0.1:49187')return ''
+ return `<section class="keyLab"><header><div><small>凭据保护　 /　 隔离演练</small><h2>乌兰察布 · RAM AK/SK</h2></div><b>仅合成样本</b></header>
+ <div class="keyFlow"><div>01　浏览器加密<small>AES-256-GCM</small></div><div>02　OpenBao · Transit<small>RSA-OAEP · KV v2</small></div><div>03　容器代理 · 单次执行<small>本地模拟 · 禁止云调用</small></div></div>
+ <div id="klTrust">连接安全服务后显示部署模式。真实凭据已锁定。</div>
+ <div id="klBody">${cloudButton('kl','查看凭据状态','',true)}</div><p id="klMsg" role="status"></p></section>`
+}
+async function keyLabAction(op){
+ const review=model.role==='reviewer', area=$('klBody')
+ const api=async body=>{
+  const response=await fetch('/api/v1/key-lab',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body)})
+  if(!response.ok)throw Error()
+  return response.json()
+ }
+ const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)))
+ const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+ const enc=new TextEncoder()
+ try{
+  const s=await api({op:'status'}),version=s.version
+  const trust=state=>{
+   const dual=state.enhanced
+   $('klTrust').innerHTML='<div class="klRoute"><strong>'+(dual?'增强安全 · 双节点模拟':'Lite · 同机容器')+'</strong><span>'+(dual?'双向 TLS 1.3':'本机套接字')+'</span><span>OpenBao 已解封</span><span>2 / 3 解封门限</span></div><p>'+(dual?'Portal 节点只能提交请求。独立保管员批准后可执行一次，有效期 90 秒。':'同机管理员可调用代理。仅用于合成演练。')+'</p>'
+  }
+  trust(s)
+  if(op==='klNew'){
+   area.innerHTML=`<label>新样本 · v${version+1}<input id="klSecret" type="password" readonly autocomplete="off"></label><button type="button" id="klEye">显示 10 秒</button>
+   <label>测试动态码<input type="password" inputmode="numeric" maxlength="6" id="klOtp" autocomplete="off"></label>${cloudButton('klSeal','加密保存','',true)}${cloudButton('kl','取消')}`
+   const field=$('klSecret'),eye=$('klEye')
+   field.value='LAB-'+crypto.randomUUID().replaceAll('-','')
+   let timer
+   const hide=()=>{clearTimeout(timer);field.type='password';eye.textContent='显示 10 秒'}
+   eye.onclick=()=>{if(field.type==='text')return hide();field.type='text';eye.textContent='立即隐藏';timer=setTimeout(hide,10000)}
+   eye.onblur=hide
+   window.addEventListener('blur',hide,{once:true})
+   area.dataset.version=version
+   return
+  }
+  let msg=''
+  if(op==='klSeal'){
+   if(Number(area.dataset.version)!==version)throw Error()
+   const otp=$('klOtp').value,plain=enc.encode($('klSecret').value)
+   area.replaceChildren()
+   const label=enc.encode('north/cn-wulanchabu/primary/'+(version+1))
+   const pub=await crypto.subtle.importKey('spki',bytes(s.public),{name:'RSA-OAEP',hash:'SHA-256'},false,['wrapKey'])
+   const dek=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt'])
+   const iv=crypto.getRandomValues(new Uint8Array(12))
+   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:label},dek,plain)
+   plain.fill(0)
+   const wrapped=await crypto.subtle.wrapKey('raw',dek,pub,{name:'RSA-OAEP'})
+   await api({op:'seal',version,otp,iv:b64(iv),cipher:b64(cipher),wrapped:b64(wrapped)})
+   msg='动态码核验通过 · 已保存密文，原值不可回显'
+  }
+  if(op==='klProbe'){
+   if(Number(area.dataset.version)!==version)throw Error()
+   await api({op:'probe',version})
+   msg='模拟执行成功 · 本次授权已消费'
+  }
+  const now=await api({op:'status'})
+  trust(now)
+  area.dataset.version=now.version
+  area.innerHTML='<strong>'+(now.version?'主引用 · v'+now.version+'　'+(now.used?'已消费':now.enhanced?(now.approved?'独立授权已批准':'等待独立授权'):'待使用'):'尚未录入')+'</strong>'+
+   (review?cloudButton('klNew',now.version?'替换样本':'新增样本','',true):cloudButton('klProbe','执行一次模拟核验','',true,!now.version||now.used||(now.enhanced&&!now.approved)))+cloudButton('kl','刷新状态')
+  $('klMsg').textContent=msg
+ }catch{
+  $('klTrust').textContent='未确认授权状态，暂停使用。'
+  area.innerHTML=cloudButton('kl','重新检查')
+  $('klMsg').textContent='操作未完成，请核对版本、动态码及授权状态。'
+ }
 }
