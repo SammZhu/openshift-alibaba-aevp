@@ -1,0 +1,39 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    root: "{{ playbook_dir }}/.."
+  tasks:
+    - file:
+        path: "{{ root }}/.ansible/ipc"
+        state: directory
+        mode: '0700'
+    - name: Start disposable isolated sampler with anonymous volumes
+      command:
+        argv:
+          - podman
+          - run
+          - --rm
+          - --detach
+          - --network=none
+          - --cap-drop=all
+          - --read-only
+          - --user=0
+          - --security-opt=no-new-privileges
+          - --name=aevp-disk-preview
+          - -v
+          - "{{ root | realpath }}/.ansible/ipc:/ipc:rw,Z"
+          - -v
+          - "{{ root | realpath }}/backend/disk_guard.py:/guard.py:ro,Z"
+          - -v
+          - "{{ playbook_dir }}/disk_fixture.py:/fixture.py:ro,Z"
+          - -v
+          - /pool
+          - -v
+          - /state
+          - --pull=never
+          - --entrypoint=/opt/venv/bin/python
+          - "{{ preview_image | default('localhost/aevp-lite:ubi10-dev') }}"
+          - -B
+          - /fixture.py
+          - --fixture

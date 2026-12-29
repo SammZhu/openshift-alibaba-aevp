@@ -573,3 +573,19 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
 .evZone i{background:#008c83}
 .evZone strong{text-align:right}
 @media(max-width:820px){.evCounts{grid-template-columns:repeat(2,1fr)}}
+
+#dg .dgHead,#dg .dgBox{border:1px solid #d5e2ef;border-radius:14px;background:white;padding:18px 22px;margin-bottom:14px}
+#dg .dgHead{background:linear-gradient(115deg,#102945,#10486c 68%,#006767);color:white}
+#dg .dgGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+#dg strong{display:block;font-size:23px;line-height:1.6;font-variant-numeric:tabular-nums}
+#dg .dgHead strong{font-size:29px}
+#dg progress{width:100%;height:12px;accent-color:#25cdbd;margin:10px 0}
+#dg .dgHead .dgGrid,#dg .dgBox .dgGrid{margin-top:12px}
+#dg .good,#dg .warn{border-radius:6px;background:#c6f7eb;color:#006152;padding:4px 10px}
+#dg .warn{background:#ffebcb;color:#944600}
+#dg small{color:#48617d}
+#dg p{margin:7px 0}
+#dg input{width:78px}
+#dgPolicy{display:block}
+#dg{display:flex;flex-direction:column}
+#dgPolicy{order:-1}

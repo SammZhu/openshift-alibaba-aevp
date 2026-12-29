@@ -1,7 +1,7 @@
 const paths={cloud:'M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8Z',office:'M3 21h18M5 21V4h10v17m0-12h5v12M8 8h3m-3 4h3m-3 4h3',hub:'M9 3h6v6H9zM2 16h6v6H2zm14 0h6v6h-6zM12 9v4m-7 3v-3h14v3',server:'M3 3h18v7H3zm0 11h18v7H3zM7 6.5h1M7 17.5h1',disk:'M3 6c0-5 18-5 18 0s-18 5-18 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0',check:'m5 12 4 4L20 5',code:'m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18',guard:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8 12l3 3 5-6',box:'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5m-9 5v10',net:'M12 3v5m-8 4V8h16v4M2 13h5v7H2zm15 0h5v7h-5z',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2'}
 const icon=(key,n=18)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[key]+'"/></svg>'
 const sections=[
- ['日常运维中心',['overview','运维总览','box'],['health','平台健康','server'],['scanCenter','集群健康','hub'],['performanceCenter','性能分析','box'],['alertCenter','监控告警','guard'],['queue','任务与执行','clock']],
+ ['日常运维中心',['diskGuard','磁盘容量','disk'],['overview','运维总览','box'],['health','平台健康','server'],['scanCenter','集群健康','hub'],['performanceCenter','性能分析','box'],['alertCenter','监控告警','guard'],['queue','任务与执行','clock']],
  ['ACM 管理中心',['fleet','多云拓扑','hub'],['groups','分组与交付范围','box'],['snapshot','快照与诊断','guard'],['clusters','集群注册与身份','server']],
  ['工程交付中心',['deploy','安装向导','server'],['runs','部署执行','clock'],['installState','安装状态','disk'],['reports','工程验收','guard'],['multi','应用交付','box'],['jobs','作业与发布','net']],
  ['平台管理中心',['cloudPage','云环境管理','cloud'],['security','身份安全','guard'],['baoDesk','安全保管','guard'],['planning','安装评估','guard'],['management','环境就绪','server'],['media','介质与双域镜像','disk'],['automation','自动化集成','code'],['platform','平台集成','hub'],['backups','备份与恢复','disk'],['quick','快速开始','code']]
@@ -9,7 +9,7 @@ const sections=[
 const labels=Object.fromEntries(sections.flatMap(s=>s.slice(1)))
 function navigation(){
  return '<div class="brand">'+icon('box',34)+'<div><b>AEVP</b><small>ENGINEERING</small></div></div><nav>'+
- sections.map(([name,...items])=>'<div class="cap">'+name+'</div>'+items.filter(([id])=>['automation','installState','cloudPage'].includes(id)?model.role==='engineer':id==='baoDesk'?!!model.security&&!model.security.manage&&model.role==='engineer':id==='security'?!!model.security:!['alertCenter','performanceCenter'].includes(id)||(model.account==='north'&&model.role==='engineer')).map(([id,label,path])=>
+ sections.map(([name,...items])=>'<div class="cap">'+name+'</div>'+items.filter(([id])=>id==="diskGuard"?!!model.planning.diskGuard:['automation','installState','cloudPage'].includes(id)?model.role==='engineer':id==='baoDesk'?!!model.security&&!model.security.manage&&model.role==='engineer':id==='security'?!!model.security:!['alertCenter','performanceCenter'].includes(id)||(model.account==='north'&&model.role==='engineer')).map(([id,label,path])=>
  '<button class="'+(tab===id?'on':'')+'" data-tab="'+id+'">'+icon(path)+label+'</button>').join('')).join('')+'</nav>'
 }
 let axis,isolated,chosen,filters

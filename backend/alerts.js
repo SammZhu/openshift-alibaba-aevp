@@ -9,7 +9,7 @@ function monitorOpen(scope='live',id=0,actionable=false){
  monitorScope=scope;monitorPage=actionable?1:id?4:0;monitorFilter=id
  tab='alertCenter';render()
 }
-function alertCenter(){return '<div id="monitorRoot"></div>'}
+function alertCenter(){return '<div id="dgAlert"></div><div id="monitorRoot"></div>'}
 function openCapacity(){
  tab='performanceCenter';render()
  const target=document.getElementById('perfRoot')

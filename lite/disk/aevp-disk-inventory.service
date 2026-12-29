@@ -1,0 +1,6 @@
+[Unit]
+Description=AEVP protected directory counters
+[Service]
+Type=oneshot
+Nice=15
+ExecStart=/usr/bin/podman unshare /usr/bin/python3 -B %h/.local/share/aevp-disk/inventory.py
