@@ -1,11 +1,11 @@
 {
   "format": "aevp-source-candidate/v1",
   "live": false,
-  "releaseLock": "5c3fe5299855258cec3bfb4716f5289b552650ad8ed28fbc2970ff130b9655f6",
+  "releaseLock": "d61d0514ff1e29a2c76aedb636d9d961aec786fe229984be5ac3c3d7a8a23a99",
   "projects": {
     "alibaba-openshift": {
-      "commit": "b5bb6dbe350c74e99c72f0491242efc157cd488f",
-      "tree": "cb684dbd67afec66daeeb77c2d0ca4b66f24c2e6"
+      "commit": "187170a3142721c47e6c1a3d5d39e0377871f6b6",
+      "tree": "820532a11731dcd855bfa56bc0d6a0e93bc70cc3"
     },
     "openshift-capi-alicloud": {
       "commit": "756eee54529786a7b3736cf58daf5def8e57c378",

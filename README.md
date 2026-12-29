@@ -294,7 +294,7 @@ ansible-playbook -i localhost, verify-metadata.yml
 | [openshift-capi-alicloud](https://github.com/SammZhu/openshift-capi-alicloud) | Worker 生命周期与 ECS 归属保护 |
 | [alibaba-cloud-csi-operator](https://github.com/SammZhu/alibaba-cloud-csi-operator) | CSI 驱动生命周期与存储保护 |
 
-目录取自 [alibaba-openshift 合并 #137 后的 main 提交](https://github.com/SammZhu/alibaba-openshift/tree/b5bb6dbe350c74e99c72f0491242efc157cd488f)，含 57 个 Playbook 文件、79 个文档执行键（排除独立测试文档 STS-OFFLINE.md）、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。演练目录提供 OCP 4.20.49 和 4.20.50，组件基线为 CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
+目录取自 [alibaba-openshift 合并 #138 后的 main 提交](https://github.com/SammZhu/alibaba-openshift/tree/187170a3142721c47e6c1a3d5d39e0377871f6b6)，含 57 个 Playbook 文件、79 个文档执行键（排除独立测试文档 STS-OFFLINE.md）、94 个模板顶层键。常用安装参数可以编辑，其余参数在「任务与参数」查阅。具体范围见[操作指南](docs/OPERATIONS.md#参数范围)。演练目录提供 OCP 4.20.49 和 4.20.50，组件基线为 CAPA v0.1.26、CSI Operator v0.1.16。正式版本由上游管理。
 
 ## 开发与验证
 
