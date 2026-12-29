@@ -92,7 +92,7 @@ function cloudTargets(){
 async function cloudClick(btn){
  const {cloud:op,slug,value,step:index}=btn.dataset
  if(op.startsWith("kl"))return keyLabAction(op)
- if(op==='history'&&evidence()){
+ if(op==='history'&&eeHistorySnapshot()){
   evidenceFrom=tab;tab='cloudPage';ceId='';readMode='history';render();return
  }
  if(op==='evBack'&&evidenceFrom){tab=evidenceFrom;evidenceFrom='';readMode='';render();return}
@@ -172,7 +172,7 @@ async function cloudClick(btn){
 }
 
 function readNav(){
- return '<div class="wlcNav">'+[['','模拟注册'],['fixture','EE 离线验证'],['live','真实云 · 只读'],...(evidence()?[['history','真实采集快照']]:[])].map(([v,t])=>cloudButton('scope',t,'data-value="'+v+'"',readMode===v)).join('')+'</div>'
+ return '<div class="wlcNav">'+[['','模拟注册'],['fixture','EE 离线验证'],['live','真实云 · 只读'],...(eeHistorySnapshot()?[['history','真实采集快照']]:[])].map(([v,t])=>cloudButton('scope',t,'data-value="'+v+'"',readMode===v)).join('')+'</div>'
 }
 function readPanel(){
  const x=model.planning.publicRead[readMode], demo=readMode==='fixture', review=model.role==='reviewer'
@@ -246,7 +246,7 @@ function readHistory(x,jobs=false){
 }
 function readMap(x,latest,edit){
  const d=x.details
- if(!d)return '<section>'+(x.status==='denied'?'权限不足，无法确认库存。':'尚未完成 Portal 同步。')+(readMode==='live'&&evidence()?cloudButton('scope','查看独立 EE 快照','data-value="history"'):'')+'</section>'
+ if(!d)return '<section>'+(x.status==='denied'?'权限不足，无法确认库存。':'尚未完成 Portal 同步。')+(readMode==='live'&&eeHistorySnapshot()?cloudButton('scope','查看独立 EE 快照','data-value="history"'):'')+'</section>'
  if(Object.values(d).every(rows=>rows.length===0))return '<section>最近一次同步成功 · 可见库存为空，暂无拓扑。</section>'
  const v=d.VPC.find(r=>r.id===netId)||d.VPC[0]
  netId=v?.id||''
@@ -394,18 +394,18 @@ async function sealedBinding(row,slot){
 
 // Read-only historical evidence lives outside the installation inventory.
 let evidenceFrom=''
-function evidence(){
+function eeHistorySnapshot(){
  return model.account==='north'&&['engineer','reviewer'].includes(model.role)&&model.planning?.eeHistory
 }
 function evidenceLink(page){
- const x=evidence()
+ const x=eeHistorySnapshot()
  const notes={overview:'独立 EE 采集',planning:'规格数不代表配额或报价',deploy:'仅供选型，不能作为安装授权',fleet:'云资源与纳管集群分开统计',capacity:'规格数不计入容量或预算',clusters:'云资源不会自动注册为集群',management:'历史结果不替代部署前检查'}
  if(!x||!notes[page])return ''
  const count=Object.values(x.counts).reduce((a,b)=>a+b,0)
  return '<div class="evLink"><div><b>真实快照 · 乌兰察布</b>　'+Object.keys(x.zones).length+' 个可用区 · '+count+' 项可见资源　<small>'+notes[page]+' · 下方为原业务数据</small></div>'+cloudButton('history','查看采集结果 →')+'</div>'
 }
 function evidencePanel(){
- const x=evidence()
+ const x=eeHistorySnapshot()
  if(!x)return '<section class="panel">尚无可用采集记录</section>'
  const labels={ECS:'ECS 实例',VPC:'专有网络',VSwitch:'交换机',SLB:'传统 SLB',Disk:'云盘',SecurityGroup:'安全组',EIP:'弹性公网 IP',NAT:'NAT 网关'}
  const empty=Object.values(x.counts).every(n=>n===0)

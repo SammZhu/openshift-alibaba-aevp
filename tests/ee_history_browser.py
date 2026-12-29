@@ -31,6 +31,10 @@ with sync_playwright() as pw:
    click('[data-cloud=evBack]')
    assert p.evaluate('tab')==t
    print(role,t,flush=True)
+  if role=='engineer':
+   click('nav [data-tab=snapshot]')
+   click('#acmCenter + details > summary')
+   assert p.locator('.polar svg text').count()==6
   click('nav [data-tab=cloudPage]')
   for scope in ['fixture','live','history']:
    click('[data-cloud=scope][data-value='+scope+']')
@@ -42,7 +46,7 @@ with sync_playwright() as pw:
   assert p.evaluate("readMap({status:'denied'},false,false).includes('权限不足')")
   assert p.evaluate("readMap({},false,false).includes('尚未完成')")
   assert p.evaluate("readMap({details:{VPC:[]}},false,false).includes('库存为空')")
-  assert p.evaluate("()=>{let a=model.account;model.account='south';let ok=!evidence();model.account=a;return ok}")
+  assert p.evaluate("()=>{let a=model.account;model.account='south';let ok=!eeHistorySnapshot();model.account=a;return ok}")
   p.set_viewport_size({'width':390,'height':844})
   assert p.evaluate('document.querySelector(".evReport").scrollWidth<=document.querySelector(".evReport").clientWidth')
   p.locator('.evReport').screenshot(path=str(root/(role+'-mobile.png')))
