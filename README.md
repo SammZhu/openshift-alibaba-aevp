@@ -1,5 +1,8 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+[Lite 磁盘容量](docs/OPERATIONS.md#lite-磁盘容量) · [隔离预览](docs/OPERATIONS.md#磁盘容量隔离预览) · 双角色复核与缓存块共享，默认关闭。
+
+
 [断网验证审批、OpenBao 换票、传输撤销与 EE 重建续传](docs/CUSTODY.md#oss-resume)（仅模拟云端）。
 
 [节点巡检与观察 EE](docs/OPERATIONS.md#节点巡检与观察-ee) · 隔离预览及剩余宿主机依赖。

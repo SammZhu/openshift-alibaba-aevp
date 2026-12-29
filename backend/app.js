@@ -1504,7 +1504,7 @@ async function uploadPlan(action){
 }
 function pageContent(){
  const reviewing=model.role==="reviewer"
- return evidenceLink(tab)+(reviewing&&deskPages[tab]?deskPages[tab]():({cloudPage,automation,installState,security,baoDesk,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())
+ return evidenceLink(tab)+(reviewing&&deskPages[tab]?deskPages[tab]():({diskGuard,cloudPage,automation,installState,security,baoDesk,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())
 }
 function render(){
   lockSeat()
@@ -1526,6 +1526,7 @@ function render(){
   mountGroupCenter().catch(e=>notify(e.message))
   mountACM()
   perfMount()
+  diskGuardMount()
   monitorMount()
   automationMount()
   transferMount()
@@ -2002,7 +2003,7 @@ function reviewMenu(){
  return [
  ['管理工作台',['overview','管理总览','box'],['inbox','待我审批','check'],['decisions','审批历史','clock']],
  ['审批与授权',['cloudPage','云环境管理','cloud'],['planning','授权与预算','guard'],['platform','平台计划','hub'],['media','介质审批','disk'],['management','环境复核','server']],
- ['资源与成本',['capacity','容量与成本','disk'],['fleet','双云资源','cloud'],['clusters','集群身份','server']],
+ ['资源与成本',...(model.planning.diskGuard?[['diskGuard','磁盘容量','disk']]:[]),['capacity','容量与成本','disk'],['fleet','双云资源','cloud'],['clusters','集群身份','server']],
  ['风险与保障',['risks','异常与风险','guard'],['backups','备份与恢复','disk']],
  ['审计与报告',['installState','安装状态','disk'],['automation','自动化审计','code'],['queue','任务审计','clock'],['multi','应用复核','box'],['jobs','发布追溯','net'],['reports','工程验收','check']],
  ...(model.security?[['个人设置',['security','身份安全','guard'],...(model.security.manage?[]:[['baoDesk','安全保管','guard']])]]:[])]

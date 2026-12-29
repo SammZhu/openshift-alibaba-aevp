@@ -264,6 +264,8 @@ class Workspace:
             job["route"] = route
         archives = [json.loads(f.read_text()) for f in sorted(self.folder.glob("*.record"))]
         archives.sort(key=lambda row: row["created"], reverse=True)
+        if self.account == 'north' and role in ('engineer','reviewer') and os.getenv('AEVP_DISK_IPC'):
+            assessment['diskGuard']=True
         return dict(multi=self.multi.view(),maintenance=upkeep, fleetGroups=groups, demoFleet=DEMO_FLEET, management=management, planning=assessment, registry=registry, queue=queue, platform=platform, account=self.account, role=role, permissions=PERMISSIONS[role],
                     deliveryLab=self.delivery_state(), repository=self.repository.view(), jobs=jobs, backups=archives,
                     events=[[e, p, t.isoformat()] for e, p, t in events],
@@ -694,6 +696,17 @@ class Handler(BaseHTTPRequestHandler):
                         leases.otp.discard(other)
             return self.reply(status, result)
         workspace = server.spaces[account]
+        if self.path == "/api/v1/disk-guard":
+            self.close_connection = True
+            path = os.getenv('AEVP_DISK_IPC')
+            if (not path or account!='north' or role not in ('engineer','reviewer')
+                    or self.command not in ('GET','POST')
+                    or self.headers.get_all('X-Portal-Expected-Role',[])!=[role]
+                    or (self.command=='POST' and self.headers.get_all('Origin',[])!=[server.origin])):
+                return self.reply(403,{})
+            import disk_api
+            return self.reply(*disk_api.dispatch(path, workspace.mirror, role, bootstrap.digest([actor]),
+                                                  otp_data() if self.command=='POST' else None))
         if self.path == "/api/v1/wlc-envelope":
             self.close_connection = True
             if (not enabled or role != "reviewer" or not leased or token not in leases.otp

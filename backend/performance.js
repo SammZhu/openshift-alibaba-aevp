@@ -329,3 +329,75 @@ draw()
  }
  update()
 }
+
+function diskGuard(){
+ return '<section id="dg"><div id="dgData">正在读取容量…</div><div id="dgPolicy"></div></section>'
+}
+let diskPoll
+function diskGuardMount(){
+ clearTimeout(diskPoll)
+ const host=$('dgData'), alert=$('dgAlert'), root=host||alert
+ if(!root||!model.planning.diskGuard)return
+ const role=model.role, reviewer=role==='reviewer'
+ const fmt=n=>(n/1048576).toFixed(2)+' MiB',gb=n=>(n/1073741824).toFixed(3)+' GiB'
+ const clock=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false})
+ let sending=false,last='',nonce=''
+ async function refresh(body){
+  if(!root.isConnected)return
+  if(sending){if(body)notify('巡检通道忙，请稍后重试');return}
+  clearTimeout(diskPoll)
+  sending=true
+  try{
+   const res=await fetch('/api/v1/disk-guard',{method:body?'POST':'GET',cache:'no-store',
+    headers:{...(sso?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json','X-Portal-Expected-Role':role},
+    body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(6000)})
+   if(!root.isConnected)return
+   if(!res.ok)throw Error()
+   const d=await res.json()
+   if(body){nonce=d.nonce;notify('已提交，等待巡检服务确认');return}
+   if(nonce&&d.reply===nonce){notify(d.ok?'操作完成':'操作未通过，请重新检查');nonce=''}
+   const mark=JSON.stringify({...d,heartbeat:0,expired:d.plan?.until<=Date.now()/1000})
+   if(mark===last)return
+   last=mark
+   const level=d.fault?'检查异常':d.level
+   if(alert){
+    alert.innerHTML='<div class="note space">磁盘容量 · '+esc(level)+'<button data-tab="diskGuard">查看磁盘容量</button></div>'
+    return
+   }
+   if(!d.groups)throw Error()
+   const [a,b,c]=d.policy,p=d.plan,r=d.result,percent=(100*d.used/d.total).toFixed(2)
+   const interval=c===10?'10 秒':c?c/60+' 分钟':'已暂停'
+   const btn=(op,label)=>'<button class="primary" data-dg="'+op+'" '+(d.pending?'disabled':'')+'>'+label+'</button>'
+   const valid=p&&p.until>Date.now()/1000
+   const next=!d.enabled?'仅监测':valid?(p.approved?(reviewer?'等待工程师执行':btn('run','执行已批准回收')):(reviewer?btn('approve','批准本次回收'):'等待复核员审批')):reviewer?'等待工程师提交':btn('plan','分析并提交计划')
+   const delta=r?r.after-r.before:0
+   root.innerHTML=`<div class="dgHead">
+    <div class="space"><b>${d.fixture?'隔离验证 · Linux 测试卷':'受管存储卷'}　<span class="${level==='正常'?'good':'warn'}">${esc(level)}</span></b>
+    <div>最近巡检 ${clock(d.at)}　${reviewer?'':btn('scan','立即巡检')}</div></div>
+    <div class="dgGrid"><div>磁盘使用率<strong>${percent}%</strong></div><div>可用空间<strong>${gb(d.free)}</strong></div><div>卷总容量<strong>${gb(d.total)}</strong></div></div>
+    <progress max="100" value="${percent}"></progress>
+    <div class="space"><span>预警 ≥ ${a}%　严重 ≥ ${b}%</span><span>定时巡检 · ${interval}　仅检测</span></div>
+   </div>
+   <div class="dgGrid">${d.groups.map(([count,size],i)=>`<div class="dgBox"><b>${['专用缓存','部署备份','隔离副本','历史发行缓存'][i]} · ${count} ${i===2?'套':'份'}</b><strong>${fmt(size)}</strong><small>${i?'受保护 · 禁止删除':'仅合并重复块 · 保留原文件'}</small></div>`).join('')}</div>
+   <div class="dgBox"><div class="space"><h3>安全回收　${d.pending?'处理中':valid?(p.approved?'已批准':'待复核'):r?'已完成':'待分析'}</h3>${next}</div>
+   ${valid?`<p>计划 ${esc(p.id)}　匹配 ${fmt(p.size)}　有效至 ${clock(p.until)}</p>`:''}
+   ${r?`<div class="dgGrid"><div>上次回收前可用<strong>${gb(r.before)}</strong></div><div>回收后可用<strong>${gb(r.after)}</strong></div><div>卷可用空间变化<strong>${delta>0?'+':''}${fmt(delta)}</strong></div></div>
+   <p>内核共享 ${fmt(r.size)}　·　${r.count} 份缓存 SHA-256 一致　·　删除 0 项</p>`:''}
+   <small>仅专用缓存可回收。目录按文件逻辑大小统计，共享后数值不变。卷可用空间变化包含同期其他写入。</small></div>
+   <div class="dgBox"><b>巡检与告警记录</b>${d.events.slice(0,4).map(([t,msg])=>'<p>'+clock(t)+'　'+esc(msg)+'</p>').join('')}</div>`
+   root.onclick=e=>{
+    const op=e.target.dataset.dg
+    if(op&&!d.pending)refresh(['run','approve'].includes(op)?{op,id:p.id}:{op})
+   }
+   const policy=$('dgPolicy')
+   if(reviewer&&!policy.children.length){
+    policy.innerHTML=`<div class="dgBox row"><b>巡检策略</b> 预警 % <input type=number value="${a}"> 严重 % <input type=number value="${b}"><select>${[0,...(d.fixture?[10]:[]),300,900,3600].map(n=>'<option value="'+n+'" '+(n===c?'selected':'')+'>'+(n===10?'10 秒 · 测试':n?n/60+' 分钟':'暂停')+'</option>').join('')}</select><button class="primary" data-dg="policy">保存策略</button></div>`
+    policy.onclick=e=>{
+     if(e.target.dataset.dg==='policy')refresh({op:'policy',values:Array.from(policy.querySelectorAll('input,select'),x=>Number(x.value))})
+    }
+   }
+  }catch{last='';root.innerHTML='<div class="note">巡检通道不可用或操作被拒绝，正在重试读取。</div>'}
+  finally{sending=false;if(root.isConnected)diskPoll=setTimeout(()=>refresh(),nonce?650:3000)}
+ }
+ refresh()
+}

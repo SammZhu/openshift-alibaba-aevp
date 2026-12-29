@@ -1,0 +1,12 @@
+[Unit]
+Description=AEVP capacity guard
+
+[Service]
+Restart=always
+RestartSec=10
+Nice=15
+ExecStart=/usr/bin/podman run --rm --network none --pull never --name aevp-disk --read-only --cap-drop all --security-opt no-new-privileges --user 1001:1001 --memory 256m -v %h/.local/share/aevp-disk/ipc:/ipc:rw,z -v %h/.local/share/aevp-disk/state:/state:rw,Z -v %h/.local/share/aevp-disk/pool:/pool:rw,Z -v %h/.local/share/aevp-disk/inventory:/inventory:ro,Z --entrypoint /opt/venv/bin/python localhost/aevp-lite:ubi10-dev -B backend/disk_guard.py --share-cache
+ExecStop=/usr/bin/podman stop -t 30 aevp-disk
+
+[Install]
+WantedBy=default.target
