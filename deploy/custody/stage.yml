@@ -1,0 +1,42 @@
+# Offline staging only. No privileged containers, images, listeners or credentials are created.
+- import_playbook: preflight.yml
+- name: Stage private persistent directories for two-node handoff
+  hosts: portal_node:security_node:archive_site
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    layout:
+      portal_node: [edge, edge/identity]
+      security_node: [raft, audit, tls, probe, gateway, desk, gateway/identity]
+      archive_site: [objects, manifests]
+    domain: "{{ group_names | intersect(layout.keys() | list) | first }}"
+    base: "{{ ansible_facts.user_dir }}/.local/share/aevp-custody"
+  tasks:
+    - name: Require an unprivileged account and one domain per host
+      ansible.builtin.assert:
+        that:
+          - custody_images is defined
+          - custody_images is sequence and custody_images is not string
+          - custody_images | length > 0
+          - custody_images | reject('match','^[a-zA-Z0-9./_-]+@sha256:[0-9a-f]{64}$') | list | length == 0
+          - ansible_facts.user_uid | int != 0
+          - group_names | intersect(layout.keys() | list) | length == 1
+          - ansible_facts.distribution_major_version == '9'
+    - name: Verify approved offline image digests without pulling or starting containers
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ item }}"]
+      loop: "{{ custody_images }}"
+      check_mode: false
+      changed_when: false
+    - ansible.builtin.stat:
+        path: "{{ base }}"
+        follow: false
+      register: existing
+    - name: Never change a pre-existing directory
+      ansible.builtin.assert:
+        that: not existing.stat.exists
+    - ansible.builtin.file:
+        path: "{{ base }}/{{ item }}"
+        state: directory
+        mode: '0700'
+      loop: "{{ ['.'] + layout[domain] }}"

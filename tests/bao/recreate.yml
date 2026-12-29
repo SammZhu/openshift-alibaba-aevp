@@ -1,0 +1,12 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - command: podman volume exists {{ site_volume | default("aevp-custody-site-lab") }}
+    - command: podman rm -f aevp-site-test
+    - name: Start isolated storage receiver without cloud or broker access
+      command: >-
+        podman run -d --name aevp-site-test --network none --read-only
+        --cap-drop=all --security-opt=no-new-privileges
+        -v {{ site_volume | default("aevp-custody-site-lab") }}:/archive:U --entrypoint /usr/bin/sleep
+        localhost/bao-agent:lab infinity

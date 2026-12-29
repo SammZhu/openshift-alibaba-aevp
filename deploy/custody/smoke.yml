@@ -1,0 +1,75 @@
+- hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    cli: "podman exec -i -e BAO_ADDR=https://127.0.0.1:8200 -e BAO_CACERT=/tls/server.pem -e BAO_CLIENT_CERT=/tls/server.pem -e BAO_CLIENT_KEY=/tls/server.key {{ launched.stdout }} bao"
+    bao_image: quay.io/openbao/openbao:2.7.4
+    base: "{{ tmp.path }}"
+  tasks:
+    - tempfile:
+        state: directory
+      register: tmp
+    - block:
+        - template:
+            src: "{{ item }}.j2"
+            dest: "{{ base }}/{{ item }}"
+            mode: '0600'
+          loop: [bao.hcl, aevp-bao.container]
+        - command: "grep -Fx Entrypoint=/usr/bin/bao {{ base }}/aevp-bao.container"
+        - shell: |
+            set -eu
+            umask 077
+            mkdir raft tls
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 -keyout tls/server.key -out tls/server.pem
+            cp tls/server.pem tls/clients.pem
+          args:
+            chdir: "{{ base }}"
+        - command: >-
+            podman run -d --rm --pull=never --read-only --cap-drop=all --security-opt=no-new-privileges
+            -p 127.0.0.1::8200 -v {{ base }}/raft:/raft:Z -v {{ base }}/tls:/tls:ro,Z
+            -v {{ base }}/bao.hcl:/bao.hcl:ro,Z --entrypoint /usr/bin/bao {{ bao_image }} server -config=/bao.hcl
+          register: launched
+        - command: "podman port {{ launched.stdout }} 8200/tcp"
+          register: endpoint
+        - uri:
+            url: "https://127.0.0.1:{{ endpoint.stdout.split(':')[-1] }}/v1/sys/health"
+            use_proxy: false
+            ca_path: "{{ base }}/tls/server.pem"
+            client_cert: "{{ base }}/tls/server.pem"
+            client_key: "{{ base }}/tls/server.key"
+            status_code: 501
+          register: result
+          until: result.status == 501 and result.json.sealed and not result.json.initialized
+          retries: 4
+          delay: 1
+        - uri:
+            url: "https://127.0.0.1:{{ endpoint.stdout.split(':')[-1] }}/v1/sys/health"
+            use_proxy: false
+            ca_path: "{{ base }}/tls/server.pem"
+          register: anon
+          failed_when: anon.status != -1 or 'certificate_required' not in anon.msg | lower | replace(" ", "_")
+        - name: Simulate independent holders with disposable shares only
+          no_log: true
+          block:
+            - command: "{{ cli }} operator init -key-shares=3 -key-threshold=2 -format=json"
+              register: init
+            - uri:
+                url: "https://127.0.0.1:{{ endpoint.stdout.split(':')[-1] }}/v1/sys/unseal"
+                method: PUT
+                follow_redirects: none
+                use_proxy: false
+                ca_path: "{{ base }}/tls/server.pem"
+                client_cert: "{{ base }}/tls/server.pem"
+                client_key: "{{ base }}/tls/server.key"
+                body_format: json
+                body:
+                  key: "{{ (init.stdout | from_json).unseal_keys_b64[item] }}"
+              register: step
+              failed_when: step.status != 200 or step.json.sealed != (item == 0)
+              loop: [0, 1]
+      always:
+        - command: "podman stop -t 3 {{ launched.stdout }}"
+          when: launched is defined and launched.rc == 0
+        - file:
+            path: "{{ base }}"
+            state: absent

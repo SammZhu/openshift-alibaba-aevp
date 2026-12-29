@@ -15,3 +15,4 @@ COPY backend/appliance.py backend/engine.py /opt/check/
 COPY backend/releases.py backend/release-policy.json backend/field_tools.py backend/field-tools.json backend/ocp-tools.json backend/cache.yml /opt/check/
 COPY backend/check_protocol.py /opt/check/
 COPY backend/automation/probe.yml backend/automation/events.py backend/automation/versions.json /opt/check/automation/
+COPY backend/sts_session.py /opt/check/

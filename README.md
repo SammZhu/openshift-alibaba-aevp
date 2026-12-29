@@ -1,5 +1,7 @@
 # OpenShift on Alibaba Cloud · AEVP
 
+[断网验证审批、OpenBao 换票、传输撤销与 EE 重建续传](docs/CUSTODY.md#oss-resume)（仅模拟云端）。
+
 [节点巡检与观察 EE](docs/OPERATIONS.md#节点巡检与观察-ee) · 隔离预览及剩余宿主机依赖。
 
 [桌面访问与节点归档](docs/OPERATIONS.md#桌面访问与节点归档) · FreeOTP 角色书签、教学转发与内网访问前提。
@@ -382,3 +384,39 @@ The first playbook rebuilds the standalone page, checks the embedded offline rec
 [双角色注册与安装草稿联动](docs/CLOUD-REGISTRATION.md) · 从工程师工作台的平台管理中心进入。
 
 [乌兰察布异步采集、资源拓扑与只读安装规划](docs/CLOUD-REGISTRATION.md#只读采集预览) · 独立禁网 EE，真实访问默认关闭。
+
+[乌兰察布只读发现 · RAM AK/SK 与 STS 双认证](docs/CLOUD-REGISTRATION.md#ram-aksk-与-sts-双认证隔离验证)（隔离验证，默认关闭真实通道）
+
+增强级凭据保护仅提供[合成实验与信任边界说明](docs/CLOUD-REGISTRATION.md)。请勿启用明文 AK 文件接入。
+
+[OpenBao 双模式演练](docs/CLOUD-REGISTRATION.md#隔离回归入口)支持 Lite 同机及增强双节点模拟。仅合成数据，不用于生产凭据。
+
+[Portal 内置安全保管与双节点部署设计](docs/CUSTODY.md)提供隔离回归、三域预检与 B 节点首次封存启动说明，尚未完成生产联调。
+
+[Lite 单机首次封存启动](docs/CUSTODY.md#lite-单机首次封存启动)仅覆盖 OpenBao 存储层。
+
+[图形化首次初始化演练](docs/CUSTODY.md#首次初始化图形演练)仅支持一次性隔离环境。
+
+[OpenPGP 公钥核对及双角色送审](docs/CUSTODY.md#openpgp-接收人与审批)仅核对接收人，不自动初始化。
+
+[双席断网演练](docs/CUSTODY.md#双席断网演练)覆盖临时密钥恢复、审计、单次 EE 核验与容器重新解封，仅用于隔离测试。
+
+[Lite 独立签发与离线核验](docs/CUSTODY.md#lite-独立签发及长任务离线核验)说明受限票据、安装任务关联及审计保护的范围。
+
+[Lite 安装内授权确认](docs/CUSTODY.md#lite-安装内授权确认)说明断网 EE 取用证明、续发、身份轮换和现场补丁边界。
+
+[已有 Lite 节点镜像升级和离线 STS 测试](docs/CUSTODY.md#已有-lite-节点的离线-sts-镜像升级)
+
+[sts2 节点部署补充](docs/CUSTODY.md#sts2-已有节点部署补充)包含上游 CLI 与 OSS 离线验证。
+
+### 安全保管工作台与离线凭据验收
+
+从 Portal 内进入安全保管，保管席仍需独立核验。已有 Lite 节点升级前请核对[部署前提、套接字权限与回归范围](docs/CUSTODY.md)。在满足文档依赖的隔离准备机上执行以下验证。
+
+```sh
+ansible-playbook -i localhost, tests/bao/integrated.yml
+ansible-playbook -i localhost, tests/sts/run.yml
+ansible-playbook -i localhost, tests/bao/lifecycle.yml
+```
+
+以上使用合成业务记录和模拟票据，不访问真实云或 AAP，不执行正式初始化。

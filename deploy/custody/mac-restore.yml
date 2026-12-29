@@ -1,0 +1,21 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - assert:
+        that:
+          - recipients.keys() | sort == ['A','B','C','admin']
+          - recipients.values() | unique | length == 4
+    - name: Restore and challenge each recipient in an empty keyring
+      command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/mac_restore.py"
+          - "{{ 'Root-Recovery' if item.key=='admin' else item.key }}"
+          - "{{ item.value }}"
+      loop: "{{ recipients | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+        break_when: verification.failed
+      register: verification
+      no_log: true

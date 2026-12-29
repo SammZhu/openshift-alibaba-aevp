@@ -1,0 +1,26 @@
+[Unit]
+Description=AEVP custody Raft
+
+[Container]
+ContainerName=aevp-bao
+Image={{ bao_image }}
+Pull=never
+UserNS=keep-id
+User={{ ansible_facts.user_uid | default("%U") }}:{{ ansible_facts.user_gid | default("%G") }}
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+PublishPort=127.0.0.1:8200:8200
+Volume={{ base }}/raft:/raft:Z
+Volume={{ base }}/audit:/audit:Z
+Volume={{ base }}/tls:/tls:ro,Z
+Volume={{ base }}/bao.hcl:/bao.hcl:ro,Z
+Entrypoint=/usr/bin/bao
+Exec=server -config=/bao.hcl
+
+[Service]
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

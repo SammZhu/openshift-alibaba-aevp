@@ -1,0 +1,75 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    profile: enhanced
+    pod: aevp-bao-synthetic
+  tasks:
+    - assert:
+        that: profile in ['lite','enhanced']
+    - command: podman build --network none --pull=never -t localhost/bao-agent:lab -f Containerfile .
+      args:
+        chdir: "{{ playbook_dir }}"
+    - command: podman network create --internal aevp-key-private
+      when: profile == 'enhanced'
+    - command: podman pod create --name {{ pod }} --network {{ 'aevp-key-private' if profile=='enhanced' else 'none' }}
+    - command:
+        argv:
+          - podman
+          - run
+          - -d
+          - --pod
+          - "{{ pod }}"
+          - --name
+          - aevp-bao-test
+          - --read-only
+          - --tmpfs
+          - /tmp:mode=1777,size=64m
+          - "{{ '--volume=aevp-init-raft:/store:U' if wizard | default(false) | bool else '--tmpfs=/store' }}"
+          - --memory=512m
+          - --cpus=1
+          - --cap-drop=all
+          - --security-opt=no-new-privileges
+          - --entrypoint=/bin/sh
+          - quay.io/openbao/openbao:2.7.4
+          - -ec
+          - |
+            umask 077
+            echo 'cluster_addr = "https://127.0.0.1:8201"
+            storage "raft" {
+              path = "{{ '/store' if wizard | default(false) | bool else '/tmp' }}"
+              node_id = "lab"
+            }
+            listener "tcp" {
+              address = "127.0.0.1:8200"
+              tls_disable = true
+            }
+            api_addr = "http://127.0.0.1:8200"' >/tmp/test.hcl
+            exec bao server -config=/tmp/test.hcl
+    - command: >-
+        podman run -d --pod {{ pod }} --name aevp-broker-test -e PROFILE={{ profile }}
+        --read-only --tmpfs /tmp:mode=1777,size=24m --memory=256m --cpus=0.5
+        --cap-drop=all --security-opt=no-new-privileges localhost/bao-agent:lab
+    - command: >-
+        podman run -d --network aevp-key-private --name aevp-edge-test
+        --read-only --tmpfs /tmp:mode=1777,size=24m --memory=128m
+        --cap-drop=all --security-opt=no-new-privileges --entrypoint /usr/bin/sleep localhost/bao-agent:lab infinity
+      when: profile == 'enhanced'
+    - command: "{{ ansible_playbook_python }} {{ playbook_dir }}/trust.py"
+      when: profile == 'enhanced'
+    - pause: {seconds: 3}
+    - command: podman exec aevp-broker-test /opt/ee/bin/python /opt/read/broker.py init
+      when: not wizard | default(false) | bool
+    - name: Run isolated Portal regression against the new disposable pod
+      tags: browser
+      command: "{{ ansible_playbook_python }} tests/key_lab_browser.py"
+      args:
+        chdir: "{{ playbook_dir }}/../.."
+      environment:
+        PGHOST: "{{ lookup('env','PGHOST') }}"
+        PROFILE: "{{ profile }}"
+        AEVP_KEY_LAB: synthetic
+      register: regression
+    - debug:
+        var: regression.stdout_lines
+      tags: browser

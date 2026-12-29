@@ -4,12 +4,12 @@ const sections=[
  ['日常运维中心',['overview','运维总览','box'],['health','平台健康','server'],['scanCenter','集群健康','hub'],['performanceCenter','性能分析','box'],['alertCenter','监控告警','guard'],['queue','任务与执行','clock']],
  ['ACM 管理中心',['fleet','多云拓扑','hub'],['groups','分组与交付范围','box'],['snapshot','快照与诊断','guard'],['clusters','集群注册与身份','server']],
  ['工程交付中心',['deploy','安装向导','server'],['runs','部署执行','clock'],['installState','安装状态','disk'],['reports','工程验收','guard'],['multi','应用交付','box'],['jobs','作业与发布','net']],
- ['平台管理中心',['cloudPage','云环境管理','cloud'],['security','身份安全','guard'],['planning','安装评估','guard'],['management','环境就绪','server'],['media','介质与双域镜像','disk'],['automation','自动化集成','code'],['platform','平台集成','hub'],['backups','备份与恢复','disk'],['quick','快速开始','code']]
+ ['平台管理中心',['cloudPage','云环境管理','cloud'],['security','身份安全','guard'],['baoDesk','安全保管','guard'],['planning','安装评估','guard'],['management','环境就绪','server'],['media','介质与双域镜像','disk'],['automation','自动化集成','code'],['platform','平台集成','hub'],['backups','备份与恢复','disk'],['quick','快速开始','code']]
 ]
 const labels=Object.fromEntries(sections.flatMap(s=>s.slice(1)))
 function navigation(){
  return '<div class="brand">'+icon('box',34)+'<div><b>AEVP</b><small>ENGINEERING</small></div></div><nav>'+
- sections.map(([name,...items])=>'<div class="cap">'+name+'</div>'+items.filter(([id])=>['automation','installState','cloudPage'].includes(id)?model.role==='engineer':id==='security'?!!model.security:!['alertCenter','performanceCenter'].includes(id)||(model.account==='north'&&model.role==='engineer')).map(([id,label,path])=>
+ sections.map(([name,...items])=>'<div class="cap">'+name+'</div>'+items.filter(([id])=>['automation','installState','cloudPage'].includes(id)?model.role==='engineer':id==='baoDesk'?!!model.security&&!model.security.manage&&model.role==='engineer':id==='security'?!!model.security:!['alertCenter','performanceCenter'].includes(id)||(model.account==='north'&&model.role==='engineer')).map(([id,label,path])=>
  '<button class="'+(tab===id?'on':'')+'" data-tab="'+id+'">'+icon(path)+label+'</button>').join('')).join('')+'</nav>'
 }
 let axis,isolated,chosen,filters

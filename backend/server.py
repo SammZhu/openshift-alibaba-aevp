@@ -639,6 +639,43 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(403, {"error": "role_mismatch"})
         actor = principal[2] if len(principal) > 2 else bootstrap.digest(["lab", account, role])
         enabled = otp and account == "north" and role in portal_otp.ROLES
+        if self.path=="/api/v1/desk":
+            if (not enabled or not leased or token not in leases.otp or self.command!="POST"
+                    or self.headers.get_all("Origin",[])!=[server.origin]
+                    or self.headers.get_all("X-Portal-Expected-Role",[])!=[role]):
+                return self.reply(403,{})
+            import custody_gate
+            try:
+                path=os.environ.get('AEVP_DESK_SOCKET','/run/aevp-control/desk.sock')
+                status,result=custody_gate.desk(path,token,role,self.headers,otp_data())
+                return self.reply(status,result)
+            except (OSError,ValueError,TypeError,KeyError):
+                return self.reply(503,{})
+        if self.path in ("/api/v1/custody-approval", "/api/v1/custody-status"):
+            if not enabled or not leased or token not in leases.otp or self.command!="POST":
+                return self.reply(403,{})
+            import custody_gate
+            try:
+                data = otp_data()
+                folder = otp.file.parent
+                if self.path.endswith("-status"):
+                    if data or self.headers.get_all("X-Portal-Expected-Role", []) != [role]:
+                        return self.reply(403, {})
+                    try:
+                        return self.reply(200, custody_gate.snapshot(folder))
+                    except (OSError, ValueError, TypeError, KeyError):
+                        return self.reply(503, {})
+                managed = (folder/"bao-status.json").exists()
+                if managed:
+                    initialized = custody_gate.snapshot(folder)["initialized"]
+                    if data and initialized:
+                        return self.reply(409, {})
+                result=custody_gate.act(folder,role,actor,data)
+                if managed:
+                    result["initialized"] = initialized
+            except (OSError,ValueError,TypeError,KeyError):
+                return self.reply(403,{})
+            return self.reply(200,result)
         if self.path == "/api/v1/otp" and self.command == "POST":
             if not enabled or not leased or token in leases.otp:
                 return self.reply(403, {})
@@ -654,6 +691,14 @@ class Handler(BaseHTTPRequestHandler):
                         leases.otp.discard(other)
             return self.reply(status, result)
         workspace = server.spaces[account]
+        if self.path == "/api/v1/key-lab":
+            import credential_lab
+            check(account=="north" and self.command=="POST" and self.server.server_port==49187)
+            size=int(self.headers.get("Content-Length","0"))
+            check(0<size<=2048 and self.headers.get_content_type()=="application/json")
+            body=json.loads(self.rfile.read(size),object_pairs_hook=planning.unique)
+            result=credential_lab.rpc(workspace.folder.parent,role,body)
+            return self.reply(403 if "error" in result else 200,result)
         if self.path == "/api/v1/automation":
             import automation_lab
             if role not in ("engineer","reviewer"):

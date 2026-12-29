@@ -1,0 +1,72 @@
+---
+- name: Upgrade an existing offline Lite pod with an approved release
+  hosts: lite
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Require a prepared backup and application manifests
+      ansible.builtin.assert:
+        that:
+          - lite_pod is match('^aevp-[a-z0-9-]+$')
+          - not (maintenance_drained | default(false) | bool) or (lite_port | default(0) | int > 0 and lite_port | int <= 65535)
+          - release_tag is match('^[a-z0-9-]+$')
+          - release_dir is defined and release_dir is match('^/') or backup_pointer is defined and backup_pointer is match('^[a-z0-9-]+$')
+          - not ansible_check_mode
+    - name: Resolve home for an unprivileged Lite operator
+      ansible.builtin.command: printenv HOME
+      register: operator_home
+      changed_when: false
+    - name: Resolve the selected backup directory
+      ansible.builtin.command: cat {{ operator_home.stdout }}/aevp-p0-lab/{{ backup_pointer }}
+      register: selected
+      when: backup_pointer is defined and backup_pointer is match('^[a-z0-9-]+$')
+      changed_when: false
+    - ansible.builtin.set_fact:
+        work_dir: "{{ selected.stdout | default(release_dir) }}"
+    - name: Verify backup checksums
+      ansible.builtin.command: sha256sum -c manifest
+      args:
+        chdir: "{{ work_dir }}"
+      changed_when: false
+      no_log: true
+    - name: Locate preserved temporary artifacts
+      ansible.builtin.command: cat cache.dir
+      args:
+        chdir: "{{ work_dir }}"
+      register: cache
+      changed_when: false
+    - name: Validate approved source hashes
+      ansible.builtin.command: sha256sum -c sources.sha
+      args:
+        chdir: "{{ work_dir }}/release"
+      changed_when: false
+    - name: Assemble versioned local images
+      ansible.builtin.command:
+        argv: [python3, deploy/sts/assemble.py, "{{ lite_pod }}", "{{ release_tag }}", "{{ item }}"]
+        chdir: "{{ work_dir }}/release"
+      loop: [portal, engine, ee]
+    - name: Verify networkless EE checkpoints in two clean containers
+      ansible.builtin.shell: |
+        podman run --rm --read-only --pull=never --network=none --cap-drop=all -i \
+          -e HOME=/tmp -e TMPDIR=/tmp -e AEVP_OFFLINE_STS=required -e AEVP_STS_SOAK={{ item }} \
+          -e ANSIBLE_PYTHON_INTERPRETER=/opt/ee/bin/python --entrypoint=/bin/sh \
+          localhost/aevp-ee:{{ release_tag }} -ec 'cat >/tmp/input.yml; /opt/ee/bin/ansible-playbook -i localhost, deploy-local.yml -e @/tmp/input.yml; test -s /tmp/stage-5' <tests/sts/fixture.yml
+      args:
+        chdir: "{{ work_dir }}/release"
+      loop: [offline, short]
+    - name: Exercise the actual upstream playbooks with local TLS and synthetic grants
+      ansible.builtin.command: >-
+        podman run --rm --read-only --pull=never --network=none --cap-drop=all
+        --sysctl net.ipv4.ip_unprivileged_port_start=443
+        --add-host fixture.oss-cn-wulanchabu.aliyuncs.com:127.0.0.1
+        -e HOME=/tmp --entrypoint /opt/ee/bin/ansible-playbook localhost/aevp-ee:{{ release_tag }}
+        -i local, -c local /opt/playbooks/{{ item }} --tags offline-lease -e lease_seconds=0
+      loop: [00-preflight.yml, 02-import-image.yml]
+    - name: Switch containers in a drained maintenance window
+      ansible.builtin.command:
+        argv: [python3, deploy/sts/switch.py, "{{ lite_pod }}", "{{ release_tag }}", "{{ cache.stdout }}"]
+        chdir: "{{ work_dir }}/release"
+      environment:
+        AEVP_PORTAL_PORT: "{{ lite_port | mandatory }}"
+      when: maintenance_drained | default(false) | bool
+      no_log: true

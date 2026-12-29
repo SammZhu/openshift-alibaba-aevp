@@ -1,0 +1,12 @@
+[Unit]
+Description=AEVP Lite separate custody review
+After=aevp-bao.service
+[Service]
+WorkingDirectory=%h/.local/share/aevp-lite
+ExecStart=/usr/bin/python3 -B control/live.py
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+Restart=on-failure
+[Install]
+WantedBy=default.target

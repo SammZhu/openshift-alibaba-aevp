@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>独立保管 · 隔离验收</title>
+<style>
+body{background:#f3f7fa;color:#17304a;font:16px/1.7 system-ui;margin:auto;max-width:880px;padding:4vw}section{background:white;border-radius:16px;padding:24px;margin:16px 0}header{background:#103453;color:white;padding:24px;border-radius:16px}h1{margin:0}li{padding:10px;border-bottom:1px solid #e4eaf1}b{float:right;color:#007866}button,input,select{padding:10px 16px;font:inherit;border:1px solid #ccd8ea;border-radius:8px;background:white}button{color:white;background:#145dc9}button:disabled{opacity:.48}small{color:#bce2ff}
+</style>
+<header><small>AEVP　/　断网演练　·　合成密钥</small><h1>独立安全保管工作台</h1>双席复核 · 申请有效期 120 秒 · 不撤销初始 Root Token</header>
+<section id="auth"><select id="seat" aria-label="保管席位"><option value="1">保管席 A</option><option value="2">保管席 B</option></select>
+<input id="otp" type="password" placeholder="独立测试动态码" autocomplete="off"><button data-op="login">核验身份</button></section>
+<section id="panel" hidden><h2 id="title"></h2><ol id="steps"></ol>
+<button data-op="state">刷新进度</button> <button data-op="request">申请下一步</button> <button data-op="confirm">独立复核并执行</button> <button data-op="cancel">撤回申请</button> <button data-op="logout">退出</button></section>
+<p role="status" id="note"></p><script src="/desk.js"></script></html>

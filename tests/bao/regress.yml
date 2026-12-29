@@ -1,0 +1,14 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - command: "{{ ansible_playbook_python }} tests/key_lab_browser.py"
+      args:
+        chdir: "{{ playbook_dir }}/../.."
+      environment:
+        PGHOST: "{{ lookup('env','PGHOST') }}"
+        PROFILE: enhanced
+        AEVP_KEY_LAB: synthetic
+        CUSTODY_DESK: "yes"
+      register: results
+    - debug: var=results.stdout_lines

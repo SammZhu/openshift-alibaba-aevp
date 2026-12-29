@@ -1,0 +1,26 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - tempfile:
+        state: directory
+      register: tmp
+    - block:
+        - command: swiftc "{{ playbook_dir }}/scan.swift" -o "{{ tmp.path }}/scan"
+        - name: Display one encrypted enrollment at a time
+          shell: |
+            set -eo pipefail
+            ulimit -c 0
+            /usr/local/bin/gpg --no-options --batch --no-auto-key-retrieve --decrypt "$HOME/AEVP-Local-Vault/enrollment/{{ item }}.otp.gpg" | "{{ tmp.path }}/scan" "{{ item }}"
+          args:
+            executable: /bin/bash
+          loop: [A,B]
+          when: seat is not defined or seat == item
+          no_log: true
+          register: scan
+          loop_control:
+            break_when: scan.failed | default(false)
+      always:
+        - file:
+            path: "{{ tmp.path }}"
+            state: absent

@@ -1,0 +1,22 @@
+simulation: true
+intent: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+runtime_digest: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+checkpoint: 0
+cluster:
+  route: {domain: public, inventory: public-lab, executor: Local, template: null}
+  version: 4.20.50
+  toolchain:
+    release: 4.20.50
+    versions: {oc: 4.20.50, openshift-install: 4.20.50}
+    arch: amd64
+    mode: CatalogOnly
+    digest: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  stages: [[platform-versions], [05-verify-mirror], [platform-security-audit], [storage], [platform-worker-client, worker], [platform-acceptance]]
+  method: Assisted
+  driver: {kind: AlibabaCloudCSIDriver, apiVersion: csi.alibabacloud.com/v1alpha1, spec: {disk: {enabled: true}, nas: {enabled: false}}}
+  ccm: true
+  machine: {kind: AlibabaCloudMachineTemplate, spec: {template: {spec: {regionID: cn-wulanchabu}}}}
+  region: cn-wulanchabu
+  workers: 2
+  pools: [{replicas: 2}]
+  diskTest: false

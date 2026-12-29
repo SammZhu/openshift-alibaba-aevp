@@ -1,0 +1,64 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Allocate a unique networkless pod
+      command: podman pod create --network none
+      register: pod
+    - block:
+        - name: Start isolated Raft server on private pod loopback
+          command:
+            argv:
+              - podman
+              - run
+              - -d
+              - --pull=never
+              - --pod
+              - "{{ pod.stdout }}"
+              - --cap-drop=all
+              - --security-opt=no-new-privileges
+              - --entrypoint=/bin/sh
+              - quay.io/openbao/openbao:2.7.4
+              - -ec
+              - |
+                umask 077
+                mkdir -p /tmp/storage
+                echo 'disable_mlock = true
+                cluster_addr = "https://127.0.0.1:8201"
+                api_addr = "http://127.0.0.1:8200"
+                audit "file" "file" {
+                  options {
+                    file_path = "/tmp/events.json"
+                    log_raw = "false"
+                  }
+                }
+                storage "raft" { path = "/tmp/storage" }
+                listener "tcp" {
+                  address = "127.0.0.1:8200"
+                  tls_disable = true
+                }' >/tmp/config.hcl
+                exec bao server -config=/tmp/config.hcl
+          register: bao
+        - name: Launch empty broker and EE without mounts
+          command: >-
+            podman run --pull=never -d --pod {{ pod.stdout }} --read-only --cap-drop=all
+            --security-opt=no-new-privileges --entrypoint=/bin/sleep {{ item }} infinity
+          loop: [localhost/bao-agent:lab, localhost/aevp-install-ee:dev]
+          register: workers
+        - command: podman images --no-trunc --format "{% raw %}{{.ID}}{% endraw %}" docker.io/library/postgres
+          register: local_pg
+        - command: podman run --pull=never -d --pod {{ pod.stdout }} -e POSTGRES_HOST_AUTH_METHOD=trust {{ local_pg.stdout_lines[0] }} -c listen_addresses=
+          register: pg
+        - pause: {seconds: 3}
+        - name: Verify issuer on isolated OpenBao
+          command: "{{ ansible_playbook_python }} tests/bao/issuer_test.py {{ bao.stdout }} {{ workers.results[0].stdout }} {{ workers.results[1].stdout }}"
+          args:
+            chdir: "{{ playbook_dir }}/../.."
+          environment:
+            TEST_PG: "{{ pg.stdout }}"
+            PYTHONPATH: deploy/custody:backend
+          register: result
+        - debug: var=result.stdout_lines
+      always:
+        - name: Remove this disposable pod only
+          command: podman pod rm -f {{ pod.stdout }}

@@ -24,7 +24,12 @@ def credential(req):
     if req["mode"] != "live" or os.getenv("WLC_READ_ENABLED") != "yes":
         raise ValueError
     slot = req["slot"]
+    ak = req.get("auth","sts") == "ak"
     path = Path({"primary":"/run/secrets/wlc-sts.json","standby":"/run/secrets/wlc-standby.json"}[slot])
+    if ak:
+        if os.getenv("WLC_AK_ENABLED") != "yes":
+            raise ValueError
+        path = Path({"primary":"/run/secrets/wlc-ak.json","standby":"/run/secrets/wlc-ak-standby.json"}[slot])
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
@@ -32,6 +37,15 @@ def credential(req):
         data = json.loads(stream.read(16384))
     if data["version"] != req["version"] or data["region"] != REGION:
         raise ValueError
+    if ak:
+        if set(data) != {"id","secret","version","region","expires"} or type(data["expires"]) is not int:
+            raise ValueError
+        owner, arn = os.environ["WLC_AK_OWNER"], os.environ["WLC_AK_ARN"]
+        if not arn.startswith(f"acs:ram::{owner}:user/"):
+            raise ValueError
+        if not all(isinstance(data[k],str) and data[k].strip() for k in ("id","secret")):
+            raise ValueError
+        return dict(data, owner=owner, arn=arn)
     if not all(isinstance(data[k], str) and data[k].strip() for k in ("id","secret","sts")):
         raise ValueError
     return dict(data, owner=os.environ["WLC_OWNER"], arn=os.environ["WLC_ARN"])
@@ -99,7 +113,7 @@ def call(req, cred, kind, page=1):
     if req["mode"]!="live" or os.getenv("WLC_READ_ENABLED")!="yes" or os.getenv("DEBUG"):
         raise ValueError
     config=Config(endpoint=f"{product}.{region}.aliyuncs.com",region_id=region,
-                  access_key_id=cred["id"],access_key_secret=cred["secret"],security_token=cred["sts"],
+                  access_key_id=cred["id"],access_key_secret=cred["secret"],security_token=cred.get("sts"),
                   signature_algorithm="ACS3-HMAC-SHA256")
     try:
         result=Client(config).call_api(params, request, RuntimeOptions(read_timeout=5000,connect_timeout=3000,autoretry=False))
@@ -113,7 +127,7 @@ def call(req, cred, kind, page=1):
 
 
 def inspect(req, phase):
-    result=dict(mode=req["mode"], version=req["version"], status="failed", checks={}, items={})
+    result=dict(mode=req["mode"], auth=req.get("auth","sts"), version=req["version"], status="failed", checks={}, items={})
     try:
         cred=credential(req)
         result["expires"]=cred["expires"]

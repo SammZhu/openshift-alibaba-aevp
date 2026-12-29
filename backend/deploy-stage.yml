@@ -44,6 +44,18 @@
       - "'platform-regression/live' not in cluster.stages[5]"
       - "not cluster.diskTest or '13-csi-smoke' in cluster.stages[5]"
   when: stage == 5
+- name: Exercise scoped STS reads inside the networkless installation EE
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - -I
+      - -B
+      - /opt/check/sts_session.py
+      - "{{ intent }}-{{ stage }}"
+      - "{{ 65 if stage == 0 and lookup('env','AEVP_STS_SOAK') == 'offline' else 0 }}"
+  when: lookup('env','AEVP_OFFLINE_STS') == 'required'
+  changed_when: false
+  no_log: true
 - name: Record the completed stage in the isolated job directory
   ansible.builtin.copy:
     dest: "{{ lookup('env', 'HOME') }}/stage-{{ stage }}"

@@ -1,0 +1,12 @@
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Require a fresh synthetic recovery site
+      command: podman volume create {{ site_volume | default("aevp-custody-site-lab") }}
+    - name: Start isolated storage receiver without cloud or broker access
+      command: >-
+        podman run -d --name aevp-site-test --network none --read-only
+        --cap-drop=all --security-opt=no-new-privileges
+        -v {{ site_volume | default("aevp-custody-site-lab") }}:/archive:U --entrypoint /usr/bin/sleep
+        localhost/bao-agent:lab infinity

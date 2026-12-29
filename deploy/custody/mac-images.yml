@@ -1,0 +1,26 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    vault_dir: "{{ lookup('env','HOME') }}/AEVP-Local-Vault"
+  tasks:
+    - name: Require local Mac and a private directory
+      assert:
+        that: lookup('pipe','uname') == 'Darwin'
+    - stat:
+        path: "{{ vault_dir }}"
+      register: directory
+    - assert:
+        that: not directory.stat.exists or (directory.stat.isdir and not directory.stat.islnk and directory.stat.mode == '0700' and directory.stat.uid == (lookup('pipe','id -u')|int))
+    - file:
+        path: "{{ vault_dir }}"
+        state: directory
+        mode: '0700'
+    - name: Create separate encrypted images via system password dialog
+      command:
+        argv: ["{{ ansible_playbook_python }}","{{ playbook_dir }}/mac_image.py","{{ item }}"]
+        creates: "{{ vault_dir }}/{{ item }}.dmg"
+      loop: [A,B,C,Root-Recovery]
+      loop_control:
+        break_when: image_creation.failed
+      register: image_creation
