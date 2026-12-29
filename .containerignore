@@ -22,3 +22,4 @@ executor/*
 **/*.kubeconfig
 **/.env*
 **/secrets
+**/ee-history-v1.json

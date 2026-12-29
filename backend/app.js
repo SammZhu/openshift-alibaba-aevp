@@ -1504,7 +1504,7 @@ async function uploadPlan(action){
 }
 function pageContent(){
  const reviewing=model.role==="reviewer"
- return (reviewing&&deskPages[tab]?deskPages[tab]():({cloudPage,automation,installState,security,baoDesk,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())
+ return evidenceLink(tab)+(reviewing&&deskPages[tab]?deskPages[tab]():({cloudPage,automation,installState,security,baoDesk,alertCenter,performanceCenter,scanCenter,fleet,groups,snapshot,runs,reports,multi,overview,health,quick,management,media,deploy,planning,platform,clusters,queue,repository,jobs,backups})[tab]())
 }
 function render(){
   lockSeat()
@@ -1517,8 +1517,8 @@ function render(){
   $('console').hidden=false
   $('console').innerHTML='<div class="shell'+(reviewing?' reviewShell':'')+'"><aside>'+(reviewing?reviewNav():navigation())+
     '<div class="navend">OpenShift · 按集群选择<br>离线演练 · Hub 未连接</div></aside><main><header class="space"><b>OpenShift on Alibaba Cloud　/　工程验证门户</b>'+
-    '<div class="row">'+badge('离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
-    '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+title+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+' · 现场未实测</p></div>'+
+    '<div class="row">'+badge(tab==='cloudPage'&&readMode==='history'?'只读快照 · Hub 未连接':'离线演练 · Hub 未连接',false)+badge(model.account+' / '+roles[model.role]+(model.identity?' · '+model.identity.provider+' '+model.identity.subjectHash.slice(0,10):''),true)+'<button id="logout">退出</button></div></header>'+
+    '<article>'+(model.maintenance.enabled?'<div class="note space">维护中 · 暂停新任务<button data-tab="backups">查看维护状态</button></div>':'')+(tab==='fleet'?fleetHeader():'<div class="space title"><div><h1>'+title+'</h1><p>项目 '+esc(model.account)+' · '+model.platform.runtime+' / '+model.platform.profile+(tab==='cloudPage'&&readMode==='history'?' · 历史数据 · 未连接云端':' · 现场未实测')+'</p></div>'+
     '</div>')+'<div id=liveContent>'+pageContent()+'</div>'+'</article></main></div>'
   window.portalLists?.mount()
   mountMediaLab().catch(e=>notify(e.message))

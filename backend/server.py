@@ -224,6 +224,9 @@ class Workspace:
                 assessment["cloudRegistry"] = cloud_registry.snapshot(db, actor)
                 if self.account == "north":
                     assessment["publicRead"] = public_gateway.snapshot(db)
+                    if role in ("engineer", "reviewer"):
+                        import ee_history
+                        assessment["eeHistory"] = ee_history.read(self.folder)
             assessment['mediaStorage'] = media_store.snapshot(db)
             assessment['mediaStorage']['pool'] = media_pool.snapshot(db,self,actor)
             assessment['mediaStorage']['batch'] = media_batch.snapshot(db,self,actor)
@@ -691,6 +694,30 @@ class Handler(BaseHTTPRequestHandler):
                         leases.otp.discard(other)
             return self.reply(status, result)
         workspace = server.spaces[account]
+        if self.path == "/api/v1/wlc-envelope":
+            self.close_connection = True
+            if (not enabled or role != "reviewer" or not leased or token not in leases.otp
+                    or not public_gateway.sealed("live") or self.command != "POST"
+                    or self.headers.get_all("Origin", []) != [server.origin]
+                    or self.headers.get_all("X-Portal-Expected-Role", []) != [role]
+                    or self.headers.get_content_type() != "application/json"):
+                return self.reply(403, {})
+            try:
+                from public_read import sealed as vault
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 1024:
+                    raise ValueError
+                body = json.loads(self.rfile.read(size), object_pairs_hook=planning.unique)
+                if body == {}:
+                    return self.reply(200, vault.public())
+                if not isinstance(body, dict) or set(body) != {"slot","rev","ref","box"}:
+                    raise ValueError
+                public_gateway.handle(workspace, role, actor,
+                    dict(mode="live", op="bind", auth="ak", slot=body["slot"], rev=body["rev"]),
+                    envelope=(body["ref"],body["box"]))
+            except Exception:
+                return self.reply(409, {})
+            return self.reply(200, {"bound": True})
         if self.path == "/api/v1/key-lab":
             import credential_lab
             check(account=="north" and self.command=="POST" and self.server.server_port==49187)

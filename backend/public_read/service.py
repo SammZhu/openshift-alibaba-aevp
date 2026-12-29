@@ -18,7 +18,8 @@ def run(req):
         raise ValueError
     if req["slot"] not in ("primary","standby"):
         raise ValueError
-    if set(req) != {"mode", "op", "scenario", "version", "slot", "auth"} or req["op"] not in ("check", "sync"):
+    sealed = MODE == "live" and req["auth"] == "ak" and os.getenv("WLC_BAO") == "yes"
+    if set(req) != ({"ref","task"} if sealed else set()) | {"mode", "op", "scenario", "version", "slot", "auth"} or req["op"] not in ("check", "sync"):
         raise ValueError
     if req["scenario"] not in ("normal", "denied", "wrong", "expired", "delta", "broken"):
         raise ValueError

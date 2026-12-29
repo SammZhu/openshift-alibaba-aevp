@@ -32,3 +32,6 @@ sessions.json
 /ansible/dr/lab/
 /ansible/dr/mounts/
 /ansible/node-ee/.*.lock
+
+# Runtime-only independent EE evidence
+ee-history-v1.json

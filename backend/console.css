@@ -552,3 +552,24 @@ dialog.xl .xlNav button[aria-pressed=true],dialog.xl .xlNav button[aria-pressed=
 .seatReview p{margin:6px 0 0}
 #seatError{color:#ac3030}
 #seatArea h3{margin-top:22px}
+.wlcEnvelope{border:0;border-radius:16px;padding:28px;width:min(520px,85vw);color:#172f48;box-shadow:0 16px 64px #092d5040}
+.wlcEnvelope::backdrop{background:#071d3880}
+.wlcEnvelope h3{margin:0;font-size:21px}
+.wlcEnvelope code{display:block;background:#edf4fd;padding:12px;border-radius:8px;color:#164a89}
+.wlcEnvelope input[type=password]{display:block;width:100%;margin-top:6px;padding:9px}
+.wlcEnvelope button{margin-right:8px}
+.evLink,.evHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-radius:12px;padding:12px 18px;margin:12px 0;background:#eaf4ff;color:#16476f}
+.evHead{background:linear-gradient(105deg,#102f51,#075d67);color:white;padding:22px;font-size:13px}
+.evHead h2,.evHead b{color:white;font-size:20px;margin:8px 0}
+.evReport .panel{margin:12px 0;padding:20px}
+.evReport h2{font-size:17px;margin:0 0 16px}
+.evReport small,.evReport p{font-size:13px;font-weight:400;color:#516981}
+.evReport p{margin:14px 0 0}
+.evCounts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.evCounts div{background:#f1f6fb;border-radius:8px;padding:12px;display:flex;align-items:center;justify-content:space-between;color:#35516a}
+.evCounts strong{font-size:20px}
+.evZone{display:grid;align-items:center;grid-template-columns:76px 1fr 96px;gap:14px;margin:12px 0;font-variant-numeric:tabular-nums}
+.evZone div,.evZone i{display:block;height:9px;border-radius:6px;background:#e6eff6}
+.evZone i{background:#008c83}
+.evZone strong{text-align:right}
+@media(max-width:820px){.evCounts{grid-template-columns:repeat(2,1fr)}}

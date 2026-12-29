@@ -6,6 +6,7 @@ const cloudOps={create:'保存环境',edit:'修改环境',issue:'签发授权',r
 let ceId='',ceStep=0,ceProvider='public',cePage=0,ceFilter='',ceQuery=''
 let readMode='',readView='access',netId='',switchId='',planMode='',logPage=0
 function cloudReset(){
+ evidenceFrom=""
  readMode='';planMode='';readView='access';netId=switchId=''
  ceId='';ceStep=0;ceProvider='public';cePage=0;ceFilter='';ceQuery=''
 }
@@ -36,6 +37,7 @@ function cloudList(){
  '<div class="space"><small>共 '+items.length+' 个环境 · 按项目隔离</small><div class="row">'+cloudButton('prev','上一页','',false,!cePage)+(cePage+1)+' / '+(last+1)+cloudButton('more','下一页','',false,cePage===last)+'</div></div></section></div>'
 }
 function cloudPage(){
+ if(!ceId&&readMode==="history")return readNav()+evidencePanel()
  if(!ceId)return model.planning.publicRead?readNav()+(readMode?readPanel():cloudList()):cloudList()
  const x=cloudRows().find(r=>r.slug===ceId),review=model.role==='reviewer',b=cloudButton
  if(!x&&ceId!=='_new')return cloudList()
@@ -90,7 +92,11 @@ function cloudTargets(){
 async function cloudClick(btn){
  const {cloud:op,slug,value,step:index}=btn.dataset
  if(op.startsWith("kl"))return keyLabAction(op)
- if(op==='scope'){planMode='';readMode=value;readView='access';netId=switchId='';render();return}
+ if(op==='history'&&eeHistorySnapshot()){
+  evidenceFrom=tab;tab='cloudPage';ceId='';readMode='history';render();return
+ }
+ if(op==='evBack'&&evidenceFrom){tab=evidenceFrom;evidenceFrom='';readMode='';render();return}
+ if(op==='scope'){evidenceFrom='';planMode='';readMode=value;readView='access';netId=switchId='';render();return}
  if(op==='view'){readView=value;logPage=0;render();return}
  if(op==='net'){netId=value;switchId='';render();return}
  if(op==='sub'){switchId=value;render();return}
@@ -100,9 +106,10 @@ async function cloudClick(btn){
  if(op==='leaveRead'){planMode='';tab='cloudPage';render();return}
  if(op==='read'){
   const row=model.planning.publicRead[readMode]
-  if(['bind','revoke'].includes(value)&&!confirm(value==='bind'?'授权读取身份和四类资源首页，旧审批和定时采集将失效。继续？':'撤销 Portal 读取授权并保留历史快照？'))return
+  if(['bind','revoke'].includes(value)&&!confirm(value==='bind'?row.intake?'仅保存加密凭据，不连接云端。继续？':'授权读取身份和四类资源首页，旧审批和定时采集将失效。继续？':'撤销 Portal 读取授权并保留历史快照？'))return
   const args={mode:readMode,op:value,rev:row.rev}
   if(value==='bind'){args.slot=$('readSlot').value;args.auth=document.querySelector('input[name=readAuth]:checked').value}
+  if(value==="bind"&&row.sealed&&args.auth==="ak")return sealedBinding(row,args.slot)
   if(value==='schedule')args.interval=Number($('readPeriod').value)
   if(['check','sync'].includes(value))args.scenario=$('wlcCase')?.value||'normal'
   if(value==='plan'){
@@ -165,7 +172,7 @@ async function cloudClick(btn){
 }
 
 function readNav(){
- return '<div class="wlcNav">'+[['','模拟注册'],['fixture','EE 离线验证'],['live','真实云 · 只读']].map(([v,t])=>cloudButton('scope',t,'data-value="'+v+'"',readMode===v)).join('')+'</div>'
+ return '<div class="wlcNav">'+[['','模拟注册'],['fixture','EE 离线验证'],['live','真实云 · 只读'],...(eeHistorySnapshot()?[['history','真实采集快照']]:[])].map(([v,t])=>cloudButton('scope',t,'data-value="'+v+'"',readMode===v)).join('')+'</div>'
 }
 function readPanel(){
  const x=model.planning.publicRead[readMode], demo=readMode==='fixture', review=model.role==='reviewer'
@@ -177,7 +184,10 @@ function readPanel(){
  const job=x.job||{},working=['queued','running'].includes(job.state)
  const latest=current&&x.status==='ok'&&x.details&&x.synced*1000>Date.now()-3600000
  let actions=''
- if(!x.enabled)actions=demo?'离线验证未启用':'真实连接已锁定。需单独启用服务端读取通道及专用 EE，离线授权无法沿用。'
+ if(x.intake){
+  actions='仅加密保管 · 云端核验与资源同步已锁定。'
+  if(review)actions+=x.stage==='off'?'<select id="readSlot"><option value="primary">主凭据</option></select><input type="radio" name="readAuth" value="ak" checked hidden>'+button('bind','加密录入 RAM AK/SK'):button('revoke','撤销授权')
+ }else if(!x.enabled)actions=demo?'离线验证未启用':'真实连接已锁定。需单独启用服务端读取通道及专用 EE，离线授权无法沿用。'
  else if(review){
   if(x.stage==='pending')actions=(x.expired?'':button('approve','批准只读同步'))+button('reject','驳回',false)
   actions+=`<div class="authChoice" role="radiogroup" aria-label="认证方式">
@@ -203,8 +213,8 @@ function readPanel(){
  if(readView==='map')return head+readMap(x,latest,!review&&!working)+'</div>'
  if(readView==='audit')return head+readHistory(x)+'</div>'
  if(readView==='jobs')return head+readJobs(x,review,working,controls,button)+'</div>'
- return head+(!demo?keyLabPanel(review):"")+`<section><strong>${review?'复核员 · 读取授权':'工程师 · 资源发现'}</strong>
- <p>${demo?'使用合成数据，核验结果和库存仅保留在离线区。':'密钥只在专用 EE 内挂载，Portal 不接收密钥。'}读取范围不含创建、变更或安装权限。</p>
+ return head+(!demo&&!x.sealed?keyLabPanel(review):"")+`<section><strong>${review?'复核员 · 读取授权':'工程师 · 资源发现'}</strong>
+ <p>${demo?'使用合成数据，核验结果和库存仅保留在离线区。':x.sealed?'浏览器加密 · OpenBao 保管 · 专用 EE 按任务取用。':'密钥只在专用 EE 内挂载，Portal 不接收密钥。'}读取范围不含创建、变更或安装权限。</p>
  <p>当前引用　${x.version?(demo?'fixture':'secret')+'://wlc/'+x.slot:'未设置'}　 ·　 授权范围　身份核验与只读发现</p>
  ${controls}</section>
  <section><strong>身份与权限核验</strong>　${x.checked&&x.stage!=='off'&&x.status?cloudTime(x.checked):'等待核验'}
@@ -236,7 +246,8 @@ function readHistory(x,jobs=false){
 }
 function readMap(x,latest,edit){
  const d=x.details
- if(!d)return '<section>暂无资源明细。请先完成核验、审批及同步。</section>'
+ if(!d)return '<section>'+(x.status==='denied'?'权限不足，无法确认库存。':'尚未完成 Portal 同步。')+(readMode==='live'&&eeHistorySnapshot()?cloudButton('scope','查看独立 EE 快照','data-value="history"'):'')+'</section>'
+ if(Object.values(d).every(rows=>rows.length===0))return '<section>最近一次同步成功 · 可见库存为空，暂无拓扑。</section>'
  const v=d.VPC.find(r=>r.id===netId)||d.VPC[0]
  netId=v?.id||''
  const subs=d.VSwitch.filter(r=>r.vpc===netId&&netId)
@@ -330,4 +341,83 @@ async function keyLabAction(op){
   area.innerHTML=cloudButton('kl','重新检查')
   $('klMsg').textContent='操作未完成，请核对版本、动态码及授权状态。'
  }
+}
+
+async function sealedBinding(row,slot){
+ const session=key
+ const send=async body=>{
+  if(!session||session!==key||model.role!=='reviewer')throw Error()
+  const r=await fetch('/api/v1/wlc-envelope',{method:'POST',redirect:'error',cache:'no-store',
+   headers:{Authorization:'Bearer '+session,'Content-Type':'application/json','X-Portal-Expected-Role':'reviewer'},body:JSON.stringify(body)})
+  if(!r.ok)throw Error()
+  return r.json()
+ }
+ const d=document.createElement('dialog')
+ try{
+  if(!window.isSecureContext)throw Error()
+  const info=await send({})
+  const der=Uint8Array.from(atob(info.spki),c=>c.charCodeAt(0))
+  const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+  if(hex(new Uint8Array(await crypto.subtle.digest('SHA-256',der)))!==info.fingerprint)throw Error()
+  const pub=await crypto.subtle.importKey('spki',der,{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt'])
+  if(pub.algorithm.modulusLength!==3072||session!==key)throw Error()
+  d.className='wlcEnvelope'
+  d.innerHTML='<h3>乌兰察布 · 加密录入</h3><p>请通过保管席独立核对公钥 SHA-256</p><code style="overflow-wrap:anywhere"></code><p>仅授权查询 1 小时。原 RAM 密钥权限和有效期不变。</p><label>AccessKey ID <input type="password" autocomplete="off" maxlength="64"></label><br><label>AccessKey Secret <input type="password" autocomplete="new-password" maxlength="96"></label><p><label><input type="checkbox"> 已独立核对指纹</label></p><button>取消</button> <button class="primary">加密并绑定</button>'
+  if(row.intake)d.querySelectorAll('p')[1].textContent='仅保管 1 小时，云端核验已锁定。RAM 密钥本身不会失效。'
+  d.querySelector('code').textContent=info.fingerprint
+  const [id,secret,verified]=d.querySelectorAll('input')
+  const [cancel,submit]=d.querySelectorAll('button')
+  document.body.append(d)
+  d.showModal()
+  const ok=await new Promise(resolve=>{
+   const stop=()=>d.close()
+   const timeout=setTimeout(stop,120000)
+   window.addEventListener('pagehide',stop)
+   cancel.onclick=stop
+   submit.onclick=()=>{
+    if(!verified.checked||!id.value.trim()||!secret.value.trim())return
+    d.close('ok')
+   }
+   d.onclose=()=>{clearTimeout(timeout);window.removeEventListener('pagehide',stop);resolve(d.returnValue==='ok')}
+  })
+  if(!ok)return
+  const ref=hex(crypto.getRandomValues(new Uint8Array(16)))
+  const raw=new TextEncoder().encode(JSON.stringify({id:id.value.trim(),secret:secret.value.trim(),region:'cn-wulanchabu',slot,ref,version:row.version+1,expires:Math.floor(Date.now()/1000)+3600}))
+  id.value=secret.value=''
+  let encrypted
+  try{encrypted=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,raw)}finally{raw.fill(0)}
+  await send({slot,rev:row.rev,ref,box:btoa(String.fromCharCode(...new Uint8Array(encrypted)))})
+  await request()
+ }catch{notify('加密录入未确认，请刷新核对版本及安全通道。')}
+ finally{d.querySelectorAll('input').forEach(i=>i.value='');d.remove()}
+}
+
+// Read-only historical evidence lives outside the installation inventory.
+let evidenceFrom=''
+function eeHistorySnapshot(){
+ return model.account==='north'&&['engineer','reviewer'].includes(model.role)&&model.planning?.eeHistory
+}
+function evidenceLink(page){
+ const x=eeHistorySnapshot()
+ const notes={overview:'独立 EE 采集',planning:'规格数不代表配额或报价',deploy:'仅供选型，不能作为安装授权',fleet:'云资源与纳管集群分开统计',capacity:'规格数不计入容量或预算',clusters:'云资源不会自动注册为集群',management:'历史结果不替代部署前检查'}
+ if(!x||!notes[page])return ''
+ const count=Object.values(x.counts).reduce((a,b)=>a+b,0)
+ return '<div class="evLink"><div><b>真实快照 · 乌兰察布</b>　'+Object.keys(x.zones).length+' 个可用区 · '+count+' 项可见资源　<small>'+notes[page]+' · 下方为原业务数据</small></div>'+cloudButton('history','查看采集结果 →')+'</div>'
+}
+function evidencePanel(){
+ const x=eeHistorySnapshot()
+ if(!x)return '<section class="panel">尚无可用采集记录</section>'
+ const labels={ECS:'ECS 实例',VPC:'专有网络',VSwitch:'交换机',SLB:'传统 SLB',Disk:'云盘',SecurityGroup:'安全组',EIP:'弹性公网 IP',NAT:'NAT 网关'}
+ const empty=Object.values(x.counts).every(n=>n===0)
+ const time=t=>new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
+ const rows=Object.entries(x.zones).sort().map(([z,[all,ok]])=>`<div class="evZone"><b>可用区 ${z.toUpperCase()}</b><div><i style="width:${100*ok/(all||1)}%"></i></div><strong>${ok} / ${all}</strong></div>`).join('')
+ return `<div class="evReport">
+ <section class="evHead"><div><span>真实采集　 /　 独立 EE　 /　 历史快照</span><h2>乌兰察布 · ${x.region}</h2>北京时间　${time(x.at)} 至 ${time(x.extra).split(' ').pop()}　·　两批取用</div>
+ <div><b>10 / 10 查询成功</b><br>仅供参考 · 不可用于安装</div></section>
+ <section class="panel"><h2>可见库存　<small>${empty?'采集成功 · 库存为空':'按资源类型汇总'}</small></h2>
+ <div class="evCounts">${Object.entries(labels).map(([k,v])=>`<div>${v}<strong>${x.counts[k]}</strong></div>`).join('')}</div>
+ <p>${empty?'当前身份在该地域未查到这八类资源，暂无可绘制的网络拓扑。':'本次仅保留汇总，不含资源关联明细。'} 不影响模拟环境和已纳管集群。</p></section>
+ <section class="panel"><h2>实例规格　<small>按量付费 · VPC · 可用种类 / 返回种类</small></h2>${rows}
+ <p>各区规格可能重叠。数量不代表可购买台数、配额或实时库存。</p></section>
+ <div class="evLink"><div>独立采集未经过 Portal 双角色同步审批，刷新页面不会重新访问云端。</div>${evidenceFrom?cloudButton('evBack','返回来源页'):''}</div></div>`
 }

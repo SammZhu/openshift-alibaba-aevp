@@ -30,11 +30,17 @@ def credential(req):
         if os.getenv("WLC_AK_ENABLED") != "yes":
             raise ValueError
         path = Path({"primary":"/run/secrets/wlc-ak.json","standby":"/run/secrets/wlc-ak-standby.json"}[slot])
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError
-        data = json.loads(stream.read(16384))
+    if ak and os.getenv("WLC_BAO") == "yes":
+        import runpy
+        data = runpy.run_path(str(Path(__file__).with_name("sealed.py")))["from_broker"](req)
+    elif "ref" in req:
+        raise ValueError
+    else:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise ValueError
+            data = json.loads(stream.read(16384))
     if data["version"] != req["version"] or data["region"] != REGION:
         raise ValueError
     if ak:
@@ -144,6 +150,8 @@ def inspect(req, phase):
             total=None
             try:
                 for page in range(1,51):
+                    if time.time()+30 >= cred["expires"]:
+                        return dict(result,status="expired")
                     body=call(req,cred,kind,page)
                     count=body["TotalCount"]
                     rows=body[outer][inner]

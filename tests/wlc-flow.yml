@@ -1,0 +1,46 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Allocate unique lab
+      tempfile:
+        state: directory
+      register: tmp
+    - name: Select local offline PostgreSQL image
+      command: podman images -q docker.io/library/postgres
+      register: pg
+    - block:
+        - name: Start disposable TLS OpenBao
+          command: >-
+            podman run -d --pull never --log-driver none -p 127.0.0.1::8200
+            --entrypoint bao quay.io/openbao/openbao:2.7.4 server -dev -dev-tls
+            -dev-tls-cert-dir=/tmp -dev-listen-address=0.0.0.0:8200 -dev-root-token-id=synthetic-lab
+          register: vault
+        - name: Start temporary database
+          command: >-
+            podman run -d --pull never --log-driver none -p 127.0.0.1::5432
+            -e POSTGRES_PASSWORD={{ lookup('password',tmp.path+'/pg length=32 chars=ascii_letters') }}
+            {{ pg.stdout_lines[0] }}
+          no_log: true
+          register: db
+        - command: podman port {{ vault.stdout }} 8200
+          register: tls
+        - command: podman port {{ db.stdout }} 5432
+          register: sql
+        - command: podman cp {{ vault.stdout }}:/tmp/vault-ca.pem {{ tmp.path }}/ca.pem
+          register: ca
+          retries: 4
+          delay: 1
+          until: ca.rc == 0
+        - name: Exercise browser workflow
+          command: "{{ ansible_playbook_python }} tests/wlc_flow.py {{ tmp.path }} {{ tls.stdout.split(':')[-1] }} {{ sql.stdout.split(':')[-1] }}"
+          args:
+            chdir: "{{ playbook_dir }}/.."
+          register: report
+        - debug: var=report.stdout_lines
+      always:
+        - command: podman rm -fv {{ item }}
+          loop: "{{ [vault.stdout|default(''),db.stdout|default('')] | reject('equalto','') | list }}"
+        - file:
+            path: "{{ tmp.path }}"
+            state: absent
