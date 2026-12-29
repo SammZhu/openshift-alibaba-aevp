@@ -478,7 +478,7 @@ ansible-playbook -i localhost, evidence-vault.yml -e vault_action=restore -e "va
 
 ## 参数范围
 
-来源为 alibaba-openshift 的试点快照 b5bb6dbe，完整提交号见 src/catalog.json。OCP 版本按目标从演练目录选择。组件组合为 CAPA v0.1.26、CSI Operator v0.1.16。安装源码已升级，正式镜像及其摘要保持原版本。
+来源为 alibaba-openshift 的试点快照 187170a3，完整提交号见 src/catalog.json。OCP 版本按目标从演练目录选择。组件组合为 CAPA v0.1.26、CSI Operator v0.1.16。安装源码已升级，正式镜像及其摘要保持原版本。
 
 - 「任务与参数」涵盖 ansible/playbooks 中的 57 个 YAML 文件。对公有云与 Apsara 的公开配置模板，索引分别包含 91 和 83 个顶层字段，去重 94 个。此处只展示键名和静态引用，动态包含和运行中派生值须以实际执行器为准。
 - 执行索引覆盖本次从根目录 README、QUICKSTART、docs 下的 Markdown、ansible/README 和 Playbook 文本中提取的 79 个显式 -e 或 --extra-vars 键名，含可识别的单行 JSON 对象。排除仅用于隔离验证的 STS-OFFLINE.md，避免将测试参数作为安装输入。每项可以查询来源和关联任务。该统计包含历史用法，不涵盖任意可重写的内部变量、动态构造的参数、外部清单的所有嵌套属性或通用 CLI 开关。
@@ -646,7 +646,7 @@ git diff --exit-code -- index.html
 
 ### 可选的上游漂移检查
 
-仅在持有可信的 alibaba-openshift 检出目录时执行。将路径改为它的根目录，以下示例假设两个仓库相邻。预期提交为 [b5bb6dbe](https://github.com/SammZhu/alibaba-openshift/tree/b5bb6dbe350c74e99c72f0491242efc157cd488f)。版本号或目录内容不同会导致检查失败。该检查不会切换分支或写入上游。
+仅在持有可信的 alibaba-openshift 检出目录时执行。将路径改为它的根目录，以下示例假设两个仓库相邻。预期提交为 [187170a3](https://github.com/SammZhu/alibaba-openshift/tree/187170a3142721c47e6c1a3d5d39e0377871f6b6)。版本号或目录内容不同会导致检查失败。该检查不会切换分支或写入上游。
 
 ```sh
 ansible-playbook -i localhost, verify.yml -e "repository=$PWD/../alibaba-openshift"

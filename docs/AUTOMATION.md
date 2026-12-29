@@ -28,7 +28,7 @@ state.yml 页选择快照和比较基准，导出当前脱敏 YAML。上游 task
 ansible-playbook -i localhost, automation-catalog.yml \
   -e baseline_repo=../alibaba-p1-maintenance/alibaba-openshift \
   -e candidate_repo=.ansible/candidate.git \
-  -e candidate_sha=b5bb6dbe350c74e99c72f0491242efc157cd488f
+  -e candidate_sha=187170a3142721c47e6c1a3d5d39e0377871f6b6
 ```
 
 该入口只读 Git 对象，更新 backend/automation/versions.json。比较目录、文件路径及两份模板顶层字段的行级变化，复杂多行值仍需人工检查。经审查后再重新加载服务。候选有 Ansible 文件变化时禁止直接套用旧编排。仅当目录相同且计划项全部存在时可选候选做 Local 对照检查，不执行候选代码。实际升级仍走工程 Git 审查、重新生成目录、版本锁及新计划，不允许热替换。
@@ -57,7 +57,7 @@ Local 直连、独立 EE 和 Lite Appliance 均使用 pipeline-check-v1。独立
 
 ### 独立运行兼容性
 
-alibaba-openshift 仍可按上游 QUICKSTART 使用自己的 inventory、CLI 与 OSS 配置。独立终端不设置 AEVP_LEASE_BINDING 或 aevp_read_lease，不选 offline-lease 标签。已绑定作业缺失授权时应停止，禁止回退到操作员凭据。不要把隔离测试选项写入安装参数。
+alibaba-openshift 可按[上游原生指南](https://github.com/SammZhu/alibaba-openshift/blob/187170a3142721c47e6c1a3d5d39e0377871f6b6/docs/NATIVE.md)直接执行安装与维护。操作机上的 aliyun oss 需支持 --profile，并使用 aliyun_profile 指定的身份。远端实例角色及 Apsara 客户端仍独立选择凭据。独立终端不设置 AEVP_LEASE_BINDING 或 aevp_read_lease，不选 offline-lease 标签。已绑定作业缺失授权时应停止，禁止回退到操作员凭据。不要把隔离测试选项写入安装参数。
 
 在 Portal 根目录执行兼容性检查。projects_root 指向包含干净的 alibaba-openshift 检出的绝对目录，使用组合锁指定的提交。仅检查 00、02、10 阶段的语法、默认任务选择和两个平台的凭据入口，不执行云操作。
 
