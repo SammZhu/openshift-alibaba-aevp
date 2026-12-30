@@ -935,3 +935,19 @@ AEVP_DESK_TEST="$PWD/.ansible/desk" ansible-playbook -i localhost, portal.yml -e
 [公钥登记与 FreeOTP 审批](CUSTODY.md#openpgp-接收人与审批)
 
 已有 Podman Lite 升级参见[只读归档池](ARCHIVE-UPGRADE.md)。历史实例保留原缓存直到单独复核。
+
+<a id="podman-runtime"></a>
+### Podman 运行状态与停机登记
+
+沿用「节点巡检与观察 EE」的 performance.yml 和 performance.py，仅针对 RHEL 教学节点。采样服务每轮读取 Podman 状态，主实例与三个验证副本分别按 portal、engine、ee、pg16 精确匹配。平台健康和监控告警保留 Podman 的原始值。业务正常仅表示容器检查通过，HTTP、数据库及主机告警独立判断。旧采样器未发布过运行快照时仍按旧巡检判断。
+
+切换前由节点维护人依据升级记录和预演记录，使用 podman pod ps --no-trunc --format json 对照 Pod 名、Id、Containers 下的完整 Id。将以下占位值替换后在采样器同目录以服务用户所有、0600 权限原子放置 runtime-intent.json。仅登记已确认主动停机的旧容器、已停预演业务容器，不填 InfraId。无对应项时使用空对象。不得按名称自动登记，重建、清退或切换时重新核对并更新登记。
+
+```json
+{
+  "rollback": {"主实例Pod名称":{"pod":"完整PodID","containers":["旧容器完整ID"]}},
+  "preview": {"预演Pod名称":{"pod":"完整PodID","containers":["预演业务容器完整ID"]}}
+}
+```
+
+登记仅覆盖正常停止或已确认的 SIGTERM 退出（0、143），不覆盖核心组件、OOM、运行错误、健康检查失败或意外重启。预演基础设施可保持运行。未登记的其他 Pod 不在监控范围。默认容器异常持续 30 秒触发、连续正常 30 秒恢复。快照超过 45 秒转待核实，联动采样延迟，不能据此清除已触发告警。Portal 本身不可用时需依赖外部可用性探测。本机制没有启动、停止和删除权限入口。

@@ -433,3 +433,7 @@ ansible-playbook -i localhost, tests/bao/lifecycle.yml
 [独立 EE 历史快照与合成测试](docs/CLOUD-REGISTRATION.md#独立-ee-历史快照)
 
 现有 Linux Podman Lite 实例升级见[共享归档与回滚验证](docs/ARCHIVE-UPGRADE.md)。离线镜像导入、首次启动和已有节点升级分别操作。
+
+### Podman 运行状态
+
+现有 RHEL 教学节点的 north 工程师可在「日常运维中心 → 平台健康」查看 Pod 原始状态和核心组件，在「监控告警」跟踪异常。启用新版采样前先核对[停机登记与告警边界](docs/OPERATIONS.md#podman-runtime)。

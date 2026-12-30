@@ -30,8 +30,89 @@ def cpu():
 def counters(path):
     return {a:int(b) for a,b in map(str.split,path.read_text().splitlines())}
 
+ROLES=('portal','engine','ee','pg16')
+
+def runtime_snapshot(targets, policy, pods, states):
+    rows=[]
+    preview=policy.get('preview',{})
+    if set(targets)&set(preview):
+        raise ValueError('Preview overlaps a protected instance')
+    for name,label in list(targets.items())+[(n,'隔离预演') for n in preview]:
+        pod=pods.get(name,{})
+        trial=name in preview
+        members=pod.get('Containers') or []
+        planned=preview.get(name,{}) if trial else policy.get('rollback',{}).get(name,{})
+        registered=planned.get('pod')==pod.get('Id') and bool(pod)
+        expected=set(planned.get('containers',[]))
+        waiting=set(ROLES) if not trial else set()
+        faults=[]
+        ready=[]
+        stopped=0
+        for c in members:
+            cid=c['Id']
+            status,oom,code,error,health=states[cid]
+            infra=cid==pod.get('InfraId')
+            role=c['Names'].removeprefix(name+'-')
+            active=not trial and c['Names']==name+'-'+role and role in ROLES
+            tag='Infra' if infra else role if active else '预演组件' if trial else '附加容器'
+            reason='OOM' if oom=='true' else '运行错误' if error=='yes' else '健康检查失败' if health=='unhealthy' else ''
+            if active:
+                waiting.discard(role)
+            if trial and infra and not reason and status in ("running","exited","stopped") and code=="0":
+                continue
+            if not reason and not trial and status=='running' and cid not in expected:
+                if active:
+                    ready.append(role)
+                continue
+            if (not reason and not active and registered and cid in expected
+                    and status in ('exited','stopped') and code in ('0','143') and (trial or not infra)):
+                expected.remove(cid)
+                stopped+=1
+                continue
+            faults.append(f'{tag} · {reason or status} ({code})')
+        faults.extend(x+' · 缺失' for x in sorted(waiting))
+        if expected or (trial and (not registered or not stopped)):
+            faults.append('登记与实物不符')
+        raw=pod.get('Status','Missing')
+        if not faults and (raw not in ('Running','Degraded','Exited','Stopped') or
+                           not trial and raw!='Running' and not (raw=='Degraded' and stopped)):
+            faults.append('Pod 状态待核实')
+        rows.append(dict(label=label,raw=raw,trial=trial,ready=ready,stopped=stopped,faults=faults))
+    return dict(rows=rows,count=sum(len(r['faults']) for r in rows),
+                ready=sum(len(r['ready']) for r in rows),total=len(targets)*len(ROLES))
+
+def collect_runtime(targets,policy):
+    at=int(time.time())
+    names=set(targets)|set(policy.get('preview',{}))
+    pods={p['Name']:p for p in json.loads(run('podman','pod','ps','--no-trunc','--format','json') or '[]')
+          if p['Name'] in names}
+    ids=[c['Id'] for p in pods.values() for c in p.get('Containers') or []]
+    fmt=('{{.Id}} {{.State.Status}} {{.State.OOMKilled}} {{.State.ExitCode}} '
+         '{{if .State.Error}}yes{{else}}no{{end}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}')
+    states={}
+    if ids:
+        for line in run('podman','container','inspect','--format',fmt,*ids).splitlines():
+            cid,*parts=line.split()
+            states[cid]=parts
+    return dict(at=at,**runtime_snapshot(targets,policy,pods,states))
+
+def publish_runtime():
+    try:
+        path=ROOT/'runtime-intent.json'
+        policy=json.loads(path.read_text()) if path.exists() else {}
+        snapshot=collect_runtime(runtime_targets(),policy)
+    except Exception as exc:
+        print('runtime',type(exc).__name__,flush=True)
+        snapshot={'at':0}
+    run('podman','exec','-i',P+'-portal','sh','-ec',
+        'umask 077; cat >/tmp/ae-runtime.new && mv /tmp/ae-runtime.new /tmp/ae-runtime.json',
+        input=json.dumps(snapshot))
+
+def runtime_targets():
+    return {P:'主实例','verify-'+P[5:]:'副本 A','verify-'+B:'副本 B','verify-'+C:'副本 C'}
+
 def groups():
-    pods={P:'主实例','verify-'+P[5:]:'副本 A','verify-'+B:'副本 B','verify-'+C:'副本 C'}
+    pods=runtime_targets()
     out={}
     names=run('podman','ps','--format','{{.Names}}').splitlines()
     names=[n for n in names if n.rpartition('-')[0] in pods and n.rpartition('-')[2] in ('portal','pg16','ee','engine')]
@@ -195,6 +276,10 @@ def main():
     cache={}
     while True:
         start=time.monotonic()
+        try:
+            publish_runtime()
+        except Exception as exc:
+            print('runtime publish',type(exc).__name__,flush=True)
         try:
             s=sample()
             try:jobs=read('artifacts/web/north/cluster-scans.json')['jobs']
