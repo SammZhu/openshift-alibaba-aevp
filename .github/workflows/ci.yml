@@ -26,6 +26,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install ansible-core==2.18.20
+      - name: Test archive integrity and rollback retention
+        run: |
+          python3 -B tests/archive_integrity.py
+          ansible-playbook -i lite, deploy/archive/site.yml --syntax-check
+          ansible-playbook -i lite, deploy/sts/site.yml --syntax-check
       - name: Check capacity guard permissions and protected inventory
         run: PYTHONPATH=backend:. python3 -B tests/disk_api_test.py
       - name: Check custody status and authorization boundaries

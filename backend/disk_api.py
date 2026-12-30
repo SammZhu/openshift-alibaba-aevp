@@ -1,3 +1,5 @@
+import os
+import shutil
 import json
 import secrets
 import time
@@ -15,6 +17,18 @@ def dispatch(directory, mirror, role, actor, body):
             state['enabled']=False
         if body is None:
             state['pending']=(root/'request').exists()
+            pool=Path('/opt/aevp-archives')
+            if state.get('fixture') and os.getenv('AEVP_TEST_POOL'):
+                pool=Path(os.environ['AEVP_TEST_POOL'])
+            if pool.is_dir():
+                try:
+                    policy=json.loads((pool/'policy.json').read_text())
+                    files=list(pool.glob('dr-*.zip'))
+                    state['archive']=dict(count=len(files),size=sum(f.stat().st_size for f in files),
+                        available=shutil.disk_usage(pool).free,keep=int(policy['keep']),
+                        reserve=int(policy['reserve']))
+                except (OSError,ValueError,KeyError,TypeError):
+                    state['archiveError']=True
             return 200,state
         op=body['op']
         fields={'scan':(), 'policy':('values',), 'plan':(), 'approve':('id',),'run':('id',)}

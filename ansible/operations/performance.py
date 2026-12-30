@@ -60,7 +60,7 @@ def capture(gs):
 def cache_info():
     src=Path.home()/'aevp-archive/dr-center/exports'
     ids={'A':A,'B':B,'C':C}
-    cmd='df -B1 /tmp | tail -1; '+ ''.join('stat -c %s /tmp/'+i+'.zip 2>/dev/null || echo 0; ' for i in ids.values())
+    cmd='d=/tmp; if test -d /opt/aevp-archives; then d=/opt/aevp-archives; fi; df -B1 $d | tail -1; '+ ''.join('stat -c %s $d/'+i+'.zip 2>/dev/null || echo 0; ' for i in ids.values())
     lines=run('podman','exec',P+'-portal','sh','-c',cmd).splitlines()
     if len(lines)!=len(ids)+1:
         raise ValueError('incomplete cache sample')

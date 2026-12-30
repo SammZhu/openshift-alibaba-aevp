@@ -1,0 +1,7 @@
+- hosts: lite
+  gather_facts: false
+  serial: 1
+  tasks:
+    - ansible.builtin.import_tasks: prepare.yml
+    - ansible.builtin.debug:
+        var: publication.stdout

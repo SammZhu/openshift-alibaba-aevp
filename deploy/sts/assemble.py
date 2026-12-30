@@ -37,7 +37,7 @@ def assemble(pod, version, root, role):
                     source=root/'upstream'/part/file
                     (directory/file).write_bytes(source.read_bytes())
         if role=='portal':
-            for file in ('task_lease.py','deployment.py','app.js','console.css','custody_gate.py','server.py'):
+            for file in ('task_lease.py','deployment.py','app.js','console.css','custody_gate.py','server.py','performance.js','disk_api.py'):
                 (target/file).write_bytes((root/'backend'/file).read_bytes())
             (target/'lite-linked').touch()
         (d/'Containerfile').write_text('FROM '+base+'\nCOPY files/ /\n')

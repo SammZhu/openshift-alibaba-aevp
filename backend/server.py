@@ -500,6 +500,16 @@ def mac_status():
     return json.loads(path.read_text()) if path.exists() else {}
 
 _zip_tags={}
+def portable_path(batch,meta):
+    if not re.fullmatch('dr-[0-9a-f]{24}',batch):
+        raise PermissionError()
+    pool=Path('/opt/aevp-archives')
+    bundle=(pool if pool.is_dir() else Path('/tmp'))/(batch+'.zip')
+    if bundle.is_symlink() or not bundle.is_file() or bundle.stat().st_size!=meta['size']:
+        raise PermissionError()
+    return bundle
+
+
 def download_kit(handler,stream,size):
     import hashlib,shutil
     stat=os.fstat(stream.fileno())
@@ -961,7 +971,8 @@ class Handler(BaseHTTPRequestHandler):
             meta=row.get('portable',{})
             if not state['online'] or meta.get('phase')!='已签名' or meta.get('batch')!=batch:
                 raise PermissionError()
-            with open('/tmp/'+batch+'.zip','rb') as stream:
+            bundle=portable_path(batch,meta)
+            with bundle.open('rb') as stream:
                 return download_kit(self,stream,meta["size"])
         elif self.path in ("/api/v1/platform-dr","/api/v1/platform-dr.zip"):
             export=self.path.endswith(".zip")

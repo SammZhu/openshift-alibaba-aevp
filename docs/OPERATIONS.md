@@ -933,3 +933,5 @@ AEVP_DESK_TEST="$PWD/.ansible/desk" ansible-playbook -i localhost, portal.yml -e
 [三席位首次初始化与重启测试](CUSTODY.md#首次初始化图形演练)不得对正式存储执行。
 
 [公钥登记与 FreeOTP 审批](CUSTODY.md#openpgp-接收人与审批)
+
+已有 Podman Lite 升级参见[只读归档池](ARCHIVE-UPGRADE.md)。历史实例保留原缓存直到单独复核。

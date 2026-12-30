@@ -42,7 +42,9 @@ def existing_package(batch, result):
         der=subprocess.check_output(['openssl','pkey','-pubin','-outform','DER'],input=pem)
         with path.open('rb') as stream:
             digest=subprocess.check_output(['sha256sum'],stdin=stream).split()[0]
-        served=subprocess.check_output(['podman','exec',portal,'sha256sum','/tmp/'+batch+'.zip']).split()[0]
+        import archive_pool
+        prefix=archive_pool.MOUNT if archive_pool.mounted(portal) else '/tmp'
+        served=subprocess.check_output(['podman','exec',portal,'sha256sum',prefix+'/'+batch+'.zip']).split()[0]
         if digest==served:
             result.update(phase='已签名',size=path.stat().st_size,fp=hashlib.sha256(der).hexdigest())
             sizes={x['id']:x['archived'] for x in saved['images']}

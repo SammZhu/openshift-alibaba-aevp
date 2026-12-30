@@ -1,0 +1,33 @@
+- name: Validate dedicated private parent
+  ansible.builtin.stat:
+    path: "{{ archive_parent }}"
+  register: parent_info
+- ansible.builtin.assert:
+    that:
+      - (archive_reserve | default(2147483648) | string) is match('^[0-9]+$')
+      - (rollback_keep | default(2) | string) is match('^([1-9]|1[0-9]|20)$')
+      - archive_parent is match('^/[^:]+$')
+      - parent_info.stat.isdir and not parent_info.stat.islnk
+      - parent_info.stat.mode == '0700'
+      - archive_exports is match('^/')
+      - archive_manifest is match('^/')
+- ansible.builtin.stat:
+    path: "{{ archive_parent }}/published"
+  register: bind_source
+- ansible.builtin.assert:
+    that: not bind_source.stat.exists or (bind_source.stat.isdir and not bind_source.stat.islnk)
+- name: Create dedicated bind source under the protected parent
+  ansible.builtin.file:
+    path: "{{ archive_parent }}/published"
+    state: directory
+    mode: '0755'
+    follow: false
+- name: Validate complete approved inventory and publish once
+  ansible.builtin.script:
+    cmd: >-
+      {{ playbook_dir }}/../../ansible/dr/archive_pool.py
+      {{ archive_exports | quote }} {{ (archive_parent + '/published') | quote }}
+      {{ archive_manifest | quote }} {{ rollback_keep | default(2) | int }}
+      {{ archive_reserve | default(2147483648) | int }}
+    executable: python3
+  register: publication

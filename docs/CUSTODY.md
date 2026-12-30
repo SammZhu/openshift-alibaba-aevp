@@ -228,3 +228,5 @@ ansible-playbook -i localhost, tests/bao/lifecycle.yml
 ### desk3 节点升级补充
 
 相对 sts2，release/backend 增加 app.js、console.css、server.py 和 custody_gate.py。另放入 deploy/custody/live.py 和 relay.py，随其他源文件一起核对摘要。deploy/sts/site.yml 仅构建和切换应用镜像，保管服务与 UID、ACL 配置需由节点运维流程完成。正式切换前核对双库、绑定、控制库和文件备份，确认没有在途任务。通过 Portal 从两个独立浏览器核对业务与保管席登录、申请、复核及审计结果。测试目录下 node_job、node_run 和 node_socket 仅限一次性合成验收，禁止连接业务库。受限代理仅签发离线证明，模拟 OSS 票据不授予云权限。
+
+共享归档模式另见 [Lite 升级](ARCHIVE-UPGRADE.md)。容器日常升级不联动桌面 GPG。保管人应在自己的可信设备处理加密分片，私钥不随部署包分发。

@@ -341,6 +341,7 @@ function diskGuardMount(){
  const role=model.role, reviewer=role==='reviewer'
  const fmt=n=>(n/1048576).toFixed(2)+' MiB',gb=n=>(n/1073741824).toFixed(3)+' GiB'
  const clock=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false})
+ let forecast=1
  let sending=false,last='',nonce=''
  async function refresh(body){
   if(!root.isConnected)return
@@ -378,6 +379,16 @@ function diskGuardMount(){
     <progress max="100" value="${percent}"></progress>
     <div class="space"><span>预警 ≥ ${a}%　严重 ≥ ${b}%</span><span>定时巡检 · ${interval}　仅检测</span></div>
    </div>
+   ${d.archive?`<section class="dgBox" id="arcForecast">
+     <div class="space"><b>升级容量预测 · 共享归档</b><span>保留最近 ${d.archive.keep} 个回滚版本 · 更早版本仅提示复核</span></div>
+     <div class="dgGrid">
+      <div>已发布归档<strong>${d.archive.count} 份</strong></div>
+      <div>单份缓存合计<strong>${fmt(d.archive.size)}</strong></div>
+      <div>归档盘可用<strong>${gb(d.archive.available)}</strong></div>
+      <div>预留空间<strong>${gb(d.archive.reserve)}</strong></div>
+     </div>
+     <label>预计新增归档量　<select id="arcAdd">${[0,1,5,10,100,500,1000].map(n=>'<option '+(forecast===n?'selected':'')+' value="'+n+'">'+n+' GiB</option>').join('')}</select></label>
+     <p id="arcResult"></p><small>新旧容器共用只读目录。仅计算归档盘，不含镜像、数据库和备份增长。</small></section>`:d.archiveError?'归档策略不可用，请核对挂载':''}
    <div class="dgGrid">${d.groups.map(([count,size],i)=>`<div class="dgBox"><b>${['专用缓存','部署备份','隔离副本','历史发行缓存'][i]} · ${count} ${i===2?'套':'份'}</b><strong>${fmt(size)}</strong><small>${i?'受保护 · 禁止删除':'仅合并重复块 · 保留原文件'}</small></div>`).join('')}</div>
    <div class="dgBox"><div class="space"><h3>安全回收　${d.pending?'处理中':valid?(p.approved?'已批准':'待复核'):r?'已完成':'待分析'}</h3>${next}</div>
    ${valid?`<p>计划 ${esc(p.id)}　匹配 ${fmt(p.size)}　有效至 ${clock(p.until)}</p>`:''}
@@ -385,6 +396,16 @@ function diskGuardMount(){
    <p>内核共享 ${fmt(r.size)}　·　${r.count} 份缓存 SHA-256 一致　·　删除 0 项</p>`:''}
    <small>仅专用缓存可回收。目录按文件逻辑大小统计，共享后数值不变。卷可用空间变化包含同期其他写入。</small></div>
    <div class="dgBox"><b>巡检与告警记录</b>${d.events.slice(0,4).map(([t,msg])=>'<p>'+clock(t)+'　'+esc(msg)+'</p>').join('')}</div>`
+   if(d.archive){
+    const add=$('arcAdd'), result=$('arcResult'), pool=d.archive
+    add.onchange=()=>{
+     forecast=Number(add.value)
+     const left=pool.available-pool.reserve-forecast*1073741824
+     result.className=left<0?'warn':'good'
+     result.textContent=(left<0?'容量不足 · 缺口 ':'扣除预留后仍可用 ')+gb(Math.abs(left))+'　·　每个兼容回滚版本少复制 '+fmt(pool.size)
+    }
+    add.onchange()
+   }
    root.onclick=e=>{
     const op=e.target.dataset.dg
     if(op&&!d.pending)refresh(['run','approve'].includes(op)?{op,id:p.id}:{op})
