@@ -62,11 +62,24 @@
         -e HOME=/tmp --entrypoint /opt/ee/bin/ansible-playbook localhost/aevp-ee:{{ release_tag }}
         -i local, -c local /opt/playbooks/{{ item }} --tags offline-lease -e lease_seconds=0
       loop: [00-preflight.yml, 02-import-image.yml]
+    - name: Verify archive inventory before switching
+      ansible.builtin.include_tasks: ../archive/prepare.yml
+      when: archive_parent is defined
+    - name: Verify DR consumer files installed by the node maintainer
+      ansible.builtin.stat:
+        path: "{{ archive_exports | dirname }}/{{ item }}"
+        checksum_algorithm: sha256
+      loop: [archive_pool.py, batches.py, portable.py, dispatch.py]
+      register: consumer
+      failed_when: consumer.stat.checksum | default('') != lookup('file',playbook_dir + '/../../ansible/dr/' + item,rstrip=false) | hash('sha256')
+      when: archive_parent is defined and maintenance_drained | default(false) | bool
     - name: Switch containers in a drained maintenance window
       ansible.builtin.command:
         argv: [python3, deploy/sts/switch.py, "{{ lite_pod }}", "{{ release_tag }}", "{{ cache.stdout }}"]
         chdir: "{{ work_dir }}/release"
       environment:
+        AEVP_ARCHIVE_MANIFEST: "{{ archive_manifest | default('') }}"
+        AEVP_ARCHIVE_DIR: "{{ archive_parent + '/published' if archive_parent is defined else '' }}"
         AEVP_PORTAL_PORT: "{{ lite_port | mandatory }}"
       when: maintenance_drained | default(false) | bool
       no_log: true

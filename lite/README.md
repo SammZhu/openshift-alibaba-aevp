@@ -150,3 +150,5 @@ podman pod start aevp-lite
 ```sh
 podman kube down aevp-lite.yaml
 ```
+
+已有实例请保留原卷，使用匹配源码仓库 docs/ARCHIVE-UPGRADE.md 的 Ansible 升级流程。共享归档测试入口不随 Lite 镜像分发。常规容器启动无需 Mac GPG Keychain。

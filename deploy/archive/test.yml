@@ -1,0 +1,96 @@
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    archive_parent: "{{ sandbox.path }}"
+    archive_exports: "{{ sandbox.path }}/exports"
+    archive_manifest: "{{ sandbox.path }}/manifest"
+    prefix: "aevp-test-{{ sandbox.path | basename | lower }}"
+    probe: |
+      import json,hashlib,pathlib,zipfile,errno
+      import sys,io
+      sys.path.insert(0,'/opt/aevp/backend')
+      import server
+      from unittest.mock import Mock
+      pool=pathlib.Path('/opt/aevp-archives')
+      rows=json.loads('{{ hashes.stdout }}')
+      assert len(list(pool.iterdir()))==4
+      for batch,h in rows.items():
+          f=server.portable_path(batch,{'size':(pool/(batch+'.zip')).stat().st_size})
+          handler=Mock(headers={},wfile=io.BytesIO())
+          with f.open('rb') as stream: server.download_kit(handler,stream,f.stat().st_size)
+          assert hashlib.sha256(handler.wfile.getvalue()).hexdigest()==h
+          handler.headers={'Range':'bytes=512-2047'}
+          handler.wfile=io.BytesIO()
+          with f.open('rb') as stream: server.download_kit(handler,stream,f.stat().st_size)
+          assert handler.wfile.getvalue()==f.read_bytes()[512:2048]
+          assert hashlib.sha256(f.read_bytes()).hexdigest()==h
+          assert zipfile.ZipFile(f).testzip() is None
+          assert not (pathlib.Path('/tmp')/f.name).exists()
+          try: f.open('ab')
+          except OSError as e: assert e.errno in (errno.EACCES,errno.EROFS)
+          else: raise AssertionError()
+      import os
+      assert os.statvfs(pool).f_flag & os.ST_RDONLY
+      print(len(rows),'SHA256 OK, ZIP OK, READONLY')
+  tasks:
+    - ansible.builtin.tempfile:
+        path: "{{ playbook_dir }}/../../.ansible"
+        state: directory
+        prefix: arc
+      register: sandbox
+    - ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import zipfile,pathlib,os,hashlib,json
+            rows={}
+            for i in range(3):
+                b='dr-'+format(i,'024x')
+                d=pathlib.Path('{{ archive_exports }}')/b
+                d.mkdir(parents=True)
+                (d/'passphrase').write_text('excluded fixture')
+                f=d/'portable.zip'
+                with zipfile.ZipFile(f,'w') as z: z.writestr('payload.gpg',os.urandom(8*1024*1024))
+                rows[b]=hashlib.sha256(f.read_bytes()).hexdigest()
+            pathlib.Path('{{ archive_manifest }}').write_text(json.dumps(rows))
+            print(json.dumps(rows))
+      register: hashes
+    - ansible.builtin.import_tasks: prepare.yml
+    - ansible.builtin.debug: {var: publication.stdout}
+    - ansible.builtin.import_tasks: prepare.yml
+    - ansible.builtin.assert:
+        that: (publication.stdout | from_json).copied == 0
+    - name: New release overlays the approved base
+      ansible.builtin.copy:
+        dest: "{{ sandbox.path }}/Containerfile.{{ item.tag }}"
+        content: |
+          FROM {{ preview_image }}
+          COPY {{ item.src }} /opt/aevp/backend/
+          LABEL aevp.test={{ item.tag }}
+      loop:
+        - {src: server.py, tag: a}
+        - {src: ./, tag: b}
+      register: builds
+    - ansible.builtin.command:
+        argv: [podman, build, --pull=never, --network=none, -t, "localhost/{{ prefix }}:{{ item }}", -f, "{{ sandbox.path }}/Containerfile.{{ item }}", "{{ playbook_dir }}/../../backend"]
+      loop: [a,b]
+    - block:
+        - ansible.builtin.command:
+            argv: [podman, create, --network=none, --pull=never, --read-only, --cap-drop=all, --user=1001, "--name={{ prefix }}-{{ item.id }}", -v, "{{ archive_parent | realpath }}/published:/opt/aevp-archives:ro,z", --entrypoint=/opt/venv/bin/python, "{{ item.image }}", -B, -c, "{{ probe }}"]
+          loop:
+            - {id: a, image: "localhost/{{ prefix }}:a"}
+            - {id: b, image: "localhost/{{ prefix }}:b"}
+        - name: Baseline then upgrade then restart rollback
+          ansible.builtin.command: "podman start -a {{ prefix }}-{{ item }}"
+          loop: [a,b,a]
+          register: probes
+        - ansible.builtin.assert:
+            that: "'READONLY' in item.stdout"
+          loop: "{{ probes.results }}"
+          loop_control: {label: "{{ item.stdout }}"}
+      always:
+        - ansible.builtin.command: "podman rm --ignore {{ prefix }}-{{ item }}"
+          loop: [a,b]
+    - ansible.builtin.debug: {var: archive_parent}

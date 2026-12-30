@@ -431,3 +431,5 @@ ansible-playbook -i localhost, tests/bao/lifecycle.yml
 [断网 EE 与双角色审批隔离验证](docs/CLOUD-REGISTRATION.md#隔离审批与任务取用)
 
 [独立 EE 历史快照与合成测试](docs/CLOUD-REGISTRATION.md#独立-ee-历史快照)
+
+现有 Linux Podman Lite 实例升级见[共享归档与回滚验证](docs/ARCHIVE-UPGRADE.md)。离线镜像导入、首次启动和已有节点升级分别操作。

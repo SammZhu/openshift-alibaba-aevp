@@ -33,7 +33,9 @@ elif op=='publish':
             z.write(root/name,name)
     if dest.exists(): raise FileExistsError(dest)
     (root/'bundle').replace(dest)
-    with dest.open('rb') as f:
+    import archive_pool
+    if not archive_pool.mounted(sys.argv[3]):
+      with dest.open('rb') as f:
         sp.run(['podman','exec','-i',sys.argv[3],'sh','-ec','umask 077; cat >/tmp/portable.next; mv /tmp/portable.next /tmp/portable.zip'],stdin=f,check=True)
     fp=hashlib.sha256(sp.check_output(['openssl','pkey','-pubin','-in',str(root/'public.pem'),'-outform','DER'])).hexdigest()
     Path('published.json').write_text(json.dumps(dict(size=dest.stat().st_size,fp=fp)))

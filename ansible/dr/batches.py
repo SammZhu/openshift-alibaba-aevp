@@ -78,10 +78,15 @@ def publish():
     return data
 
 def cache():
+    import archive_pool
+    pool=archive_pool.mounted(pod+"-portal")
     for r in read()['rows']:
         b=r['batch']
         f=root/'exports'/b/'portable.zip'
         if not f.is_file():continue
+        if pool:
+            archive_pool.publish(pool,f,b,reserve=json.loads((pool/'policy.json').read_text())['reserve'])
+            continue
         target='/tmp/'+b+'.zip'
         if subprocess.run(['podman','exec',pod+'-portal','test','-s',target],stderr=subprocess.DEVNULL).returncode==0:continue
         if int(call('podman','exec',pod+'-portal','python','-c','import shutil;print(shutil.disk_usage("/tmp").free)'))<f.stat().st_size+268435456:continue
