@@ -8,6 +8,32 @@ p=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 
 class Metrics(unittest.TestCase):
+    def test_rollback_requires_identity_and_safe_exit(self):
+        members=[dict(Id=x,Names='demo-'+x) for x in (*p.ROLES,'portal-rollback')]
+        pods={'demo':dict(Id='pod1',Status='Degraded',Containers=members)}
+        states={x:('running','false','0','no','none') for x in p.ROLES}
+        policy={'rollback':{'demo':dict(pod='pod1',containers=['portal-rollback'])}}
+        def count(**opts):
+            states['portal-rollback']=(opts.get('state','exited'),opts.get('oom','false'),opts.get('code','0'),'no','none')
+            return p.runtime_snapshot({'demo':'主实例'},opts.get('policy',policy),pods,states)['count']
+        self.assertEqual(count(),0)
+        for options in [dict(policy={}),dict(code='137'),dict(oom='true'),dict(state='running')]:
+            self.assertGreater(count(**options),0)
+        states['ee']=('running','false','0','no','unhealthy')
+        self.assertEqual(count(),1)
+        members.pop(0)
+        self.assertEqual(count(),2)
+        with self.assertRaises(ValueError):
+            count(policy={'preview':{'demo':{}}})
+
+    def test_trial_is_not_a_blanket_exemption(self):
+        pods={'lab':dict(Id='1',Status='Exited',Containers=[dict(Id='c',Names='lab-ee')])}
+        policy={'preview':{'lab':dict(pod='1',containers=['c'])}}
+        for status,n in [('exited',0),('running',1)]:
+            result=p.runtime_snapshot({},policy,pods,{'c':(status,'false','0','no','none')})
+            self.assertEqual(bool(result['count']),bool(n))
+        self.assertTrue(p.runtime_snapshot({},policy,{}, {})['count'])
+
     def test_rollup_retention(self):
         db=sqlite3.connect(':memory:')
         p.setup(db)

@@ -168,6 +168,24 @@ def read(path,default):
         return default
 
 
+def runtime_tick(s,t):
+    try:
+        data=read('/tmp/ae-runtime.json',None)
+        if data is None and 'runtime' not in s:
+            return 0
+        if (0<=t-data['at']<=45 and data['at']>=s['last'].get('7',0)
+                and data['rows'] and data['count']==sum(len(r['faults']) for r in data['rows'])):
+            s['runtime']=data
+            feed(s,7,data['count'],data['at'])
+            return 0
+    except (ValueError,OSError,KeyError,TypeError):
+        pass
+    since=s.get('runtime',{}).get('since',t-45)
+    s['runtime']={'stale':True,'since':since}
+    feed(s,7,None,t)
+    return t-since
+
+
 def process(p=None,tick=False):
     with LOCK:
         db=read(PATH,None)
@@ -184,7 +202,7 @@ def process(p=None,tick=False):
             base=rows[-1]['t'] if rows else s.setdefault('missing',t)
             if rows:
                 s.pop('missing',None)
-            feed(s,5,max(0,t-base),t)
+            feed(s,5,max(runtime_tick(s,t),t-base),t)
             o=read('/tmp/ops09.json',{})
             s['opsStale']=True
             if o:
@@ -196,7 +214,8 @@ def process(p=None,tick=False):
                 if 0<=t-o['at']<=period+120:
                     s['opsStale']=False
                     feed(s,6,sum(n.get('http')!=200 for n in nodes),o['at'],period+120)
-                    feed(s,7,max(0,12-sum(c[1]=='running' and c[3]!='true' for n in nodes for c in n['containers'])),o['at'],period+120)
+                    if "runtime" not in s:
+                        feed(s,7,max(0,12-sum(c[1]=='running' and c[3]!='true' for n in nodes for c in n['containers'])),o['at'],period+120)
             s['heartbeat']=t
         if p is not None:
             check(p['scope'] in ('live','drill'))

@@ -6,6 +6,24 @@ import ops_alerts as m
 
 
 class Alerts(unittest.TestCase):
+    def test_container_alarm_gap_and_recovery(self):
+        s=m.fresh()
+        def sample(t,count):
+            data=dict(at=t,count=count,rows=[dict(faults=['engine']*count)])
+            with patch.object(m,'read',return_value=data):
+                m.runtime_tick(s,t)
+        for t in [100,115,130]:
+            sample(t,1)
+        self.assertTrue(s['active']['7']['fired'])
+        with patch.object(m,'read',return_value=None):
+            m.runtime_tick(s,190)
+        self.assertTrue(s['runtime']['stale'])
+        self.assertIn('7',s['active'])
+        for t in [205,220,235]:
+            sample(t,0)
+        self.assertFalse(s['active'])
+        self.assertIn('已恢复',s['notices'][0]['msg'])
+
     def test_all(self):
         for i,q in enumerate(m.DEFAULT):
             s=m.fresh()

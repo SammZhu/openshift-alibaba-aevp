@@ -490,10 +490,12 @@ function opsVault(){
 }
 function opsFind(o){
  const a=[],h=o.host
+ if(model.podRuntime?.stale)a.push("容器状态待核实")
+ else if(model.podRuntime?.count)a.push("容器异常 "+model.podRuntime.count+" 项")
  if(h.cpu>=85||100*h.available/h.total<=15||h.disk>=80)a.push('主机资源达到关注阈值')
  if(!h.active||!h.enabled||!h.dr)a.push('服务状态或自启项异常')
  for(const n of o.nodes){
-  if(n.http!==200||n.issues.length||n.containers.length!==4||n.containers.some(c=>c[1]!=='running'||c[3]==='true'))a.push(n.port+' 接口、容器或探测异常 '+n.issues.join(' '))
+  if(n.http!==200||n.issues.length||(!model.podRuntime&&(n.containers.length!==4||n.containers.some(c=>c[1]!=='running'||c[3]==='true'))))a.push(n.port+' 接口、容器或探测异常 '+n.issues.join(' '))
   if(n.db?.blocked)a.push(n.port+' 数据库存在阻塞')
   if(Object.values(n.git).filter(Boolean).length!==4)a.push(n.port+' Git 完整性待核对')
   if(Object.keys(n.tables).length<3||Object.values(n.tables).some(v=>!v))a.push(n.port+' 数据库覆盖待核对')
@@ -517,9 +519,25 @@ function overview(){
  (o?'<div class="row">'+opsLink('巡检计划',5)+opsLink('恢复与传输',4)+'</div>':'')+
  '<details class=panel><summary>快速开始与历史作业事件</summary>'+originalOverview()+'</details>'
 }
+function runtimePanel(rt){
+ if(!rt)return ''
+ if(rt.stale)return '<section class="card"><h2>Pod 与容器运行状态</h2>采样缺失或超过 45 秒 · 待核实，已有告警不会自动解除</section>'
+ const chip=(text,bg,fg)=>'<span style="padding:4px 9px;border-radius:6px;background:'+bg+';color:'+fg+';font-weight:600">'+esc(text)+'</span>'
+ const good=t=>chip(t,'#dbf6ef','#006759'),bad=t=>chip(t,'#ffebe5','#a23312')
+ return '<section class="card" data-runtime style="margin:14px 0;padding:18px;background:white;border:1px solid #d4e1ed;border-radius:14px">'+
+ '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><strong style="font-size:17px">Pod 与容器运行状态</strong>'+
+ (rt.count?bad(rt.count+' 项异常'):good('业务正常'))+'<span style="margin-left:auto;color:#496380">核心组件 '+rt.ready+' / '+rt.total+'　·　'+new Date(rt.at*1000).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'})+' 北京时间</span></div>'+
+ rt.rows.map(r=>'<div style="border-top:1px solid #deE7f2;margin-top:12px;padding-top:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">'+
+ '<b style="min-width:80px">'+esc(r.label)+'</b>'+chip('Podman · '+r.raw,'#edf2f8','#425976')+
+ (r.trial?'':(r.ready.length===4?good:bad)(r.ready.length+'/4 运行')+'<span>'+esc(r.ready.join(' · '))+'</span>')+
+ (r.stopped?chip((r.trial?'预演已停':'回滚保留 · 主动停止')+' × '+r.stopped,'#eaf2ff','#184f9a'):'')+
+ r.faults.map(bad).join('')+'</div>').join('')+
+ '<div style="margin-top:14px;color:#516886;font-size:13px">仅排除已登记且按计划停止的容器。组件缺失、异常退出和健康检查失败进入「容器异常」规则。</div></section>'
+}
 function health(){
+ const status=runtimePanel(model.podRuntime)
  const o=model.ops
- if(!o)return opsStamp()
+ if(!o)return status+opsStamp()
  const h=o.host, cfg=model.opsPolicy||{},mins=cfg.minutes||15
  const names=o.nodes.map(n=>n.port===58769?'主实例':'隔离 '+String.fromCharCode(65+n.port-61269))
  const each=fn=>o.nodes.map((n,i)=>opsCard(names[i]+' · '+n.port,fn(n))).join('')
@@ -531,7 +549,7 @@ function health(){
  ()=>opsCard('隔离恢复',o.nodes.slice(1).map((n,i)=>opsRow(names[i+1],n.port+' · 仅节点本地',badge(n.http===200?'接口可达':'待检查',n.http===200))).join('')+'<button data-tab="backups">备份与恢复</button>')+opsCard('节点备份仓库','<div id="opsVault">'+opsVault()+'</div>'),
  ()=>opsCard('定时巡检 · Ansible','<p>节点每分钟检查调度。只读采集，不执行修复。</p><div class=row>'+[5,15,60].map(m=>'<button data-period="'+m+'" class="'+(m===mins?'primary':'')+'">每 '+m+' 分钟</button>').join('')+'</div><p>点击周期即保存。策略随主容器重建恢复默认 15 分钟。</p>'+(cfg.requested>o.at?'<p>已申请，稍后刷新核对采集时间</p>':'<button data-sample>申请立即巡检</button>'))+opsCard('规则与结果','<p>CPU ≥ 85% · 可用内存 ≤ 15% · 磁盘 ≥ 80% · 阻塞、接口、容器、Git 与执行器探测</p>'+ (opsFind(o).map(x=>'<div class=note>'+esc(x)+'</div>').join('')||badge('采样未触发异常',true)))
  ]
- return opsStamp()+'<div class="row opTabs">'+opsTitles.map((t,i)=>'<button class="'+(opsPage===i?'primary':'')+'" data-ops="'+i+'">'+t+'</button>').join('')+'</div><div class=opGrid>'+view[opsPage]()+'</div>'
+ return status+opsStamp()+'<div class="row opTabs">'+opsTitles.map((t,i)=>'<button class="'+(opsPage===i?'primary':'')+'" data-ops="'+i+'">'+t+'</button>').join('')+'</div><div class=opGrid>'+view[opsPage]()+'</div>'
 }
 function opsLine(line,date){
  const msg=line.replace(/^\d\d:\d\d:\d\d UTC /,'')

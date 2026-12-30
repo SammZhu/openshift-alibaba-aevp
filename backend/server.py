@@ -1054,6 +1054,10 @@ class Handler(BaseHTTPRequestHandler):
         worker = workspace.worker
         result['opsClock'] = dict(now=now, alive=worker.is_alive(), poll=getattr(worker,'last_poll',None))
         if account == "north" and role == "engineer":
+            if result.get('monitorEnabled'):
+                live=ops_alerts.process()['live']
+                if 'runtime' in live:
+                    result['podRuntime']=live['runtime'] if now-live.get('heartbeat',0)<=45 else {'stale':True}
             for field, name in (('ops','ops09'), ('opsPolicy','ops09-policy')):
                 try:
                     result[field] = json.loads(Path('/tmp/'+name+'.json').read_text())
